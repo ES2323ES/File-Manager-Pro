@@ -96,23 +96,25 @@ public class ApkSourceInspectorActivity extends AppCompatActivity {
         root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         ThemeHelper.applyWallpaperBackdrop(this, root, theme);
 
+        boolean compactLand = ThemeHelper.isCompactLandscape(this);
         LinearLayout topBar = new LinearLayout(this);
         topBar.setOrientation(LinearLayout.HORIZONTAL);
         topBar.setGravity(Gravity.CENTER_VERTICAL);
-        topBar.setPadding(dp(10), dp(8), dp(14), dp(10));
+        topBar.setPadding(dp(10), dp(compactLand ? 5 : 8), dp(14), dp(compactLand ? 6 : 10));
         ThemeHelper.applyCurvedHeaderStyle(this, topBar, theme);
 
         ImageButton btnBack = ThemeHelper.createBorderlessSvgButton(
-                this, R.drawable.ic_arrow_back, accent, "חזרה", 40, 8, v -> handleBackNavigation());
+                this, R.drawable.ic_arrow_back, accent, "חזרה", compactLand ? 36 : 40, 8, v -> handleBackNavigation());
         topBar.addView(btnBack);
 
         tvTitle = new TextView(this);
-        tvTitle.setText("מקור: " + apkFile.getName());
+        tvTitle.setText(ThemeHelper.formatBidiRtlText("מקור: " + apkFile.getName()));
         tvTitle.setTextColor(textPrimary);
-        tvTitle.setTextSize(ThemeHelper.spScaled(this, 15.5f));
+        tvTitle.setTextSize(ThemeHelper.spScaled(this, compactLand ? 14.5f : 15.5f));
         tvTitle.setTypeface(Typeface.DEFAULT_BOLD);
         tvTitle.setSingleLine(true);
         tvTitle.setEllipsize(TextUtils.TruncateAt.END);
+        ThemeHelper.applySmartRtlText(tvTitle);
         LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         titleLp.setMarginStart(dp(6));
         topBar.addView(tvTitle, titleLp);
@@ -182,10 +184,11 @@ public class ApkSourceInspectorActivity extends AppCompatActivity {
             TextView hdr = new TextView(this);
             String cleanPath = currentApkPath.endsWith("/") ? currentApkPath.substring(0, currentApkPath.length() - 1) : currentApkPath;
             String pathDisplay = cleanPath.isEmpty() ? "/" : "/" + cleanPath;
-            hdr.setText("נתיב: " + pathDisplay + "  •  " + children.size() + " פריטים (סה״כ " + cachedEntries.size() + ")");
+            hdr.setText(ThemeHelper.formatBidiRtlText("נתיב: " + pathDisplay + "  •  " + children.size() + " פריטים (סה״כ " + cachedEntries.size() + ")"));
             hdr.setTextColor(accent);
             hdr.setTextSize(ThemeHelper.spScaled(this, 12.5f));
             hdr.setTypeface(Typeface.DEFAULT_BOLD);
+            ThemeHelper.applySmartRtlText(hdr);
             hdr.setPadding(dp(4), dp(2), dp(4), dp(10));
             contentList.addView(hdr);
 
@@ -326,7 +329,10 @@ public class ApkSourceInspectorActivity extends AppCompatActivity {
             stLp.bottomMargin = dp(8);
             contentList.addView(statsCard, stLp);
 
-            // תתי-לשוניות בתוך DEX: חבילות | מתודות | שדות | מחרוזות
+            // תתי-לשוניות בתוך DEX: נגללות בצורה חלקה במסכים צרים
+            android.widget.HorizontalScrollView subTabsScroll = new android.widget.HorizontalScrollView(this);
+            subTabsScroll.setHorizontalScrollBarEnabled(false);
+            subTabsScroll.setFillViewport(true);
             LinearLayout subTabs = new LinearLayout(this);
             subTabs.setOrientation(LinearLayout.HORIZONTAL);
             String[] subLabels = {"חבילות ומחלקות", "מתודות", "שדות", "מחרוזות"};
@@ -345,14 +351,18 @@ public class ApkSourceInspectorActivity extends AppCompatActivity {
                 sb.setBackground(sgd);
                 sb.setTextColor(act ? accent : textPrimary);
                 sb.setTextSize(ThemeHelper.spScaled(this, 11f));
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-                if (i < subLabels.length - 1) lp.setMarginEnd(dp(4));
+                sb.setPadding(dp(10), dp(8), dp(10), dp(8));
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                if (i < subLabels.length - 1) lp.setMarginEnd(dp(5));
                 subTabs.addView(sb, lp);
             }
+            subTabsScroll.addView(subTabs, new ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             subLp.bottomMargin = dp(8);
-            contentList.addView(subTabs, subLp);
+            contentList.addView(subTabsScroll, subLp);
 
             // שדה חיפוש מהיר
             LinearLayout resultsBox = new LinearLayout(this);
@@ -613,16 +623,18 @@ public class ApkSourceInspectorActivity extends AppCompatActivity {
         textCol.setOrientation(LinearLayout.VERTICAL);
 
         TextView t1 = new TextView(this);
-        t1.setText(title);
+        t1.setText(ThemeHelper.formatBidiRtlText(title));
         t1.setTextColor(textPrimary);
         t1.setTextSize(ThemeHelper.spScaled(this, 13.5f));
         t1.setTypeface(Typeface.DEFAULT_BOLD);
+        ThemeHelper.applySmartRtlText(t1);
         textCol.addView(t1);
 
         TextView t2 = new TextView(this);
-        t2.setText(sub);
+        t2.setText(ThemeHelper.formatBidiRtlText(sub));
         t2.setTextColor(textSecondary);
         t2.setTextSize(ThemeHelper.spScaled(this, 11.5f));
+        ThemeHelper.applySmartRtlText(t2);
         textCol.addView(t2);
 
         card.addView(textCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));

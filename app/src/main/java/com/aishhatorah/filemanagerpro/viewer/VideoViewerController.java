@@ -245,14 +245,16 @@ public class VideoViewerController {
         stageRoot.addView(videoViewport, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
+        final boolean compactLand = ThemeHelper.isCompactLandscape(activity);
+        final int centerPlaySize = dp(compactLand ? 54 : 62);
         final ImageButton btnCenterPlayPause = ViewerUiHelper.createResponsiveRoundIconButton(
-                activity, R.drawable.ic_play, dp(62), 0, true, accent);
+                activity, R.drawable.ic_play, centerPlaySize, 0, true, accent);
         btnCenterPlayPause.setColorFilter(ThemeHelper.getOnAccentTextColor(accent));
         btnCenterPlayPause.setContentDescription("נגן / השהה");
         btnCenterPlayPauseRef = btnCenterPlayPause;
 
         FrameLayout.LayoutParams centerLp = new FrameLayout.LayoutParams(
-                dp(62), dp(62), Gravity.CENTER);
+                centerPlaySize, centerPlaySize, Gravity.CENTER);
         stageRoot.addView(btnCenterPlayPause, centerLp);
 
         final ImageButton btnFloatingUnlock = ViewerUiHelper.createCleanBorderlessIconButton(activity, R.drawable.ic_lock, dp(48), Color.WHITE);
@@ -338,9 +340,10 @@ public class VideoViewerController {
         LinearLayout bottomCard = new LinearLayout(activity);
         bottomCard.setOrientation(LinearLayout.VERTICAL);
         bottomCard.setClickable(true);
-        bottomCard.setPadding(dp(14), dp(8), dp(14), dp(10));
+        bottomCard.setPadding(dp(compactLand ? 12 : 14), dp(compactLand ? 5 : 8),
+                dp(compactLand ? 12 : 14), dp(compactLand ? 6 : 10));
         bottomCard.setBackground(ViewerUiHelper.createFloatingGlassBarBackground(
-                activity, 22, Color.argb(182, 10, 15, 28), Color.argb(60, 255, 255, 255)));
+                activity, compactLand ? 18 : 22, Color.argb(182, 10, 15, 28), Color.argb(60, 255, 255, 255)));
 
         registerVideoSilenceMonitor();
         evaluateVideoDeviceSilence(false);
@@ -348,10 +351,11 @@ public class VideoViewerController {
         LinearLayout lockTopRow = new LinearLayout(activity);
         lockTopRow.setOrientation(LinearLayout.HORIZONTAL);
         lockTopRow.setGravity(Gravity.CENTER);
-        final ImageButton btnVidLock = ViewerUiHelper.createCleanBorderlessIconButton(activity, R.drawable.ic_lock_open, dp(34), Color.WHITE);
-        btnVidLock.setPadding(dp(6), dp(5), dp(6), dp(5));
+        final ImageButton btnVidLock = ViewerUiHelper.createCleanBorderlessIconButton(
+                activity, R.drawable.ic_lock_open, dp(compactLand ? 30 : 34), Color.WHITE);
+        btnVidLock.setPadding(dp(6), dp(compactLand ? 3 : 5), dp(6), dp(compactLand ? 3 : 5));
         btnVidLock.setContentDescription("נעילת מסך הוידאו");
-        lockTopRow.addView(btnVidLock, new LinearLayout.LayoutParams(dp(42), dp(32)));
+        lockTopRow.addView(btnVidLock, new LinearLayout.LayoutParams(dp(40), dp(compactLand ? 26 : 32)));
         bottomCard.addView(lockTopRow, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -359,7 +363,7 @@ public class VideoViewerController {
         timeBar.setOrientation(LinearLayout.HORIZONTAL);
         timeBar.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
         timeBar.setGravity(Gravity.CENTER_VERTICAL);
-        timeBar.setPadding(dp(2), dp(2), dp(2), dp(8));
+        timeBar.setPadding(dp(2), dp(compactLand ? 0 : 2), dp(2), dp(compactLand ? 4 : 8));
 
         final TextView tvVidPos = new TextView(activity);
         tvVidPos.setText("00:00");
@@ -388,22 +392,24 @@ public class VideoViewerController {
         row1.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         row1.setGravity(Gravity.CENTER_VERTICAL);
 
-        final ImageButton btnVidRotate = ViewerUiHelper.createCleanBorderlessIconButton(activity, R.drawable.ic_screen_rotate, dp(38), Color.WHITE);
+        final int row1H = dp(compactLand ? 33 : 38);
+        final int playRowH = dp(compactLand ? 35 : 40);
+        final ImageButton btnVidRotate = ViewerUiHelper.createCleanBorderlessIconButton(activity, R.drawable.ic_screen_rotate, row1H, Color.WHITE);
         btnVidRotate.setContentDescription("סיבוב מסך");
-        final ImageButton btnVidNext = ViewerUiHelper.createCleanBorderlessIconButton(activity, R.drawable.ic_skip_next, dp(38), Color.WHITE);
+        final ImageButton btnVidNext = ViewerUiHelper.createCleanBorderlessIconButton(activity, R.drawable.ic_skip_next, row1H, Color.WHITE);
         btnVidNext.setContentDescription("וידאו הבא");
-        final ImageButton btnVidPlayPause = ViewerUiHelper.createCleanBorderlessIconButton(activity, R.drawable.ic_pause, dp(40), Color.WHITE);
+        final ImageButton btnVidPlayPause = ViewerUiHelper.createCleanBorderlessIconButton(activity, R.drawable.ic_pause, playRowH, Color.WHITE);
         btnVidPlayPause.setContentDescription("נגן / השהה");
-        final ImageButton btnVidPrev = ViewerUiHelper.createCleanBorderlessIconButton(activity, R.drawable.ic_skip_prev, dp(38), Color.WHITE);
+        final ImageButton btnVidPrev = ViewerUiHelper.createCleanBorderlessIconButton(activity, R.drawable.ic_skip_prev, row1H, Color.WHITE);
         btnVidPrev.setContentDescription("וידאו קודם");
-        final ImageButton btnVidShuffle = ViewerUiHelper.createCleanBorderlessIconButton(activity, R.drawable.ic_shuffle, dp(38), Color.WHITE);
+        final ImageButton btnVidShuffle = ViewerUiHelper.createCleanBorderlessIconButton(activity, R.drawable.ic_shuffle, row1H, Color.WHITE);
         btnVidShuffle.setContentDescription("השמעה אקראית");
 
-        row1.addView(btnVidRotate, new LinearLayout.LayoutParams(0, dp(38), 1f));
-        row1.addView(btnVidNext, new LinearLayout.LayoutParams(0, dp(38), 1f));
-        row1.addView(btnVidPlayPause, new LinearLayout.LayoutParams(0, dp(40), 1f));
-        row1.addView(btnVidPrev, new LinearLayout.LayoutParams(0, dp(38), 1f));
-        row1.addView(btnVidShuffle, new LinearLayout.LayoutParams(0, dp(38), 1f));
+        row1.addView(btnVidRotate, new LinearLayout.LayoutParams(0, row1H, 1f));
+        row1.addView(btnVidNext, new LinearLayout.LayoutParams(0, row1H, 1f));
+        row1.addView(btnVidPlayPause, new LinearLayout.LayoutParams(0, playRowH, 1f));
+        row1.addView(btnVidPrev, new LinearLayout.LayoutParams(0, row1H, 1f));
+        row1.addView(btnVidShuffle, new LinearLayout.LayoutParams(0, row1H, 1f));
         bottomCard.addView(row1, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -413,40 +419,43 @@ public class VideoViewerController {
         row2.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout.LayoutParams row2Lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        row2Lp.topMargin = dp(2);
+        row2Lp.topMargin = dp(compactLand ? 1 : 2);
 
-        final ImageButton btnVidStretch = ViewerUiHelper.createCleanBorderlessIconButton(activity, R.drawable.ic_aspect_fit, dp(36), Color.WHITE);
+        final int row2H = dp(compactLand ? 31 : 36);
+        final ImageButton btnVidStretch = ViewerUiHelper.createCleanBorderlessIconButton(activity, R.drawable.ic_aspect_fit, row2H, Color.WHITE);
         btnVidStretch.setContentDescription("מתיחת הוידאו והתאמה למסך");
-        final ImageButton btnVidFwd10 = ViewerUiHelper.createCleanBorderlessIconButton(activity, R.drawable.ic_forward_10, dp(36), Color.WHITE);
+        final ImageButton btnVidFwd10 = ViewerUiHelper.createCleanBorderlessIconButton(activity, R.drawable.ic_forward_10, row2H, Color.WHITE);
         btnVidFwd10.setContentDescription("10 שניות קדימה");
-        final ImageButton btnVidSpeed = ViewerUiHelper.createCleanBorderlessIconButton(activity, R.drawable.ic_speed, dp(36), Color.WHITE);
+        final ImageButton btnVidSpeed = ViewerUiHelper.createCleanBorderlessIconButton(activity, R.drawable.ic_speed, row2H, Color.WHITE);
         btnVidSpeed.setContentDescription("מהירות ניגון");
-        final ImageButton btnVidBack10 = ViewerUiHelper.createCleanBorderlessIconButton(activity, R.drawable.ic_replay_10, dp(36), Color.WHITE);
+        final ImageButton btnVidBack10 = ViewerUiHelper.createCleanBorderlessIconButton(activity, R.drawable.ic_replay_10, row2H, Color.WHITE);
         btnVidBack10.setContentDescription("10 שניות אחורה");
-        final ImageButton btnVidRepeat = ViewerUiHelper.createCleanBorderlessIconButton(activity, R.drawable.ic_repeat_off, dp(36), Color.WHITE);
+        final ImageButton btnVidRepeat = ViewerUiHelper.createCleanBorderlessIconButton(activity, R.drawable.ic_repeat_off, row2H, Color.WHITE);
         btnVidRepeat.setContentDescription("חזרה על הוידאו");
 
-        row2.addView(btnVidStretch, new LinearLayout.LayoutParams(0, dp(36), 1f));
-        row2.addView(btnVidFwd10, new LinearLayout.LayoutParams(0, dp(36), 1f));
-        row2.addView(btnVidSpeed, new LinearLayout.LayoutParams(0, dp(36), 1f));
-        row2.addView(btnVidBack10, new LinearLayout.LayoutParams(0, dp(36), 1f));
-        row2.addView(btnVidRepeat, new LinearLayout.LayoutParams(0, dp(36), 1f));
+        row2.addView(btnVidStretch, new LinearLayout.LayoutParams(0, row2H, 1f));
+        row2.addView(btnVidFwd10, new LinearLayout.LayoutParams(0, row2H, 1f));
+        row2.addView(btnVidSpeed, new LinearLayout.LayoutParams(0, row2H, 1f));
+        row2.addView(btnVidBack10, new LinearLayout.LayoutParams(0, row2H, 1f));
+        row2.addView(btnVidRepeat, new LinearLayout.LayoutParams(0, row2H, 1f));
         bottomCard.addView(row2, row2Lp);
 
+        int screenW = activity.getResources().getDisplayMetrics().widthPixels;
+        int bottomMaxW = compactLand ? Math.min(screenW - dp(20), dp(640)) : ViewGroup.LayoutParams.MATCH_PARENT;
         FrameLayout.LayoutParams bottomLp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
-        bottomLp.setMargins(dp(10), 0, dp(10), dp(10));
+                bottomMaxW, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        bottomLp.setMargins(dp(10), 0, dp(10), dp(compactLand ? 6 : 10));
         stageRoot.addView(bottomCard, bottomLp);
 
         final int statusFloor = ViewerUiHelper.resolveStatusBarHeightFallback(activity);
         host.setLastVideoTopInsetPx(statusFloor);
         if (topBar != null) {
             topBar.setBackground(ViewerUiHelper.createFloatingGlassBarBackground(
-                    activity, 22, Color.argb(178, 10, 15, 28), Color.argb(55, 255, 255, 255)));
+                    activity, compactLand ? 18 : 22, Color.argb(178, 10, 15, 28), Color.argb(55, 255, 255, 255)));
             topBar.setElevation(dp(8));
             FrameLayout.LayoutParams topLp = new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP);
-            topLp.setMargins(dp(10), statusFloor + dp(8), dp(10), 0);
+            topLp.setMargins(dp(10), statusFloor + dp(compactLand ? 4 : 8), dp(10), 0);
             stageRoot.addView(topBar, topLp);
         }
 
@@ -459,20 +468,24 @@ public class VideoViewerController {
                 if (tLp != null) {
                     tLp.leftMargin = sys.left + dp(10);
                     tLp.rightMargin = sys.right + dp(10);
-                    tLp.topMargin = effectiveTop + dp(8);
+                    tLp.topMargin = effectiveTop + dp(compactLand ? 4 : 8);
                     topBar.setLayoutParams(tLp);
                 }
             }
             ViewGroup.MarginLayoutParams bLp = (ViewGroup.MarginLayoutParams) bottomCard.getLayoutParams();
             if (bLp != null) {
+                if (compactLand) {
+                    int availW = Math.max(dp(260), activity.getResources().getDisplayMetrics().widthPixels - sys.left - sys.right - dp(20));
+                    bLp.width = Math.min(availW, dp(640));
+                }
                 bLp.leftMargin = sys.left + dp(10);
                 bLp.rightMargin = sys.right + dp(10);
-                bLp.bottomMargin = sys.bottom + dp(10);
+                bLp.bottomMargin = sys.bottom + dp(compactLand ? 6 : 10);
                 bottomCard.setLayoutParams(bLp);
             }
             ViewGroup.MarginLayoutParams uLp = (ViewGroup.MarginLayoutParams) btnFloatingUnlock.getLayoutParams();
             if (uLp != null) {
-                uLp.bottomMargin = sys.bottom + dp(24);
+                uLp.bottomMargin = sys.bottom + dp(20);
                 btnFloatingUnlock.setLayoutParams(uLp);
             }
             return insets;

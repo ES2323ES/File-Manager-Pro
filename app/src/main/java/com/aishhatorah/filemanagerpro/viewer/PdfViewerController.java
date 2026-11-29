@@ -88,17 +88,21 @@ public class PdfViewerController {
                 196);
         int glassStrokeColor = Color.argb(65, 255, 255, 255);
 
+        final boolean compactLand = ThemeHelper.isCompactLandscape(activity);
+        final int btnTouch = dp(compactLand ? 38 : 42);
+
         // סרגל עליון צף מעוגל בכל 4 הפינות כמו בווידאו
         LinearLayout topOverlay = new LinearLayout(activity);
         topOverlay.setOrientation(LinearLayout.HORIZONTAL);
         topOverlay.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         topOverlay.setGravity(Gravity.CENTER_VERTICAL);
         topOverlay.setClickable(true);
-        topOverlay.setBackground(ViewerUiHelper.createFloatingGlassBarBackground(activity, 22, glassBgColor, glassStrokeColor));
+        topOverlay.setBackground(ViewerUiHelper.createFloatingGlassBarBackground(
+                activity, compactLand ? 18 : 22, glassBgColor, glassStrokeColor));
         topOverlay.setElevation(dp(8));
-        topOverlay.setPadding(dp(10), dp(6), dp(10), dp(6));
+        topOverlay.setPadding(dp(10), dp(compactLand ? 4 : 6), dp(10), dp(compactLand ? 4 : 6));
 
-        ImageButton btnBack = ViewerUiHelper.createCleanBorderlessIconButton(activity, R.drawable.ic_arrow_back, dp(42), Color.WHITE);
+        ImageButton btnBack = ViewerUiHelper.createCleanBorderlessIconButton(activity, R.drawable.ic_arrow_back, btnTouch, Color.WHITE);
         btnBack.setContentDescription("חזרה");
         btnBack.setOnClickListener(v -> host.proceedCloseOrNavigateBack());
         topOverlay.addView(btnBack);
@@ -109,8 +113,9 @@ public class PdfViewerController {
 
         File targetFile = host.getTargetFile();
         String fileName = targetFile != null ? targetFile.getName() : "";
-        TextView tvTitle = ViewerUiHelper.createMarqueeTitleView(activity, fileName, Color.WHITE,
+        TextView tvTitle = ViewerUiHelper.createMarqueeTitleView(activity, ThemeHelper.formatBidiRtlText(fileName), Color.WHITE,
                 ThemeHelper.spScaled(activity, 14f));
+        ThemeHelper.applySmartRtlText(tvTitle);
         centerCol.addView(tvTitle, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -131,7 +136,7 @@ public class PdfViewerController {
         centerLp.setMarginEnd(dp(6));
         topOverlay.addView(centerCol, centerLp);
 
-        ImageButton btnShare = ViewerUiHelper.createCleanBorderlessIconButton(activity, R.drawable.ic_share, dp(42), Color.WHITE);
+        ImageButton btnShare = ViewerUiHelper.createCleanBorderlessIconButton(activity, R.drawable.ic_share, btnTouch, Color.WHITE);
         btnShare.setContentDescription("שיתוף");
         btnShare.setOnClickListener(v -> host.shareCurrentFile());
         topOverlay.addView(btnShare);
@@ -141,7 +146,7 @@ public class PdfViewerController {
         final int statusFloor = ViewerUiHelper.resolveStatusBarHeightFallback(activity);
         FrameLayout.LayoutParams topLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP);
-        topLp.setMargins(dp(10), statusFloor + dp(8), dp(10), 0);
+        topLp.setMargins(dp(10), statusFloor + dp(compactLand ? 4 : 8), dp(10), 0);
         stageRoot.addView(topOverlay, topLp);
 
         // סרגל ניווט תחתון צף לחלוטין בזכוכית מעוגלת בכל 4 הפינות
@@ -149,12 +154,14 @@ public class PdfViewerController {
         navOverlay.setOrientation(LinearLayout.HORIZONTAL);
         navOverlay.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         navOverlay.setGravity(Gravity.CENTER);
-        navOverlay.setPadding(dp(16), dp(8), dp(16), dp(8));
-        navOverlay.setBackground(ViewerUiHelper.createFloatingGlassBarBackground(activity, 22, glassBgColor, glassStrokeColor));
+        navOverlay.setPadding(dp(compactLand ? 14 : 16), dp(compactLand ? 5 : 8),
+                dp(compactLand ? 14 : 16), dp(compactLand ? 5 : 8));
+        navOverlay.setBackground(ViewerUiHelper.createFloatingGlassBarBackground(
+                activity, compactLand ? 18 : 22, glassBgColor, glassStrokeColor));
         navOverlay.setElevation(dp(8));
         navOverlay.setClickable(true);
 
-        ImageButton btnPrev = ViewerUiHelper.createCleanBorderlessIconButton(activity, R.drawable.ic_chevron_right, dp(42), Color.WHITE);
+        ImageButton btnPrev = ViewerUiHelper.createCleanBorderlessIconButton(activity, R.drawable.ic_chevron_right, btnTouch, Color.WHITE);
         btnPrev.setContentDescription("עמוד קודם");
         btnPrev.setEnabled(false);
         btnPrev.setAlpha(0.35f);
@@ -168,7 +175,7 @@ public class PdfViewerController {
         tvPageIndicator.setGravity(Gravity.CENTER);
         tvPageIndicator.setPadding(dp(22), dp(4), dp(22), dp(4));
 
-        ImageButton btnNext = ViewerUiHelper.createCleanBorderlessIconButton(activity, R.drawable.ic_chevron_left, dp(42), Color.WHITE);
+        ImageButton btnNext = ViewerUiHelper.createCleanBorderlessIconButton(activity, R.drawable.ic_chevron_left, btnTouch, Color.WHITE);
         btnNext.setContentDescription("עמוד הבא");
         btnNext.setEnabled(false);
         btnNext.setAlpha(0.35f);
@@ -177,10 +184,12 @@ public class PdfViewerController {
         navOverlay.addView(tvPageIndicator);
         navOverlay.addView(btnNext);
 
+        int screenW = activity.getResources().getDisplayMetrics().widthPixels;
+        int navWidth = compactLand ? Math.min(screenW - dp(20), dp(460)) : ViewGroup.LayoutParams.MATCH_PARENT;
         FrameLayout.LayoutParams navLp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                navWidth, ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-        navLp.setMargins(dp(10), 0, dp(10), dp(10));
+        navLp.setMargins(dp(10), 0, dp(10), dp(compactLand ? 6 : 10));
         stageRoot.addView(navOverlay, navLp);
 
         final FrameLayout pdfLoadingOverlay = ViewerUiHelper.createDocumentLoadingOverlay(
@@ -199,14 +208,18 @@ public class PdfViewerController {
             if (tLp != null) {
                 tLp.leftMargin = sys.left + dp(10);
                 tLp.rightMargin = sys.right + dp(10);
-                tLp.topMargin = effectiveTop + dp(8);
+                tLp.topMargin = effectiveTop + dp(compactLand ? 4 : 8);
                 topOverlay.setLayoutParams(tLp);
             }
             ViewGroup.MarginLayoutParams bLp = (ViewGroup.MarginLayoutParams) navOverlay.getLayoutParams();
             if (bLp != null) {
+                if (compactLand) {
+                    int availW = Math.max(dp(240), activity.getResources().getDisplayMetrics().widthPixels - sys.left - sys.right - dp(20));
+                    bLp.width = Math.min(availW, dp(460));
+                }
                 bLp.leftMargin = sys.left + dp(10);
                 bLp.rightMargin = sys.right + dp(10);
-                bLp.bottomMargin = sys.bottom + dp(10);
+                bLp.bottomMargin = sys.bottom + dp(compactLand ? 6 : 10);
                 navOverlay.setLayoutParams(bLp);
             }
             return insets;

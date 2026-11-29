@@ -188,15 +188,17 @@ public class SettingsActivity extends AppCompatActivity {
         root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         ThemeHelper.applyWallpaperBackdrop(this, root, theme);
 
-        // כותרת עליונה מעוגלת כלפי מעלה
+        // כותרת עליונה מעוגלת כלפי מעלה (קומפקטית במסכים נמוכים לרוחב)
+        boolean compactLand = ThemeHelper.isCompactLandscape(this);
+        boolean smallScr = ThemeHelper.isSmallScreen(this);
         LinearLayout topBar = new LinearLayout(this);
         topBar.setOrientation(LinearLayout.HORIZONTAL);
         topBar.setGravity(Gravity.CENTER_VERTICAL);
-        topBar.setPadding(dp(10), dp(8), dp(14), dp(10));
+        topBar.setPadding(dp(10), dp(compactLand ? 5 : 8), dp(14), dp(compactLand ? 6 : 10));
         ThemeHelper.applyCurvedHeaderStyle(this, topBar, theme);
 
         ImageButton btnBack = ThemeHelper.createBorderlessSvgButton(
-                this, R.drawable.ic_arrow_back, accent, "חזרה", 40, 8, v -> {
+                this, R.drawable.ic_arrow_back, accent, "חזרה", compactLand ? 36 : 40, 8, v -> {
                     finish();
                     ThemeHelper.overrideCloseTransition(this);
                 });
@@ -204,9 +206,10 @@ public class SettingsActivity extends AppCompatActivity {
 
         TextView tvTitle = new TextView(this);
         tvTitle.setText("הגדרות");
-        tvTitle.setTextSize(ThemeHelper.spScaled(this, 17.5f));
+        tvTitle.setTextSize(ThemeHelper.spScaled(this, compactLand ? 16f : 17.5f));
         tvTitle.setTypeface(Typeface.DEFAULT_BOLD);
         tvTitle.setTextColor(textPrimary);
+        ThemeHelper.applySmartRtlText(tvTitle);
         LinearLayout.LayoutParams lpTitle = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         lpTitle.setMarginStart(dp(6));
         topBar.addView(tvTitle, lpTitle);
@@ -215,12 +218,23 @@ public class SettingsActivity extends AppCompatActivity {
         NestedScrollView scroll = new NestedScrollView(this);
         scroll.setVerticalScrollBarEnabled(false);
         activeScroll = scroll;
+
+        android.widget.FrameLayout scrollHost = new android.widget.FrameLayout(this);
         LinearLayout body = new LinearLayout(this);
         bodyLayout = body;
         body.setOrientation(LinearLayout.VERTICAL);
-        body.setPadding(dp(14), dp(14), dp(14), dp(28));
+        int hPad = dp(smallScr ? 10 : 14);
+        body.setPadding(hPad, dp(compactLand ? 10 : 14), hPad, dp(28));
 
-        // 1. מראה וערכת נושא (כולל תמונת רקע וטשטוש)
+        int widthDp = Math.round(getResources().getDisplayMetrics().widthPixels / Math.max(1f, getResources().getDisplayMetrics().density));
+        int bodyWidth = widthDp > 700 ? dp(680) : ViewGroup.LayoutParams.MATCH_PARENT;
+        android.widget.FrameLayout.LayoutParams bodyLp = new android.widget.FrameLayout.LayoutParams(
+                bodyWidth, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL);
+        scrollHost.addView(body, bodyLp);
+
+        // קבוצה 1: עיצוב ומסך הבית
+        addSettingsGroupHeader(body, "עיצוב ומסך הבית", accent, true);
+
         LinearLayout appearanceBox = createAccordionSection(
                 body,
                 SEC_APPEARANCE,
@@ -231,18 +245,6 @@ public class SettingsActivity extends AppCompatActivity {
         );
         populateAppearanceSection(appearanceBox, root, theme, textPrimary, textSecondary, accent, divider, dark, dangerColor);
 
-        // 2. מדיה ומחוות (כולל תת-רשימה למחוות וניווט מבועת המוזיקה)
-        LinearLayout mediaBox = createAccordionSection(
-                body,
-                SEC_MEDIA,
-                "מדיה ומחוות",
-                "נגנים מובנים, פירוט מחוות מגע וניווט מבועת המוזיקה",
-                R.drawable.ic_play,
-                theme, textPrimary, textSecondary, accent, divider, dark
-        );
-        populateMediaSection(mediaBox, theme, textPrimary, textSecondary, accent, divider, dark);
-
-        // 3. סידור קטגוריות במסך הבית (תת-רשימה מוטמעת + הצגת שמות)
         LinearLayout homeOrderBox = createAccordionSection(
                 body,
                 SEC_HOME_LAYOUT,
@@ -253,7 +255,9 @@ public class SettingsActivity extends AppCompatActivity {
         );
         populateHomeLayoutSection(homeOrderBox, theme, textPrimary, textSecondary, accent, divider);
 
-        // 4. תצוגה ומיון (כולל קיצור לתיקייה האחרונה, גיבוי .bak, ותת-רשימה למיון ברירת מחדל)
+        // קבוצה 2: תצוגה ופתיחת קבצים
+        addSettingsGroupHeader(body, "תצוגה ופתיחת קבצים", accent, false);
+
         LinearLayout displayBox = createAccordionSection(
                 body,
                 SEC_DISPLAY_SORT,
@@ -264,7 +268,6 @@ public class SettingsActivity extends AppCompatActivity {
         );
         populateDisplaySortSection(displayBox, theme, textPrimary, textSecondary, accent, divider, dark);
 
-        // 6. אפליקציות ברירת מחדל
         Map<String, String> savedDefaults = PrefsManager.getAllDefaultOpenActions(this);
         String defSub = savedDefaults.isEmpty()
                 ? "לא הוגדרו סיומות קבצים קבועות"
@@ -278,6 +281,24 @@ public class SettingsActivity extends AppCompatActivity {
                 theme, textPrimary, textSecondary, accent, divider, dark
         );
         populateDefaultsSection(defaultsBox, savedDefaults, theme, textPrimary, textSecondary, accent, divider, dark);
+
+        // קבוצה 3: מדיה ומחוות
+        addSettingsGroupHeader(body, "מדיה ונגנים", accent, false);
+
+        LinearLayout mediaBox = createAccordionSection(
+                body,
+                SEC_MEDIA,
+                "מדיה ומחוות",
+                "נגנים מובנים, פירוט מחוות מגע וניווט מבועת המוזיקה",
+                R.drawable.ic_play,
+                theme, textPrimary, textSecondary, accent, divider, dark
+        );
+        populateMediaSection(mediaBox, theme, textPrimary, textSecondary, accent, divider, dark);
+
+        // קבוצה 4: אחסון ומערכת
+        addSettingsGroupHeader(body, "אחסון ומערכת", accent, false);
+
+
 
         // 7. אחסון וסל מיחזור
         LinearLayout storageBox = createAccordionSection(
@@ -347,7 +368,7 @@ public class SettingsActivity extends AppCompatActivity {
         );
         populateUpdatesSection(updatesBox, theme, textPrimary, textSecondary, accent, divider, dangerColor);
 
-        scroll.addView(body);
+        scroll.addView(scrollHost);
         root.addView(scroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
@@ -356,6 +377,37 @@ public class SettingsActivity extends AppCompatActivity {
         if (targetScroll > 0) {
             scroll.post(() -> scroll.scrollTo(0, targetScroll));
         }
+    }
+
+    private void addSettingsGroupHeader(LinearLayout body, String title, int accent, boolean first) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rLp.topMargin = first ? dp(2) : dp(8);
+        rLp.bottomMargin = dp(7);
+        rLp.setMarginStart(dp(6));
+        rLp.setMarginEnd(dp(6));
+        row.setLayoutParams(rLp);
+
+        View dot = new View(this);
+        GradientDrawable dBg = new GradientDrawable();
+        dBg.setShape(GradientDrawable.OVAL);
+        dBg.setColor(accent);
+        dot.setBackground(dBg);
+        LinearLayout.LayoutParams dLp = new LinearLayout.LayoutParams(dp(6), dp(6));
+        dLp.setMarginEnd(dp(8));
+        row.addView(dot, dLp);
+
+        TextView tv = new TextView(this);
+        tv.setText(ThemeHelper.formatBidiRtlText(title));
+        tv.setTextColor(accent);
+        tv.setTextSize(ThemeHelper.spScaled(this, 12.2f));
+        tv.setTypeface(Typeface.DEFAULT_BOLD);
+        ThemeHelper.applySmartRtlText(tv);
+        row.addView(tv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        body.addView(row);
     }
 
     private LinearLayout createAccordionSection(
@@ -371,21 +423,22 @@ public class SettingsActivity extends AppCompatActivity {
             int divider,
             boolean dark
     ) {
+        boolean expanded = expandedSections.contains(sectionKey);
+
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(ThemeHelper.createGlassCardBackground(this, theme, 18f, true, false));
-        card.setElevation(dp(dark ? 1 : 2));
+        card.setBackground(ThemeHelper.createGlassCardBackground(this, theme, 18f, true, expanded));
+        card.setElevation(dp(dark ? (expanded ? 3 : 1) : (expanded ? 4 : 2)));
         LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        cardLp.bottomMargin = dp(12);
+        cardLp.bottomMargin = dp(10);
         card.setLayoutParams(cardLp);
-
-        boolean expanded = expandedSections.contains(sectionKey);
 
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setPadding(dp(16), dp(15), dp(16), dp(15));
+        boolean smallScr = ThemeHelper.isSmallScreen(this);
+        header.setPadding(dp(smallScr ? 12 : 16), dp(smallScr ? 12 : 14), dp(smallScr ? 12 : 16), dp(smallScr ? 12 : 14));
         header.setForeground(createSelectableRipple());
 
         // אייקון מרובע מעוגל עם שקיפות עדינה
@@ -393,33 +446,37 @@ public class SettingsActivity extends AppCompatActivity {
         iconBadge.setGravity(Gravity.CENTER);
         GradientDrawable badgeBg = new GradientDrawable();
         badgeBg.setCornerRadius(dp(11));
-        badgeBg.setColor(ColorUtils.setAlphaComponent(accent, dark ? 38 : 22));
-        badgeBg.setStroke(Math.max(1, dp(1)), ColorUtils.setAlphaComponent(accent, dark ? 55 : 32));
+        badgeBg.setColor(ColorUtils.setAlphaComponent(accent, dark ? 42 : 24));
+        badgeBg.setStroke(Math.max(1, dp(1)), ColorUtils.setAlphaComponent(accent, dark ? 64 : 38));
         iconBadge.setBackground(badgeBg);
         ImageView ivIcon = new ImageView(this);
         ivIcon.setImageResource(iconRes);
         ivIcon.setColorFilter(accent);
-        iconBadge.addView(ivIcon, new LinearLayout.LayoutParams(dp(20), dp(20)));
-        LinearLayout.LayoutParams badgeLp = new LinearLayout.LayoutParams(dp(38), dp(38));
+        int icSz = dp(smallScr ? 18 : 20);
+        iconBadge.addView(ivIcon, new LinearLayout.LayoutParams(icSz, icSz));
+        int badgeSz = dp(smallScr ? 34 : 38);
+        LinearLayout.LayoutParams badgeLp = new LinearLayout.LayoutParams(badgeSz, badgeSz);
         badgeLp.setMarginEnd(dp(12));
         header.addView(iconBadge, badgeLp);
 
         LinearLayout textCol = new LinearLayout(this);
         textCol.setOrientation(LinearLayout.VERTICAL);
         TextView tvTitle = new TextView(this);
-        tvTitle.setText(title);
+        tvTitle.setText(ThemeHelper.formatBidiRtlText(title));
         tvTitle.setTextColor(textPrimary);
-        tvTitle.setTextSize(ThemeHelper.spScaled(this, 15.5f));
+        tvTitle.setTextSize(ThemeHelper.spScaled(this, smallScr ? 14.5f : 15.5f));
         tvTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        ThemeHelper.applySmartRtlText(tvTitle);
         textCol.addView(tvTitle);
 
         TextView tvSub = new TextView(this);
-        tvSub.setText(summary);
+        tvSub.setText(ThemeHelper.formatBidiRtlText(summary));
         tvSub.setTextColor(textSecondary);
-        tvSub.setTextSize(ThemeHelper.spScaled(this, 12f));
+        tvSub.setTextSize(ThemeHelper.spScaled(this, smallScr ? 11.2f : 12f));
         tvSub.setMaxLines(2);
         tvSub.setEllipsize(TextUtils.TruncateAt.END);
         tvSub.setLineSpacing(0f, 1.15f);
+        ThemeHelper.applySmartRtlText(tvSub);
         LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         subLp.topMargin = dp(3);
@@ -450,7 +507,7 @@ public class SettingsActivity extends AppCompatActivity {
 
         LinearLayout innerBox = new LinearLayout(this);
         innerBox.setOrientation(LinearLayout.VERTICAL);
-        innerBox.setPadding(dp(16), dp(6), dp(16), dp(14));
+        innerBox.setPadding(dp(smallScr ? 12 : 16), dp(6), dp(smallScr ? 12 : 16), dp(14));
         contentWrapper.addView(innerBox);
 
         card.addView(contentWrapper);
@@ -466,6 +523,8 @@ public class SettingsActivity extends AppCompatActivity {
                 nowExpanded = true;
             }
             contentWrapper.setVisibility(nowExpanded ? View.VISIBLE : View.GONE);
+            card.setBackground(ThemeHelper.createGlassCardBackground(this, theme, 18f, true, nowExpanded));
+            card.setElevation(dp(dark ? (nowExpanded ? 3 : 1) : (nowExpanded ? 4 : 2)));
             ivChevron.setColorFilter(nowExpanded ? accent : textSecondary);
             if (!PrefsManager.isReduceAnimations(this)) {
                 ivChevron.animate().rotation(nowExpanded ? -90f : 0f).setDuration(200L).start();
@@ -510,12 +569,22 @@ public class SettingsActivity extends AppCompatActivity {
                 PrefsManager.THEME_TEAL,
                 PrefsManager.THEME_SYSTEM
         };
-        for (int rowStart = 0; rowStart < themeIds.length; rowStart += 3) {
+        float screenWidthDp = getResources().getDisplayMetrics().widthPixels
+                / Math.max(1f, getResources().getDisplayMetrics().density);
+        int themeCols = screenWidthDp >= 560f ? 4 : (screenWidthDp < 300f ? 2 : 3);
+        for (int rowStart = 0; rowStart < themeIds.length; rowStart += themeCols) {
             LinearLayout tRow = new LinearLayout(this);
             tRow.setOrientation(LinearLayout.HORIZONTAL);
-            tRow.setWeightSum(3f);
-            int end = Math.min(themeIds.length, rowStart + 3);
-            for (int i = rowStart; i < end; i++) {
+            tRow.setWeightSum((float) themeCols);
+            int end = Math.min(themeIds.length, rowStart + themeCols);
+            for (int i = rowStart; i < rowStart + themeCols; i++) {
+                if (i >= end) {
+                    View spacer = new View(this);
+                    LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(0, dp(68), 1f);
+                    sLp.setMargins(dp(4), 0, dp(4), 0);
+                    tRow.addView(spacer, sLp);
+                    continue;
+                }
                 final int tId = themeIds[i];
                 View cardItem = createEqualThemeCard(
                         tId,
@@ -566,15 +635,17 @@ public class SettingsActivity extends AppCompatActivity {
                 Color.parseColor("#7C3AED"),
                 Color.parseColor("#4F46E5")
         };
-        for (int rowStart = 0; rowStart < swatches.length; rowStart += 8) {
+        int swatchCols = screenWidthDp < 360f ? 6 : 8;
+        int dotSizeDp = screenWidthDp < 360f ? 25 : 27;
+        for (int rowStart = 0; rowStart < swatches.length; rowStart += swatchCols) {
             LinearLayout swatchRow = new LinearLayout(this);
             swatchRow.setOrientation(LinearLayout.HORIZONTAL);
             swatchRow.setGravity(Gravity.CENTER);
-            int end = Math.min(swatches.length, rowStart + 8);
+            int end = Math.min(swatches.length, rowStart + swatchCols);
             for (int i = rowStart; i < end; i++) {
                 final int swColor = swatches[i];
                 View dot = new View(this);
-                int sz = dp(27);
+                int sz = dp(dotSizeDp);
                 LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(sz, sz);
                 dlp.setMargins(dp(4), 0, dp(4), 0);
                 dot.setLayoutParams(dlp);
@@ -1240,10 +1311,11 @@ public class SettingsActivity extends AppCompatActivity {
             defRow.setPadding(dp(2), dp(11), dp(2), dp(11));
 
             TextView tvItem = new TextView(this);
-            tvItem.setText("\u2066" + ext + "\u2069  •  " + actName);
+            tvItem.setText(ThemeHelper.formatBidiRtlText(ext + "  •  " + actName));
             tvItem.setTextColor(textPrimary);
             tvItem.setTextSize(ThemeHelper.spScaled(this, 13.5f));
             tvItem.setTypeface(Typeface.DEFAULT_BOLD);
+            ThemeHelper.applySmartRtlText(tvItem);
             defRow.addView(tvItem, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
             ImageButton btnRemoveDef = ThemeHelper.createBorderlessSvgButton(
@@ -1405,17 +1477,19 @@ public class SettingsActivity extends AppCompatActivity {
         LinearLayout textCol = new LinearLayout(this);
         textCol.setOrientation(LinearLayout.VERTICAL);
         TextView tvTitle = new TextView(this);
-        tvTitle.setText(title);
+        tvTitle.setText(ThemeHelper.formatBidiRtlText(title));
         tvTitle.setTextColor(titleColor);
         tvTitle.setTextSize(ThemeHelper.spScaled(this, 13.5f));
         tvTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        ThemeHelper.applySmartRtlText(tvTitle);
         textCol.addView(tvTitle);
 
         if (subtitle != null && !subtitle.isEmpty()) {
             TextView tvSub = new TextView(this);
-            tvSub.setText(subtitle);
+            tvSub.setText(ThemeHelper.formatBidiRtlText(subtitle));
             tvSub.setTextColor(subtitleColor);
             tvSub.setTextSize(ThemeHelper.spScaled(this, 11.5f));
+            ThemeHelper.applySmartRtlText(tvSub);
             LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             sLp.topMargin = dp(2);
@@ -1488,6 +1562,7 @@ public class SettingsActivity extends AppCompatActivity {
         if (FileOpenWithHelper.ACTION_INTERNAL_IMAGE.equals(action)) return "מציג תמונות מובנה";
         if (FileOpenWithHelper.ACTION_INTERNAL_AUDIO.equals(action)) return "נגן שמע מובנה";
         if (FileOpenWithHelper.ACTION_INTERNAL_VIDEO.equals(action)) return "נגן וידאו מובנה";
+        if (FileOpenWithHelper.ACTION_INTERNAL_FONT.equals(action)) return "מציג גופנים מובנה";
         if (FileOpenWithHelper.ACTION_INTERNAL_ARCHIVE.equals(action)) return "מנהל ארכיונים מובנה";
         if (FileOpenWithHelper.ACTION_SYSTEM_APP.equals(action)) return "אפליקציית מערכת חיצונית";
         return action == null ? "" : action;
@@ -1664,17 +1739,19 @@ public class SettingsActivity extends AppCompatActivity {
         textCol.setOrientation(LinearLayout.VERTICAL);
 
         TextView tvT = new TextView(this);
-        tvT.setText(title);
+        tvT.setText(ThemeHelper.formatBidiRtlText(title));
         tvT.setTextColor(textPrimary);
         tvT.setTextSize(ThemeHelper.spScaled(this, 13.5f));
         tvT.setTypeface(Typeface.DEFAULT_BOLD);
+        ThemeHelper.applySmartRtlText(tvT);
         textCol.addView(tvT);
 
         if (subtitle != null && !subtitle.isEmpty()) {
             TextView tvS = new TextView(this);
-            tvS.setText(subtitle);
+            tvS.setText(ThemeHelper.formatBidiRtlText(subtitle));
             tvS.setTextColor(textSecondary);
             tvS.setTextSize(ThemeHelper.spScaled(this, 11.5f));
+            ThemeHelper.applySmartRtlText(tvS);
             LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             sLp.topMargin = dp(2);

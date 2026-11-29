@@ -112,42 +112,54 @@ public class VideoCutterActivity extends AppCompatActivity {
         root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         ThemeHelper.applyWallpaperBackdrop(this, root, theme);
 
+        boolean compactLand = ThemeHelper.isCompactLandscape(this);
+        boolean smallScr = ThemeHelper.isSmallScreen(this);
+        float d = Math.max(1f, getResources().getDisplayMetrics().density);
+        float widthDp = getResources().getDisplayMetrics().widthPixels / d;
+
         LinearLayout topBar = new LinearLayout(this);
         topBar.setOrientation(LinearLayout.HORIZONTAL);
         topBar.setGravity(Gravity.CENTER_VERTICAL);
         ThemeHelper.applyCurvedHeaderStyle(this, topBar, theme);
-        topBar.setPadding(ThemeHelper.dpScaled(this, 10), ThemeHelper.dpScaled(this, 8),
-                ThemeHelper.dpScaled(this, 12), ThemeHelper.dpScaled(this, 10));
+        topBar.setPadding(ThemeHelper.dpScaled(this, 10), ThemeHelper.dpScaled(this, compactLand ? 5 : 8),
+                ThemeHelper.dpScaled(this, 12), ThemeHelper.dpScaled(this, compactLand ? 6 : 10));
 
         ImageButton btnBack = ThemeHelper.createBorderlessSvgButton(
-                this, R.drawable.ic_arrow_back, accent, "חזרה", 40, 8, v -> finish());
+                this, R.drawable.ic_arrow_back, accent, "חזרה", compactLand ? 36 : 40, 8, v -> finish());
         topBar.addView(btnBack);
 
         TextView tvTitle = new TextView(this);
         tvTitle.setText("חותך וידאו");
-        tvTitle.setTextSize(ThemeHelper.spScaled(this, 17f));
+        tvTitle.setTextSize(ThemeHelper.spScaled(this, compactLand ? 15.5f : 17f));
         tvTitle.setTypeface(Typeface.DEFAULT_BOLD);
         tvTitle.setTextColor(textPrimary);
+        ThemeHelper.applySmartRtlText(tvTitle);
         LinearLayout.LayoutParams lpTitle = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         lpTitle.setMarginStart(ThemeHelper.dpScaled(this, 8));
         topBar.addView(tvTitle, lpTitle);
         root.addView(topBar);
 
         ScrollView scroll = new ScrollView(this);
+        FrameLayout scrollHost = new FrameLayout(this);
         LinearLayout body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
-        body.setPadding(28, 28, 28, 28);
+        int bPad = Math.round((smallScr ? 10 : 14) * d);
+        body.setPadding(bPad, bPad, bPad, Math.round(20 * d));
+        int bodyW = widthDp > 700f ? Math.round(680 * d) : ViewGroup.LayoutParams.MATCH_PARENT;
+        scrollHost.addView(body, new FrameLayout.LayoutParams(bodyW, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL));
 
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(28, 28, 28, 28);
+        int cPad = Math.round((smallScr ? 12 : 16) * d);
+        card.setPadding(cPad, cPad, cPad, cPad);
         card.setBackground(ThemeHelper.createGlassCardBackground(this, theme, 20f, false, false));
 
         tvSelectedVideo = new TextView(this);
-        tvSelectedVideo.setText("בחר סרטון לחיתוך מהיר (MP4 / MTS / M2TS / TS)");
+        tvSelectedVideo.setText(ThemeHelper.formatBidiRtlText("בחר סרטון לחיתוך מהיר (MP4 / MTS / M2TS / TS)"));
         tvSelectedVideo.setTextColor(textPrimary);
-        tvSelectedVideo.setTextSize(14.5f);
+        tvSelectedVideo.setTextSize(ThemeHelper.spScaled(this, 14.5f));
         tvSelectedVideo.setTypeface(Typeface.DEFAULT_BOLD);
+        ThemeHelper.applySmartRtlText(tvSelectedVideo);
         card.addView(tvSelectedVideo);
 
         FrameLayout previewBox = new FrameLayout(this);
@@ -185,9 +197,10 @@ public class VideoCutterActivity extends AppCompatActivity {
             public void onSurfaceTextureUpdated(@NonNull SurfaceTexture surface) {
             }
         });
+        int previewH = Math.round((compactLand ? 140 : (smallScr ? 160 : 195)) * d);
         LinearLayout.LayoutParams vLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 460);
-        vLp.topMargin = 16;
+                ViewGroup.LayoutParams.MATCH_PARENT, previewH);
+        vLp.topMargin = Math.round(10 * d);
         card.addView(previewBox, vLp);
 
         Button btnPick = createButton("בחירת סרטון מקטגוריית הסרטונים", accent, v ->
@@ -212,9 +225,10 @@ public class VideoCutterActivity extends AppCompatActivity {
         card.addView(btnPick);
 
         tvVideoRange = new TextView(this);
-        tvVideoRange.setText("התחלה: 00:00  •  סיום: 00:00");
+        tvVideoRange.setText(ThemeHelper.formatBidiRtlText("התחלה: 00:00  •  סיום: 00:00"));
         tvVideoRange.setTextColor(textSecondary);
-        tvVideoRange.setPadding(0, 22, 0, 10);
+        ThemeHelper.applySmartRtlText(tvVideoRange);
+        tvVideoRange.setPadding(0, Math.round(12 * d), 0, Math.round(6 * d));
         card.addView(tvVideoRange);
 
         rangeTrimView = new RangeWaveformTrimView(this);
@@ -276,8 +290,9 @@ public class VideoCutterActivity extends AppCompatActivity {
         tvCompressionEstimate = new TextView(this);
         tvCompressionEstimate.setText("בחר סרטון כדי לראות חיסכון משוער במשקל");
         tvCompressionEstimate.setTextColor(accent);
-        tvCompressionEstimate.setTextSize(12.5f);
+        tvCompressionEstimate.setTextSize(ThemeHelper.spScaled(this, 12.5f));
         tvCompressionEstimate.setTypeface(Typeface.DEFAULT_BOLD);
+        ThemeHelper.applySmartRtlText(tvCompressionEstimate);
         tvCompressionEstimate.setPadding(0, 8, 0, 4);
         card.addView(tvCompressionEstimate);
 
@@ -315,7 +330,7 @@ public class VideoCutterActivity extends AppCompatActivity {
         card.addView(btnShareCutVideo);
 
         body.addView(card);
-        scroll.addView(body);
+        scroll.addView(scrollHost);
         root.addView(scroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         setContentView(root);
@@ -357,9 +372,10 @@ public class VideoCutterActivity extends AppCompatActivity {
                 : 0;
         String origStr = StorageUtils.formatSize(origBytes);
         String estStr = StorageUtils.formatSize(estBytes);
-        tvCompressionEstimate.setText(selectedPreset == VideoCompressor.QualityPreset.ORIGINAL
-                ? ("משקל מקורי: " + origStr + "  •  ייצוא מהיר ללא דחיסה (~" + estStr + ")")
-                : ("משקל מקורי: " + origStr + "  •  אחרי הפחתה: ~" + estStr + " (חיסכון " + savedPct + "%)"));
+        tvCompressionEstimate.setText(ThemeHelper.formatBidiRtlText(
+                selectedPreset == VideoCompressor.QualityPreset.ORIGINAL
+                        ? ("משקל מקורי: " + origStr + "  •  ייצוא מהיר ללא דחיסה (~" + estStr + ")")
+                        : ("משקל מקורי: " + origStr + "  •  אחרי הפחתה: ~" + estStr + " (חיסכון " + savedPct + "%)")));
     }
 
     private Button createButton(String text, int bgColor, View.OnClickListener l) {
@@ -539,7 +555,8 @@ public class VideoCutterActivity extends AppCompatActivity {
             btnOpenProEditor.setAlpha(canProEdit ? 1.0f : 0.55f);
         }
         updateCompressionEstimateLabel();
-        tvSelectedVideo.setText("סרטון נבחר: " + resolvedDisplayName + (isMtsOrTsSource ? " (MTS/TS)" : ""));
+        tvSelectedVideo.setText(ThemeHelper.formatBidiRtlText(
+                "סרטון נבחר: " + resolvedDisplayName + (isMtsOrTsSource ? " (MTS/TS)" : "")));
     }
 
     @OptIn(markerClass = UnstableApi.class)

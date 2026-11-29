@@ -89,8 +89,10 @@
                 android:fillViewport="true">
 
             <LinearLayout
+                android:id="@+id/homeContentBody"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:layout_gravity="center_horizontal"
                 android:layoutDirection="rtl"
                 android:orientation="vertical"
                 android:padding="12dp">
@@ -141,7 +143,9 @@
                             android:id="@+id/btnOpenAnalyzerFromAlert"
                             android:layout_width="wrap_content"
                             android:layout_height="36dp"
+                            android:layout_marginStart="8dp"
                             android:backgroundTint="#DC2626"
+                            android:minWidth="68dp"
                             android:text="ניתוח"
                             android:textColor="#FFFFFF"
                             android:textSize="12sp"
@@ -203,7 +207,7 @@
                             android:ellipsize="middle"
                             android:gravity="center"
                             android:singleLine="true"
-                            android:textDirection="ltr"
+                            android:textDirection="rtl"
                             android:textSize="11sp" />
                     </LinearLayout>
                 </androidx.cardview.widget.CardView>

@@ -71,42 +71,54 @@ public class AudioCutterActivity extends AppCompatActivity {
         root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         ThemeHelper.applyWallpaperBackdrop(this, root, theme);
 
+        boolean compactLand = ThemeHelper.isCompactLandscape(this);
+        boolean smallScr = ThemeHelper.isSmallScreen(this);
+        float d = Math.max(1f, getResources().getDisplayMetrics().density);
+        float widthDp = getResources().getDisplayMetrics().widthPixels / d;
+
         LinearLayout topBar = new LinearLayout(this);
         topBar.setOrientation(LinearLayout.HORIZONTAL);
         topBar.setGravity(Gravity.CENTER_VERTICAL);
         ThemeHelper.applyCurvedHeaderStyle(this, topBar, theme);
-        topBar.setPadding(ThemeHelper.dpScaled(this, 10), ThemeHelper.dpScaled(this, 8),
-                ThemeHelper.dpScaled(this, 12), ThemeHelper.dpScaled(this, 10));
+        topBar.setPadding(ThemeHelper.dpScaled(this, 10), ThemeHelper.dpScaled(this, compactLand ? 5 : 8),
+                ThemeHelper.dpScaled(this, 12), ThemeHelper.dpScaled(this, compactLand ? 6 : 10));
 
         ImageButton btnBack = ThemeHelper.createBorderlessSvgButton(
-                this, R.drawable.ic_arrow_back, accent, "חזרה", 40, 8, v -> finish());
+                this, R.drawable.ic_arrow_back, accent, "חזרה", compactLand ? 36 : 40, 8, v -> finish());
         topBar.addView(btnBack);
 
         TextView tvTitle = new TextView(this);
         tvTitle.setText("חותך אודיו");
-        tvTitle.setTextSize(ThemeHelper.spScaled(this, 17f));
+        tvTitle.setTextSize(ThemeHelper.spScaled(this, compactLand ? 15.5f : 17f));
         tvTitle.setTypeface(Typeface.DEFAULT_BOLD);
         tvTitle.setTextColor(textPrimary);
+        ThemeHelper.applySmartRtlText(tvTitle);
         LinearLayout.LayoutParams lpTitle = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         lpTitle.setMarginStart(ThemeHelper.dpScaled(this, 8));
         topBar.addView(tvTitle, lpTitle);
         root.addView(topBar);
 
         ScrollView scroll = new ScrollView(this);
+        android.widget.FrameLayout scrollHost = new android.widget.FrameLayout(this);
         LinearLayout body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
-        body.setPadding(32, 32, 32, 32);
+        int bPad = Math.round((smallScr ? 10 : 14) * d);
+        body.setPadding(bPad, bPad, bPad, Math.round(20 * d));
+        int bodyW = widthDp > 700f ? Math.round(680 * d) : ViewGroup.LayoutParams.MATCH_PARENT;
+        scrollHost.addView(body, new android.widget.FrameLayout.LayoutParams(bodyW, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL));
 
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(32, 32, 32, 32);
+        int cPad = Math.round((smallScr ? 12 : 16) * d);
+        card.setPadding(cPad, cPad, cPad, cPad);
         card.setBackground(ThemeHelper.createGlassCardBackground(this, theme, 20f, false, false));
 
         tvSelectedFile = new TextView(this);
         tvSelectedFile.setText("לא נבחר קובץ אודיו עדיין");
         tvSelectedFile.setTextColor(textPrimary);
-        tvSelectedFile.setTextSize(15f);
+        tvSelectedFile.setTextSize(ThemeHelper.spScaled(this, 15f));
         tvSelectedFile.setTypeface(Typeface.DEFAULT_BOLD);
+        ThemeHelper.applySmartRtlText(tvSelectedFile);
         card.addView(tvSelectedFile);
 
         Button btnPick = createActionButton("בחירת קובץ שמע לחיתוך מקטגוריית שמע", accent, v ->
@@ -128,10 +140,11 @@ public class AudioCutterActivity extends AppCompatActivity {
         card.addView(btnPick);
 
         tvRangeInfo = new TextView(this);
-        tvRangeInfo.setText("התחלה: 00:00.0  •  סיום: 00:00.0");
+        tvRangeInfo.setText(ThemeHelper.formatBidiRtlText("התחלה: 00:00.0  •  סיום: 00:00.0"));
         tvRangeInfo.setTextColor(textSecondary);
-        tvRangeInfo.setTextSize(13.5f);
-        tvRangeInfo.setPadding(0, 26, 0, 12);
+        tvRangeInfo.setTextSize(ThemeHelper.spScaled(this, 13.5f));
+        ThemeHelper.applySmartRtlText(tvRangeInfo);
+        tvRangeInfo.setPadding(0, Math.round(14 * d), 0, Math.round(6 * d));
         card.addView(tvRangeInfo);
 
         // סעיף 36: פס חיתוך משולב ונוח (התחלה וסיום על גל השמע)
@@ -165,7 +178,7 @@ public class AudioCutterActivity extends AppCompatActivity {
         card.addView(btnShareCut);
 
         body.addView(card);
-        scroll.addView(body);
+        scroll.addView(scrollHost);
         root.addView(scroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         setContentView(root);
@@ -223,7 +236,8 @@ public class AudioCutterActivity extends AppCompatActivity {
             btnPlayPreview.setEnabled(true);
             btnCutSave.setEnabled(true);
 
-            tvSelectedFile.setText("קובץ נבחר: " + (displayName != null ? displayName : uri.toString()));
+            tvSelectedFile.setText(ThemeHelper.formatBidiRtlText(
+                    "קובץ נבחר: " + (displayName != null ? displayName : uri.toString())));
             updateRangeLabel();
         } catch (Exception e) {
             Toast.makeText(this, "שגיאה בטעינת קובץ האודיו: " + e.getMessage(), Toast.LENGTH_LONG).show();
@@ -232,9 +246,9 @@ public class AudioCutterActivity extends AppCompatActivity {
 
     private void updateRangeLabel() {
         long clipDur = Math.max(0, endMs - startMs);
-        tvRangeInfo.setText(String.format(Locale.US,
+        tvRangeInfo.setText(ThemeHelper.formatBidiRtlText(String.format(Locale.US,
                 "התחלה: %s  •  סיום: %s  (אורך קטע: %s)",
-                formatTime(startMs), formatTime(endMs), formatTime(clipDur)));
+                formatTime(startMs), formatTime(endMs), formatTime(clipDur))));
     }
 
     private String formatTime(long ms) {
