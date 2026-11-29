@@ -96,6 +96,19 @@ public class ChangelogDialogHelper {
         headerRow.addView(rightTitleGroup, rightLp);
         outer.addView(headerRow);
 
+        // ===================== גירסה 0.3.85 =====================
+        SpannableStringBuilder v385 = new SpannableStringBuilder();
+        appendBullet(v385, "מציגים חדשים, תצוגה מקדימה ואייקונים לכל קובץ: ", accent,
+                "תצוגה מקדימה אמיתית לאייקוני SVG עם תיקון מצב המחוות בצפייה, מציג גופנים מובנה (.ttf/.otf/.ttc), צביעת תחביר משודרגת לכל שפה ואייקונים ייעודיים לקובצי BIN/IMG/ISO, EXE/MSI/DLL, מסדי נתונים וגופנים.", textPrimary);
+        appendBullet(v385, "\n\nשדרוג אפליקציות, גיבויים ובדיקת גירסה לחבילות מפוצלות: ", accent,
+                "לשונית אפליקציות עם שתי כרטיסיות קבועות ('קבצי APK במכשיר' ו'אפליקציות מותקנות') ובועת סינון 'הצג גם מערכת', מיון לפי זמן התקנה/עדכון, גיבוי ברירת מחדל ל-backups/apps בכרטיס ה-SD עם תג גיבוי על סמל האפליקציה (ירוק לעדכני ואדום לגיבוי ישן), ובדיקת גירסה גם ל-APK ואפליקציות מפוצלות.", textPrimary);
+        appendBullet(v385, "\n\nחיתוך תמונות חופשי, חיפוש ממוקד, אבחון וממשק RTL ורוחב מושלם: ", accent,
+                "אחיזת קצוות ופינות לחיתוך חופשי בעורך התמונות, חיפוש המוגבל לתיקייה או לקטגוריה הפעילה, ייצוא יומן אבחון ושגיאות לקובץ, מניעת חיתוך כרטיסים בווילון הבחירה המרובה, סידור ועידון ההגדרות, מסך אודות צף ומודרני, יישור Smart RTL חכם גם לאנגלית והתאמה מלאה למסכים קטנים ולמסכים לרוחב (כולל בקרי רחפן DJI).", textPrimary);
+
+        addCollapsibleVersionCard(outer, activity, true,
+                "גירסה 0.3.85", "הגירסה הנוכחית • תצוגת SVG וגופנים, גיבוי ואפליקציות, Smart RTL ומסכי רוחב",
+                accent, textPrimary, textSecondary, subtleBg, divider, v385);
+
         // ===================== גירסה 0.3.8.1 =====================
         SpannableStringBuilder v381 = new SpannableStringBuilder();
         appendBullet(v381, "מציגי PDF ותמונות צפים ללא הבהוב וללא פס תחתון: ", accent,
@@ -105,8 +118,8 @@ public class ChangelogDialogHelper {
         appendBullet(v381, "\n\nארגון מחדש של הקוד, שילוב תיקוני MTS/תצוגה מקדימה ומדריך מעודכן: ", accent,
                 "פיצול הקוד למודולים מסודרים (viewer, browser, settings), שילוב תיקוני MTS/M2TS ותצוגת מקדימה ללא מריחה, הוספת רישיון MIT, README מלא לכל האפליקציה, עדכון המדריך למשתמש ובדיקות יחידה מלאות.", textPrimary);
 
-        addCollapsibleVersionCard(outer, activity, true,
-                "גירסה 0.3.8.1", "הגירסה הנוכחית • שדרוג PDF/תמונות צף, גיבוי .apks, גרירת הגדרות וסידור הקוד",
+        addCollapsibleVersionCard(outer, activity, false,
+                "גירסה 0.3.8.1", "שדרוג PDF/תמונות צף, גיבוי .apks, גרירת הגדרות וסידור הקוד",
                 accent, textPrimary, textSecondary, subtleBg, divider, v381);
 
         // ===================== גירסה 0.3.8 =====================
