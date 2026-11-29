@@ -1158,4 +1158,46 @@ public class StorageUtils {
             }
         }
     }
+
+    /**
+     * מחזיר תיקיית גיבוי מועדפת (SD Card אם זמין לכתיבה, ואחרת באחסון הפנימי)
+     * תחת backups/<subDirName>.
+     */
+    public static File resolvePreferredBackupsDir(Context context, String subDirName) {
+        File sdRoot = null;
+        if (context != null) {
+            StorageStat sd = getExternalSdCardStat(context);
+            if (sd.available && sd.root != null && sd.root.exists()) {
+                sdRoot = sd.root;
+            }
+        }
+        File internalRoot = Environment.getExternalStorageDirectory();
+        return resolvePreferredBackupsDir(sdRoot, internalRoot, subDirName);
+    }
+
+    public static File resolvePreferredBackupsDir(File sdRoot, File internalRoot, String subDirName) {
+        String cleanSub = (subDirName == null || subDirName.trim().isEmpty()) ? "apps" : subDirName.trim();
+        if (sdRoot != null && sdRoot.exists() && sdRoot.isDirectory()) {
+            File sdBackups = new File(new File(sdRoot, "backups"), cleanSub);
+            if (ensureDirectoryWritable(sdBackups)) {
+                return sdBackups;
+            }
+        }
+        File base = internalRoot != null ? internalRoot : new File("/storage/emulated/0");
+        File internalBackups = new File(new File(base, "backups"), cleanSub);
+        ensureDirectoryWritable(internalBackups);
+        return internalBackups;
+    }
+
+    private static boolean ensureDirectoryWritable(File dir) {
+        if (dir == null) return false;
+        try {
+            if (!dir.exists() && !dir.mkdirs()) {
+                return false;
+            }
+            return dir.isDirectory() && dir.canWrite();
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
 }

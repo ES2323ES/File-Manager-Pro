@@ -19,17 +19,35 @@
         android:orientation="horizontal"
         android:padding="10dp">
 
-        <ImageView
-            android:id="@+id/ivFileIcon"
+        <FrameLayout
             android:layout_width="46dp"
-            android:layout_height="46dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:clickable="true"
-            android:contentDescription="אפשרויות עריכה"
-            android:focusable="true"
-            android:padding="2dp"
-            android:scaleType="fitCenter"
-            android:src="@drawable/ic_file_generic" />
+            android:layout_height="46dp">
+
+            <ImageView
+                android:id="@+id/ivFileIcon"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:clickable="true"
+                android:contentDescription="אפשרויות עריכה"
+                android:focusable="true"
+                android:padding="2dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_file_generic" />
+
+            <ImageView
+                android:id="@+id/ivAppBackupBadge"
+                android:layout_width="17dp"
+                android:layout_height="17dp"
+                android:layout_gravity="bottom|left"
+                android:clickable="false"
+                android:contentDescription="סטטוס גיבוי"
+                android:focusable="false"
+                android:padding="2.5dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_backup_badge"
+                android:visibility="gone" />
+        </FrameLayout>
 
         <LinearLayout
             android:layout_width="0dp"
@@ -46,7 +64,7 @@
                 android:layout_height="wrap_content"
                 android:gravity="right"
                 android:lineSpacingExtra="2dp"
-                android:textDirection="anyRtl"
+                android:textDirection="rtl"
                 android:textSize="13.5sp"
                 android:textStyle="bold" />
 
@@ -58,7 +76,7 @@
                 android:ellipsize="end"
                 android:gravity="right"
                 android:maxLines="1"
-                android:textDirection="anyRtl"
+                android:textDirection="rtl"
                 android:textSize="11.5sp" />
         </LinearLayout>
 

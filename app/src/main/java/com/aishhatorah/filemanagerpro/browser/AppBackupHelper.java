@@ -4,7 +4,11 @@ import android.content.Context;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
+import android.os.Build;
+import android.os.Environment;
 
+import com.aishhatorah.filemanagerpro.AppPackageInstaller;
+import com.aishhatorah.filemanagerpro.MediaFormatHelper;
 import com.aishhatorah.filemanagerpro.StorageUtils;
 
 import java.io.BufferedInputStream;
@@ -15,33 +19,76 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.zip.Deflater;
 import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
 
 /**
  * ניהול חבילות אפליקציות מותקנות: טעינת base.apk + split APKs,
- * חישוב נפח אמיתי, גיבוי תקין של אפליקציות רגילות (.apk) ומפוצלות (.apks),
- * והכנת חבילות לשיתוף.
+ * מיון לפי שם / זמן התקנה ועדכון / נפח,
+ * גיבוי לתיקיית backups/apps, זיהוי סטטוס גיבוי עדכני או ישן והכנת חבילות לשיתוף.
  */
 public final class AppBackupHelper {
+
+    public static final int SORT_APP_NAME = 0;
+    public static final int SORT_APP_INSTALL_UPDATE_TIME = 1;
+    public static final int SORT_APP_SIZE = 2;
+
+    public enum BackupStatus {
+        NONE,
+        CURRENT,
+        OUTDATED
+    }
 
     public static class InstalledAppEntry {
         public String appName;
         public String packageName;
         public String versionName;
+        public long versionCode;
         public long sizeBytes;
+        public long firstInstallTime;
+        public long lastUpdateTime;
         public File sourceApk;
         public final List<File> splitApks = new ArrayList<>();
         public boolean isSystem;
+        public BackupStatus backupStatus = BackupStatus.NONE;
+        public File matchedBackupFile;
+        public long backedUpVersionCode;
+        public String backedUpVersionName;
 
         public boolean isSplitBundle() {
             return !splitApks.isEmpty();
         }
+
+        public long getLatestActivityTime() {
+            return Math.max(lastUpdateTime, firstInstallTime);
+        }
     }
+
+    private static final class CachedBackupMeta {
+        final String packageName;
+        final long versionCode;
+        final String versionName;
+        final File file;
+
+        CachedBackupMeta(String packageName, long versionCode, String versionName, File file) {
+            this.packageName = packageName;
+            this.versionCode = versionCode;
+            this.versionName = versionName;
+            this.file = file;
+        }
+    }
+
+    private static final Map<String, CachedBackupMeta> BACKUP_META_CACHE = new ConcurrentHashMap<>();
 
     private AppBackupHelper() {
     }
@@ -58,6 +105,9 @@ public final class AppBackupHelper {
                 e.packageName = pi.packageName != null ? pi.packageName : "";
                 e.versionName = (pi.versionName != null && !pi.versionName.trim().isEmpty())
                         ? pi.versionName.trim() : "1.0";
+                e.versionCode = getVersionCodeCompat(pi);
+                e.firstInstallTime = pi.firstInstallTime;
+                e.lastUpdateTime = pi.lastUpdateTime;
                 e.isSystem = (ai.flags & ApplicationInfo.FLAG_SYSTEM) != 0;
                 CharSequence lbl = ai.loadLabel(pm);
                 e.appName = (lbl != null && lbl.length() > 0) ? lbl.toString() : e.packageName;
@@ -91,6 +141,198 @@ public final class AppBackupHelper {
         } catch (Throwable ignored) {
         }
         return entries;
+    }
+
+    @SuppressWarnings("deprecation")
+    private static long getVersionCodeCompat(PackageInfo pi) {
+        if (pi == null) return 0L;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            return pi.getLongVersionCode();
+        }
+        return pi.versionCode;
+    }
+
+    public static File resolveDefaultAppsBackupDir(Context context) {
+        return StorageUtils.resolvePreferredBackupsDir(context, "apps");
+    }
+
+    public static List<File> collectCandidateAppBackupDirs(Context context) {
+        Map<String, File> unique = new LinkedHashMap<>();
+        if (context != null) {
+            StorageUtils.StorageStat sd = StorageUtils.getExternalSdCardStat(context);
+            if (sd.available && sd.root != null && sd.root.exists()) {
+                File sdApps = new File(new File(sd.root, "backups"), "apps");
+                if (sdApps.exists() && sdApps.isDirectory()) {
+                    unique.put(sdApps.getAbsolutePath(), sdApps);
+                }
+            }
+        }
+        File internal = Environment.getExternalStorageDirectory();
+        if (internal != null && internal.exists()) {
+            File internalApps = new File(new File(internal, "backups"), "apps");
+            if (internalApps.exists() && internalApps.isDirectory()) {
+                unique.put(internalApps.getAbsolutePath(), internalApps);
+            }
+        }
+        return new ArrayList<>(unique.values());
+    }
+
+    public static void scanInstalledAppsBackupStates(Context context, List<InstalledAppEntry> entries) {
+        if (context == null || entries == null || entries.isEmpty()) return;
+        for (InstalledAppEntry e : entries) {
+            e.backupStatus = BackupStatus.NONE;
+            e.matchedBackupFile = null;
+            e.backedUpVersionCode = 0L;
+            e.backedUpVersionName = null;
+        }
+        List<File> dirs = collectCandidateAppBackupDirs(context);
+        if (dirs.isEmpty()) return;
+
+        PackageManager pm = context.getPackageManager();
+        File tempCacheRoot = context.getCacheDir();
+        Map<String, CachedBackupMeta> bestByPackage = new HashMap<>();
+
+        for (File dir : dirs) {
+            File[] files = dir.listFiles();
+            if (files == null) continue;
+            for (File f : files) {
+                if (f == null || !f.isFile()) continue;
+                String low = f.getName().toLowerCase(Locale.ROOT);
+                if (!MediaFormatHelper.isInstallableAppPackage(low)) continue;
+                CachedBackupMeta meta = inspectBackupFileCached(pm, tempCacheRoot, f);
+                if (meta == null || meta.packageName == null || meta.packageName.isEmpty()) continue;
+                CachedBackupMeta existing = bestByPackage.get(meta.packageName);
+                if (existing == null || AppPackageInstaller.compareAppVersions(
+                        meta.versionCode, meta.versionName, existing.versionCode, existing.versionName) > 0) {
+                    bestByPackage.put(meta.packageName, meta);
+                }
+            }
+        }
+
+        for (InstalledAppEntry entry : entries) {
+            if (entry.packageName == null || entry.packageName.isEmpty()) continue;
+            CachedBackupMeta match = bestByPackage.get(entry.packageName);
+            if (match != null) {
+                entry.matchedBackupFile = match.file;
+                entry.backedUpVersionCode = match.versionCode;
+                entry.backedUpVersionName = match.versionName;
+                entry.backupStatus = evaluateBackupStatus(
+                        entry.versionCode, entry.versionName, match.versionCode, match.versionName);
+            }
+        }
+    }
+
+    public static BackupStatus evaluateBackupStatus(
+            long installedVerCode,
+            String installedVerName,
+            long backedUpVerCode,
+            String backedUpVerName
+    ) {
+        int cmp = AppPackageInstaller.compareAppVersions(
+                installedVerCode, installedVerName, backedUpVerCode, backedUpVerName);
+        return cmp > 0 ? BackupStatus.OUTDATED : BackupStatus.CURRENT;
+    }
+
+    private static CachedBackupMeta inspectBackupFileCached(PackageManager pm, File cacheRoot, File pkgFile) {
+        String key = pkgFile.getAbsolutePath() + ":" + pkgFile.length() + ":" + pkgFile.lastModified();
+        CachedBackupMeta cached = BACKUP_META_CACHE.get(key);
+        if (cached != null) return cached;
+
+        String pkg = "";
+        long verCode = 0L;
+        String verName = "";
+        String low = pkgFile.getName().toLowerCase(Locale.ROOT);
+
+        if (low.endsWith(".apk")) {
+            PackageInfo pi = getArchivePackageInfoCompat(pm, pkgFile.getAbsolutePath());
+            if (pi != null && pi.packageName != null) {
+                pkg = pi.packageName;
+                verCode = getVersionCodeCompat(pi);
+                verName = pi.versionName != null ? pi.versionName.trim() : "";
+            }
+        }
+        if (pkg.isEmpty()) {
+            // חבילה מפוצלת (.apks / .apkm / .xapk / .apkx / .apk+)
+            File tmpDir = new File(cacheRoot, "fmp_bak_scan_" + System.nanoTime());
+            //noinspection ResultOfMethodCallIgnored
+            tmpDir.mkdirs();
+            try (ZipInputStream zis = new ZipInputStream(new BufferedInputStream(new FileInputStream(pkgFile)))) {
+                ZipEntry ze;
+                File firstApk = null;
+                while ((ze = zis.getNextEntry()) != null) {
+                    if (ze.isDirectory()) {
+                        zis.closeEntry();
+                        continue;
+                    }
+                    String leaf = new File(ze.getName().replace('\\', '/')).getName();
+                    String l = leaf.toLowerCase(Locale.ROOT);
+                    if (l.endsWith(".apk")) {
+                        boolean isBase = l.equals("base.apk") || l.endsWith("_base.apk")
+                                || (!l.contains("config.") && !l.startsWith("split_config"));
+                        if (isBase || firstApk == null) {
+                            File extracted = new File(tmpDir, isBase ? "base.apk" : "cand.apk");
+                            try (FileOutputStream fos = new FileOutputStream(extracted)) {
+                                byte[] buf = new byte[16 * 1024];
+                                int r;
+                                while ((r = zis.read(buf)) != -1) fos.write(buf, 0, r);
+                            }
+                            if (extracted.length() > 0) {
+                                firstApk = extracted;
+                                if (isBase) break;
+                            }
+                        }
+                    }
+                    zis.closeEntry();
+                }
+                if (firstApk != null && firstApk.exists()) {
+                    PackageInfo pi = getArchivePackageInfoCompat(pm, firstApk.getAbsolutePath());
+                    if (pi != null && pi.packageName != null) {
+                        pkg = pi.packageName;
+                        verCode = getVersionCodeCompat(pi);
+                        verName = pi.versionName != null ? pi.versionName.trim() : "";
+                    }
+                }
+            } catch (Throwable ignored) {
+            } finally {
+                StorageUtils.deleteRecursively(tmpDir);
+            }
+        }
+
+        if (pkg.isEmpty()) return null;
+        CachedBackupMeta result = new CachedBackupMeta(pkg, verCode, verName, pkgFile);
+        BACKUP_META_CACHE.put(key, result);
+        return result;
+    }
+
+    @SuppressWarnings("deprecation")
+    private static PackageInfo getArchivePackageInfoCompat(PackageManager pm, String apkPath) {
+        if (pm == null || apkPath == null) return null;
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                return pm.getPackageArchiveInfo(apkPath, PackageManager.PackageInfoFlags.of(0));
+            }
+            return pm.getPackageArchiveInfo(apkPath, 0);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    public static void sortInstalledApps(List<InstalledAppEntry> entries, int sortMode, boolean ascending) {
+        if (entries == null || entries.size() <= 1) return;
+        Collections.sort(entries, (a, b) -> {
+            int cmp;
+            if (sortMode == SORT_APP_INSTALL_UPDATE_TIME) {
+                cmp = Long.compare(a.getLatestActivityTime(), b.getLatestActivityTime());
+            } else if (sortMode == SORT_APP_SIZE) {
+                cmp = Long.compare(a.sizeBytes, b.sizeBytes);
+            } else {
+                cmp = StorageUtils.compareHebrewFirst(a.appName, b.appName);
+            }
+            if (cmp == 0 && sortMode != SORT_APP_NAME) {
+                cmp = StorageUtils.compareHebrewFirst(a.appName, b.appName);
+            }
+            return ascending ? cmp : -cmp;
+        });
     }
 
     public static String sanitizeFileName(String raw) {

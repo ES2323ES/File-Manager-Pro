@@ -161,8 +161,9 @@ public class FileBrowserActivity extends AppCompatActivity {
     private EditText etSearch;
     private LinearLayout appsTabBar;
     private Button btnTabApkFiles;
-    private Button btnTabInstalledApps;
-    private Button btnToggleSystemApps;
+    private LinearLayout btnTabInstalledApps;
+    private TextView tvTabInstalledApps;
+    private ImageView ivTabInstalledChevron;
     private LinearLayout clipboardBar;
     private TextView tvClipboardStatus;
     private LinearLayout multiSelectBar;
@@ -222,11 +223,13 @@ public class FileBrowserActivity extends AppCompatActivity {
         root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         ThemeHelper.applyWallpaperBackdrop(this, root, theme);
 
+        final boolean compactScreen = ThemeHelper.isCompactLandscape(this) || ThemeHelper.isSmallScreen(this);
+
         // סרגל כותרת עליון מעוגל כלפי מעלה (ללא תמונת רקע בתוכו)
         LinearLayout topBar = new LinearLayout(this);
         topBar.setOrientation(LinearLayout.HORIZONTAL);
         topBar.setGravity(Gravity.CENTER_VERTICAL);
-        topBar.setPadding(dp(8), dp(8), dp(8), dp(10));
+        topBar.setPadding(dp(8), dp(compactScreen ? 5 : 8), dp(8), dp(compactScreen ? 6 : 10));
         ThemeHelper.applyCurvedHeaderStyle(this, topBar, theme);
 
         btnMultiCancelTop = ThemeHelper.createBorderlessSvgButton(
@@ -239,12 +242,13 @@ public class FileBrowserActivity extends AppCompatActivity {
         topBar.addView(btnBackTop);
 
         tvHeaderTitle = new TextView(this);
-        tvHeaderTitle.setText(title);
-        tvHeaderTitle.setTextSize(ThemeHelper.spScaled(this, 16.5f));
+        tvHeaderTitle.setText(ThemeHelper.formatBidiRtlText(title));
+        tvHeaderTitle.setTextSize(ThemeHelper.spScaled(this, compactScreen ? 15f : 16.5f));
         tvHeaderTitle.setTypeface(Typeface.DEFAULT_BOLD);
         tvHeaderTitle.setTextColor(textPrimary);
         tvHeaderTitle.setMaxLines(1);
         tvHeaderTitle.setEllipsize(TextUtils.TruncateAt.END);
+        ThemeHelper.applySmartRtlText(tvHeaderTitle);
         LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         titleLp.setMarginStart(dp(4));
         titleLp.setMarginEnd(dp(4));
@@ -363,11 +367,12 @@ public class FileBrowserActivity extends AppCompatActivity {
 
         root.addView(searchContainer);
 
-        // לשוניות אפליקציות (סעיף 15) — מוצג רק ב-MODE_APPS
+        // לשוניות אפליקציות — תמיד שתי תגיות בלבד ('קבצי APK במכשיר' ו-'אפליקציות מותקנות' עם חץ בועה ל'הצג גם מערכת')
         appsTabBar = new LinearLayout(this);
         appsTabBar.setOrientation(LinearLayout.HORIZONTAL);
+        appsTabBar.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         appsTabBar.setGravity(Gravity.CENTER_VERTICAL);
-        appsTabBar.setPadding(dp(10), dp(4), dp(10), dp(6));
+        appsTabBar.setPadding(dp(10), dp(compactScreen ? 2 : 4), dp(10), dp(compactScreen ? 4 : 6));
         appsTabBar.setVisibility(MODE_APPS.equals(currentMode) ? View.VISIBLE : View.GONE);
 
         btnTabApkFiles = createTabChip("קובצי APK במכשיר", true);
@@ -378,26 +383,82 @@ public class FileBrowserActivity extends AppCompatActivity {
         });
         appsTabBar.addView(btnTabApkFiles, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        btnTabInstalledApps = createTabChip("אפליקציות מותקנות", false);
-        btnTabInstalledApps.setOnClickListener(v -> {
-            showingInstalledAppsTab = true;
-            refreshAppsTabUi();
-            loadInstalledAppsAsync();
+        btnTabInstalledApps = new LinearLayout(this);
+        btnTabInstalledApps.setOrientation(LinearLayout.HORIZONTAL);
+        btnTabInstalledApps.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        btnTabInstalledApps.setGravity(Gravity.CENTER);
+        btnTabInstalledApps.setPadding(dp(8), dp(7), dp(8), dp(7));
+
+        tvTabInstalledApps = new TextView(this);
+        tvTabInstalledApps.setText("אפליקציות מותקנות");
+        tvTabInstalledApps.setTextSize(ThemeHelper.spScaled(this, 12f));
+        tvTabInstalledApps.setTypeface(Typeface.DEFAULT_BOLD);
+        tvTabInstalledApps.setSingleLine(true);
+        tvTabInstalledApps.setEllipsize(TextUtils.TruncateAt.END);
+        btnTabInstalledApps.addView(tvTabInstalledApps);
+
+        ivTabInstalledChevron = new ImageView(this);
+        ivTabInstalledChevron.setImageResource(R.drawable.ic_chevron_down);
+        ivTabInstalledChevron.setContentDescription("אפשרויות סינון אפליקציות");
+        LinearLayout.LayoutParams chevLp = new LinearLayout.LayoutParams(dp(15), dp(15));
+        chevLp.setMarginStart(dp(4));
+        btnTabInstalledApps.addView(ivTabInstalledChevron, chevLp);
+
+        View.OnClickListener showSystemAppsBubble = v -> {
+            if (!showingInstalledAppsTab) {
+                showingInstalledAppsTab = true;
+                refreshAppsTabUi();
+                loadInstalledAppsAsync();
+                return;
+            }
+            GlassAnchoredPopoverHelper.showMenu(
+                    this,
+                    btnTabInstalledApps,
+                    null,
+                    null,
+                    Collections.singletonList(GlassAnchoredPopoverHelper.OptionItem.selectable(
+                            "הצג גם מערכת",
+                            R.drawable.ic_apps,
+                            includeSystemApps,
+                            () -> {
+                                includeSystemApps = !includeSystemApps;
+                                refreshAppsTabUi();
+                                filterCurrentList(etSearch.getText().toString());
+                            }
+                    )),
+                    false
+            );
+        };
+        btnTabInstalledApps.setOnClickListener(showSystemAppsBubble);
+        ivTabInstalledChevron.setOnClickListener(v -> {
+            if (!showingInstalledAppsTab) {
+                showingInstalledAppsTab = true;
+                refreshAppsTabUi();
+                loadInstalledAppsAsync();
+            }
+            GlassAnchoredPopoverHelper.showMenu(
+                    this,
+                    btnTabInstalledApps,
+                    null,
+                    null,
+                    Collections.singletonList(GlassAnchoredPopoverHelper.OptionItem.selectable(
+                            "הצג גם מערכת",
+                            R.drawable.ic_apps,
+                            includeSystemApps,
+                            () -> {
+                                includeSystemApps = !includeSystemApps;
+                                refreshAppsTabUi();
+                                filterCurrentList(etSearch.getText().toString());
+                            }
+                    )),
+                    false
+            );
         });
+
         LinearLayout.LayoutParams itLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         itLp.setMarginStart(dp(6));
         appsTabBar.addView(btnTabInstalledApps, itLp);
-
-        btnToggleSystemApps = createTabChip("מערכת", false);
-        btnToggleSystemApps.setVisibility(View.GONE);
-        btnToggleSystemApps.setOnClickListener(v -> {
-            includeSystemApps = !includeSystemApps;
-            refreshAppsTabUi();
-            filterCurrentList(etSearch.getText().toString());
-        });
-        LinearLayout.LayoutParams sysLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        sysLp.setMarginStart(dp(6));
-        appsTabBar.addView(btnToggleSystemApps, sysLp);
+        refreshAppsTabUi();
         root.addView(appsTabBar);
 
         // באנר הדבקה זכוכיתי צף ומעוגל (העתקה / גזירה)
@@ -700,38 +761,53 @@ public class FileBrowserActivity extends AppCompatActivity {
         Button b = new Button(this);
         b.setText(text);
         b.setAllCaps(false);
+        b.setSingleLine(true);
+        b.setEllipsize(TextUtils.TruncateAt.END);
         b.setTextSize(ThemeHelper.spScaled(this, 12f));
         b.setTypeface(Typeface.DEFAULT_BOLD);
         b.setMinHeight(0);
         b.setMinimumHeight(0);
         b.setPadding(dp(8), dp(7), dp(8), dp(7));
-        styleTabChip(b, active);
+        styleTabChipBackground(b, active);
+        b.setTextColor(active ? ThemeHelper.getOnAccentTextColor(accent) : textPrimary);
         return b;
     }
 
-    private void styleTabChip(Button b, boolean active) {
+    private void styleTabChipBackground(View v, boolean active) {
+        if (v == null) return;
         boolean isDark = ThemeHelper.isDarkSurface(this, theme);
         GradientDrawable gd = new GradientDrawable();
         gd.setCornerRadius(dp(12));
         gd.setColor(active
                 ? accent
                 : androidx.core.graphics.ColorUtils.setAlphaComponent(cardColor, isDark ? 185 : 210));
-        b.setBackground(gd);
-        b.setStateListAnimator(null);
-        b.setElevation(0f);
-        b.setTextColor(active ? ThemeHelper.getOnAccentTextColor(accent) : textPrimary);
+        v.setBackground(gd);
+        v.setStateListAnimator(null);
+        v.setElevation(0f);
     }
 
     private void refreshAppsTabUi() {
-        styleTabChip(btnTabApkFiles, !showingInstalledAppsTab);
-        styleTabChip(btnTabInstalledApps, showingInstalledAppsTab);
-        btnToggleSystemApps.setVisibility(showingInstalledAppsTab ? View.VISIBLE : View.GONE);
-        styleTabChip(btnToggleSystemApps, includeSystemApps);
-        recyclerView.setAdapter(showingInstalledAppsTab ? installedAdapter : adapter);
-        if (showingInstalledAppsTab) {
-            recyclerView.setLayoutManager(new LinearLayoutManager(this));
-        } else {
-            applyFolderLayoutMode();
+        styleTabChipBackground(btnTabApkFiles, !showingInstalledAppsTab);
+        if (btnTabApkFiles != null) {
+            btnTabApkFiles.setTextColor(!showingInstalledAppsTab
+                    ? ThemeHelper.getOnAccentTextColor(accent) : textPrimary);
+        }
+        styleTabChipBackground(btnTabInstalledApps, showingInstalledAppsTab);
+        int installedFg = showingInstalledAppsTab
+                ? ThemeHelper.getOnAccentTextColor(accent) : textPrimary;
+        if (tvTabInstalledApps != null) {
+            tvTabInstalledApps.setTextColor(installedFg);
+        }
+        if (ivTabInstalledChevron != null) {
+            ivTabInstalledChevron.setColorFilter(installedFg);
+        }
+        if (recyclerView != null) {
+            recyclerView.setAdapter(showingInstalledAppsTab ? installedAdapter : adapter);
+            if (showingInstalledAppsTab) {
+                recyclerView.setLayoutManager(new LinearLayoutManager(this));
+            } else {
+                applyFolderLayoutMode();
+            }
         }
     }
 
@@ -873,6 +949,39 @@ public class FileBrowserActivity extends AppCompatActivity {
     private void showHamburgerMenu() {
         List<GlassSideDrawerHelper.DrawerItem> items = new ArrayList<>();
         if (showingInstalledAppsTab) {
+            int curAppSort = PrefsManager.getInstalledAppsSortMode(this);
+            boolean curAppAsc = PrefsManager.isInstalledAppsSortAscending(this);
+            String appSortLabel = curAppSort == AppBackupHelper.SORT_APP_INSTALL_UPDATE_TIME
+                    ? "זמן התקנה/עדכון"
+                    : (curAppSort == AppBackupHelper.SORT_APP_SIZE ? "נפח" : "שם");
+            List<GlassSideDrawerHelper.SubOption> appSortSubs = Arrays.asList(
+                    new GlassSideDrawerHelper.SubOption("לפי שם",
+                            curAppSort == AppBackupHelper.SORT_APP_NAME, () -> {
+                        PrefsManager.setInstalledAppsSortMode(this, AppBackupHelper.SORT_APP_NAME);
+                        filterCurrentList(etSearch.getText().toString());
+                    }),
+                    new GlassSideDrawerHelper.SubOption("לפי זמן התקנה/עדכון",
+                            curAppSort == AppBackupHelper.SORT_APP_INSTALL_UPDATE_TIME, () -> {
+                        PrefsManager.setInstalledAppsSortMode(this, AppBackupHelper.SORT_APP_INSTALL_UPDATE_TIME);
+                        filterCurrentList(etSearch.getText().toString());
+                    }),
+                    new GlassSideDrawerHelper.SubOption("לפי נפח",
+                            curAppSort == AppBackupHelper.SORT_APP_SIZE, () -> {
+                        PrefsManager.setInstalledAppsSortMode(this, AppBackupHelper.SORT_APP_SIZE);
+                        filterCurrentList(etSearch.getText().toString());
+                    })
+            );
+            items.add(GlassSideDrawerHelper.DrawerItem.expandable(
+                    "מיון לפי",
+                    appSortLabel + (curAppAsc ? " • עולה" : " • יורד"),
+                    R.drawable.ic_sort,
+                    appSortSubs,
+                    curAppAsc ? "החלף לסדר יורד" : "החלף לסדר עולה",
+                    () -> {
+                        PrefsManager.setInstalledAppsSortAscending(this, !curAppAsc);
+                        filterCurrentList(etSearch.getText().toString());
+                    }
+            ));
             items.add(GlassSideDrawerHelper.DrawerItem.action(
                     includeSystemApps ? "הסתר אפליקציות מערכת" : "הצג גם אפליקציות מערכת",
                     R.drawable.ic_apps,
@@ -1262,10 +1371,11 @@ public class FileBrowserActivity extends AppCompatActivity {
 
     private int computeResponsiveGridColumns() {
         DisplayMetrics dm = getResources().getDisplayMetrics();
-        float widthDp = dm.widthPixels / dm.density;
+        float widthDp = dm.widthPixels / Math.max(1f, dm.density);
         if (widthDp < 280f) return 2;
-        if (widthDp >= 780f) return 5;
-        if (widthDp >= 530f) return 4;
+        if (widthDp >= 960f) return 6;
+        if (widthDp >= 720f) return 5;
+        if (widthDp >= 520f) return 4;
         return 3;
     }
 
@@ -1468,7 +1578,7 @@ public class FileBrowserActivity extends AppCompatActivity {
             TextView tv = new TextView(this);
             String label = (i == 0 && rootBoundary != null && seg.equals(rootBoundary))
                     ? baseCategoryTitle : seg.getName();
-            tv.setText(label);
+            tv.setText(ThemeHelper.formatBidiRtlText(label));
             tv.setTextSize(12f);
             tv.setTypeface(isLast ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
             tv.setTextColor(isLast ? accent : textSecondary);
@@ -1476,7 +1586,8 @@ public class FileBrowserActivity extends AppCompatActivity {
             if (!isLast && isDirectoryMode()) {
                 tv.setOnClickListener(v -> {
                     currentDir = seg;
-                    tvHeaderTitle.setText(seg.equals(rootBoundary) ? baseCategoryTitle : seg.getName());
+                    tvHeaderTitle.setText(ThemeHelper.formatBidiRtlText(
+                            seg.equals(rootBoundary) ? baseCategoryTitle : seg.getName()));
                     loadFilesForCurrentMode(false);
                 });
             }
@@ -1499,7 +1610,8 @@ public class FileBrowserActivity extends AppCompatActivity {
             String name = clipboardFiles.size() == 1
                     ? clipboardFiles.get(0).getName()
                     : (clipboardFiles.size() + " פריטים");
-            tvClipboardStatus.setText(op + name);
+            tvClipboardStatus.setText(ThemeHelper.formatBidiRtlText(op + name));
+            ThemeHelper.applySmartRtlText(tvClipboardStatus);
         } else {
             clipboardBar.setVisibility(View.GONE);
         }
@@ -1669,6 +1781,7 @@ public class FileBrowserActivity extends AppCompatActivity {
         loadingSpinner.setVisibility(View.VISIBLE);
         executor.execute(() -> {
             List<AppBackupHelper.InstalledAppEntry> entries = AppBackupHelper.loadInstalledApps(getPackageManager());
+            AppBackupHelper.scanInstalledAppsBackupStates(this, entries);
             runOnUiThread(() -> {
                 loadingSpinner.setVisibility(View.GONE);
                 allInstalledApps.clear();
@@ -1795,12 +1908,16 @@ public class FileBrowserActivity extends AppCompatActivity {
                     displayedInstalledApps.add(e);
                 }
             }
+            AppBackupHelper.sortInstalledApps(
+                    displayedInstalledApps,
+                    PrefsManager.getInstalledAppsSortMode(this),
+                    PrefsManager.isInstalledAppsSortAscending(this));
             tvEmptyState.setVisibility(displayedInstalledApps.isEmpty() ? View.VISIBLE : View.GONE);
             installedAdapter.notifyDataSetChanged();
         } else {
             displayedFiles.clear();
             final Set<String> seen = new HashSet<>();
-            String[] qTokens = nq.isEmpty() ? new String[0] : FileIndexDatabase.tokenize(nq);
+            final String[] qTokens = nq.isEmpty() ? new String[0] : FileIndexDatabase.tokenize(nq);
             for (File f : allLoadedFiles) {
                 String nameNorm = normalizeSearchText(f.getName());
                 if (nq.isEmpty() || FileIndexDatabase.matchesAllTokens(nameNorm, qTokens)) {
@@ -1815,43 +1932,78 @@ public class FileBrowserActivity extends AppCompatActivity {
             adapter.notifyDataSetChanged();
 
             if (!nq.isEmpty()) {
-                final File scanRoot = isDirectoryMode() ? (currentDir != null ? currentDir : rootBoundary) : null;
                 final boolean showHidden = PrefsManager.isShowHidden(this);
-                searchExecutor.execute(() -> {
-                    FileIndexDatabase idxDb = FileIndexDatabase.getInstance(this);
-                    List<File> indexHits = idxDb.search(nq, scanRoot, showHidden, 2000);
-                    List<File> deepMatches = new ArrayList<>();
-                    for (File hit : indexHits) {
-                        if (seen.add(hit.getAbsolutePath())) {
-                            deepMatches.add(hit);
-                        }
+                if (isDirectoryMode()) {
+                    // חיפוש בתיקייה מוגבל אך ורק לתת-העץ של התיקייה הפעילה
+                    final File scanRoot = currentDir != null ? currentDir : rootBoundary;
+                    if (scanRoot != null) {
+                        searchExecutor.execute(() -> {
+                            FileIndexDatabase idxDb = FileIndexDatabase.getInstance(this);
+                            List<File> deepMatches = new ArrayList<>();
+                            if (idxDb.hasIndexedEntries() && !MODE_SD_CARD.equals(currentMode) && !MODE_USB_OTG.equals(currentMode)) {
+                                List<File> indexHits = idxDb.search(nq, scanRoot, showHidden, 2000);
+                                for (File hit : indexHits) {
+                                    if (isFileWithinScope(hit, scanRoot) && seen.add(hit.getAbsolutePath())) {
+                                        deepMatches.add(hit);
+                                    }
+                                }
+                            } else {
+                                searchRecursiveFiles(scanRoot, nq, showHidden, deepMatches, seen, 0);
+                            }
+                            if (gen != searchGeneration.get() || deepMatches.isEmpty()) return;
+                            sortFileList(deepMatches);
+                            rankSearchResultsByName(deepMatches, nq, qTokens);
+                            runOnUiThread(() -> {
+                                if (gen != searchGeneration.get()) return;
+                                displayedFiles.addAll(deepMatches);
+                                rankSearchResultsByName(displayedFiles, nq, qTokens);
+                                tvEmptyState.setVisibility(displayedFiles.isEmpty() ? View.VISIBLE : View.GONE);
+                                adapter.notifyDataSetChanged();
+                                if (recyclerView != null) recyclerView.post(this::syncRightFastScrollerFromRecycler);
+                            });
+                        });
                     }
-                    if (!idxDb.hasIndexedEntries() && scanRoot != null) {
-                        searchRecursiveFiles(scanRoot, nq, showHidden, deepMatches, seen, 0);
-                        if (!deepMatches.isEmpty()) {
-                            idxDb.upsertFiles(deepMatches);
+                } else if (isGroupedMediaCategoryMode() && selectedCategoryFolder == null) {
+                    // במצב תיקיות של קטגוריית מדיה: החיפוש משלב תיקיות תואמות + קבצים מתוך אותה קטגוריה בלבד
+                    final String activeCategory = currentMode;
+                    searchExecutor.execute(() -> {
+                        StorageUtils.CategoryIndexSnapshot snap = FileScanCache.peekFreshSnapshot(showHidden);
+                        if (snap == null) {
+                            snap = FileScanCache.getSnapshot(this, showHidden, false);
                         }
-                    }
-                    if (gen != searchGeneration.get() || deepMatches.isEmpty()) return;
-                    sortFileList(deepMatches);
-                    rankSearchResultsByName(deepMatches, nq, qTokens);
-                    runOnUiThread(() -> {
-                        if (gen != searchGeneration.get()) return;
-                        int startPos = displayedFiles.size();
-                        displayedFiles.addAll(deepMatches);
-                        rankSearchResultsByName(displayedFiles, nq, qTokens);
-                        tvEmptyState.setVisibility(displayedFiles.isEmpty() ? View.VISIBLE : View.GONE);
-                        if (startPos == 0) {
-                            adapter.notifyDataSetChanged();
-                        } else {
-                            adapter.notifyDataSetChanged();
+                        List<File> catFiles = FileScanCache.extractCategoryFiles(snap, activeCategory);
+                        List<File> deepMatches = new ArrayList<>();
+                        for (File cf : catFiles) {
+                            if (gen != searchGeneration.get()) return;
+                            String nm = normalizeSearchText(cf.getName());
+                            if (FileIndexDatabase.matchesAllTokens(nm, qTokens) && seen.add(cf.getAbsolutePath())) {
+                                deepMatches.add(cf);
+                            }
                         }
-                        if (recyclerView != null) recyclerView.post(this::syncRightFastScrollerFromRecycler);
+                        if (gen != searchGeneration.get() || deepMatches.isEmpty()) return;
+                        rankSearchResultsByName(deepMatches, nq, qTokens);
+                        runOnUiThread(() -> {
+                            if (gen != searchGeneration.get()) return;
+                            displayedFiles.addAll(deepMatches);
+                            rankSearchResultsByName(displayedFiles, nq, qTokens);
+                            tvEmptyState.setVisibility(displayedFiles.isEmpty() ? View.VISIBLE : View.GONE);
+                            adapter.notifyDataSetChanged();
+                            if (recyclerView != null) recyclerView.post(this::syncRightFastScrollerFromRecycler);
+                        });
                     });
-                });
+                }
             }
         }
         if (recyclerView != null) recyclerView.post(this::syncRightFastScrollerFromRecycler);
+    }
+
+    public static boolean isFileWithinScope(File candidate, File scopeRoot) {
+        if (candidate == null || scopeRoot == null) return false;
+        String candPath = candidate.getAbsolutePath();
+        String rootPath = scopeRoot.getAbsolutePath();
+        if ("/".equals(rootPath)) return candPath.length() > 1 && candPath.startsWith("/");
+        String prefix = rootPath.endsWith("/") ? rootPath : (rootPath + "/");
+        return candPath.startsWith(prefix);
     }
 
     private void rankSearchResultsByName(List<File> list, String nq, String[] tokens) {
@@ -2831,36 +2983,50 @@ public class FileBrowserActivity extends AppCompatActivity {
         final boolean hasPkg = app.sourceApk != null && app.sourceApk.exists();
         List<String> opts = new ArrayList<>();
         if (hasPkg) {
-            opts.add(isSplit ? "גיבוי חבילה מפוצלת (.apks)" : "גיבוי APK לתיקיית ההורדות");
+            opts.add(isSplit ? "גיבוי חבילה מפוצלת (.apks)" : "גיבוי APK ל-backups/apps");
             opts.add(isSplit ? "שיתוף חבילה (.apks)" : "שיתוף חבילת APK");
             opts.add("הצג מקור");
         }
         opts.add("פרטי אפליקציה בהגדרות");
         opts.add("הסרת התקנה");
 
-        String sub = app.packageName + "  •  " + app.versionName
-                + (isSplit ? "  •  " + (app.splitApks.size() + 1) + " חלקים" : "");
+        String backupNote = "";
+        if (app.backupStatus == AppBackupHelper.BackupStatus.OUTDATED) {
+            backupNote = "  •  קיים גיבוי ישן (" + (app.backedUpVersionName != null ? app.backedUpVersionName : "") + ")";
+        } else if (app.backupStatus == AppBackupHelper.BackupStatus.CURRENT) {
+            backupNote = "  •  מגובה בעדכנית";
+        }
+        String sub = ThemeHelper.formatBidiRtlText(app.packageName + "  •  " + app.versionName
+                + (isSplit ? "  •  " + (app.splitApks.size() + 1) + " חלקים" : "")
+                + backupNote);
 
         ThemedDialogHelper.showThemedMenu(
                 this,
                 anchor,
-                app.appName,
+                ThemeHelper.formatBidiRtlText(app.appName),
                 sub,
                 opts,
                 idx -> {
                     String c = opts.get(idx);
                     if (c.startsWith("גיבוי") && hasPkg) {
-                        File dl = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+                        final File backupDir = AppBackupHelper.resolveDefaultAppsBackupDir(this);
                         final OperationProgressHelper.Handle prog = isSplit
                                 ? OperationProgressHelper.show(this, "גיבוי חבילה (.apks)", app.appName, false)
                                 : null;
                         executor.execute(() -> {
                             try {
-                                File out = AppBackupHelper.backupAppToDownloads(app, dl);
+                                File out = AppBackupHelper.backupAppToDownloads(app, backupDir);
+                                app.matchedBackupFile = out;
+                                app.backedUpVersionCode = app.versionCode;
+                                app.backedUpVersionName = app.versionName;
+                                app.backupStatus = AppBackupHelper.BackupStatus.CURRENT;
                                 FileIndexDatabase.getInstance(this).upsertFile(out);
                                 FileScanCache.invalidate();
                                 if (prog != null) prog.finish();
-                                runOnUiThread(() -> Toast.makeText(this, "גובה ל: " + out.getName(), Toast.LENGTH_LONG).show());
+                                runOnUiThread(() -> {
+                                    installedAdapter.notifyDataSetChanged();
+                                    Toast.makeText(this, "גובה אל backups/apps: " + out.getName(), Toast.LENGTH_LONG).show();
+                                });
                             } catch (Exception e) {
                                 if (prog != null) prog.finish();
                                 runOnUiThread(() -> Toast.makeText(this, "הגיבוי נכשל: " + e.getMessage(), Toast.LENGTH_LONG).show());
@@ -3052,10 +3218,20 @@ public class FileBrowserActivity extends AppCompatActivity {
                     ? Color.argb(42, Color.red(accent), Color.green(accent), Color.blue(accent))
                     : Color.TRANSPARENT);
 
-            h.tvName.setText(f.getName());
+            h.tvName.setText(ThemeHelper.formatBidiRtlText(f.getName()));
             h.tvName.setTextSize(ThemeHelper.spScaled(FileBrowserActivity.this, isGrid ? 12f : 13.5f));
             h.tvName.setTextColor(textPrimary);
             h.tvHint.setTextColor(accent);
+            if (!isGrid) {
+                ThemeHelper.applySmartRtlText(h.tvName);
+                ThemeHelper.applySmartRtlText(h.tvMeta);
+            } else {
+                h.tvName.setTextDirection(View.TEXT_DIRECTION_RTL);
+                h.tvMeta.setTextDirection(View.TEXT_DIRECTION_RTL);
+            }
+            if (h.ivAppBackupBadge != null) {
+                h.ivAppBackupBadge.setVisibility(View.GONE);
+            }
             if (h.ivFolderPlayBadge != null) {
                 h.ivFolderPlayBadge.setVisibility(View.GONE);
             }
@@ -3100,18 +3276,18 @@ public class FileBrowserActivity extends AppCompatActivity {
                     if (MODE_IMAGES.equals(currentMode)) unit = "תמונות";
                     else if (MODE_AUDIO.equals(currentMode)) unit = "קובצי שמע";
                     else unit = "סירטונים";
-                    h.tvMeta.setText(isGrid
+                    h.tvMeta.setText(ThemeHelper.formatBidiRtlText(isGrid
                             ? (count + " " + unit)
-                            : (count + " " + unit + " • " + df.format(new Date(f.lastModified()))));
+                            : (count + " " + unit + " • " + df.format(new Date(f.lastModified())))));
                 } else {
                     boolean showSizes = PrefsManager.isShowFolderSizes(FileBrowserActivity.this);
                     FolderSizeHelper.FolderStats stats = folderSizeHelper.getCached(path, showSizes);
                     if (stats != null) {
                         String sizeSuffix = (showSizes && stats.totalBytes >= 0L)
                                 ? (" • " + StorageUtils.formatSize(stats.totalBytes)) : "";
-                        h.tvMeta.setText(isGrid
+                        h.tvMeta.setText(ThemeHelper.formatBidiRtlText(isGrid
                                 ? (stats.itemCount + " פריטים" + sizeSuffix)
-                                : (stats.itemCount + " פריטים" + sizeSuffix + " • " + df.format(new Date(f.lastModified()))));
+                                : (stats.itemCount + " פריטים" + sizeSuffix + " • " + df.format(new Date(f.lastModified())))));
                     } else {
                         h.tvMeta.setText("תיקייה");
                         boolean showHidden = PrefsManager.isShowHidden(FileBrowserActivity.this);
@@ -3130,9 +3306,9 @@ public class FileBrowserActivity extends AppCompatActivity {
                 long fileLen = sz != null ? sz : f.length();
                 Long md = cachedModifiedByPath.get(p);
                 long modMs = md != null ? md : f.lastModified();
-                h.tvMeta.setText(isGrid
+                h.tvMeta.setText(ThemeHelper.formatBidiRtlText(isGrid
                         ? StorageUtils.formatSize(fileLen)
-                        : (StorageUtils.formatSize(fileLen) + " • " + df.format(new Date(modMs))));
+                        : (StorageUtils.formatSize(fileLen) + " • " + df.format(new Date(modMs)))));
             }
             h.tvMeta.setTextColor(textSecondary);
 
@@ -3173,6 +3349,7 @@ public class FileBrowserActivity extends AppCompatActivity {
         class VH extends RecyclerView.ViewHolder {
             final CardView rowCard;
             final ImageView ivIcon;
+            final ImageView ivAppBackupBadge;
             final ImageView ivFolderPlayBadge;
             final TextView tvName;
             final TextView tvMeta;
@@ -3182,6 +3359,7 @@ public class FileBrowserActivity extends AppCompatActivity {
                 super(itemView);
                 rowCard = itemView.findViewById(R.id.rowCard);
                 ivIcon = itemView.findViewById(R.id.ivFileIcon);
+                ivAppBackupBadge = itemView.findViewById(R.id.ivAppBackupBadge);
                 ivFolderPlayBadge = itemView.findViewById(R.id.ivFolderPlayBadge);
                 tvName = itemView.findViewById(R.id.tvFileName);
                 tvMeta = itemView.findViewById(R.id.tvFileMeta);
@@ -3202,18 +3380,41 @@ public class FileBrowserActivity extends AppCompatActivity {
         public void onBindViewHolder(@NonNull VH h, int position) {
             AppBackupHelper.InstalledAppEntry app = displayedInstalledApps.get(position);
             h.rowCard.setCardBackgroundColor(Color.TRANSPARENT);
-            h.tvName.setText(app.appName);
+            h.tvName.setText(ThemeHelper.formatBidiRtlText(app.appName));
             h.tvName.setTextColor(textPrimary);
-            h.tvMeta.setText(app.packageName
+            ThemeHelper.applySmartRtlText(h.tvName);
+            h.tvMeta.setText(ThemeHelper.formatBidiRtlText(app.packageName
                     + " • " + app.versionName
                     + (app.isSplitBundle() ? " • APKS מפוצל" : "")
-                    + " • " + StorageUtils.formatSize(app.sizeBytes));
+                    + " • " + StorageUtils.formatSize(app.sizeBytes)));
             h.tvMeta.setTextColor(textSecondary);
+            ThemeHelper.applySmartRtlText(h.tvMeta);
             h.ivIcon.clearColorFilter();
             try {
                 h.ivIcon.setImageDrawable(getPackageManager().getApplicationIcon(app.packageName));
             } catch (Throwable t) {
                 h.ivIcon.setImageResource(R.drawable.ic_apps);
+            }
+            if (h.ivAppBackupBadge != null) {
+                if (app.backupStatus == AppBackupHelper.BackupStatus.NONE) {
+                    h.ivAppBackupBadge.setVisibility(View.GONE);
+                } else {
+                    GradientDrawable badgeBg = new GradientDrawable();
+                    badgeBg.setShape(GradientDrawable.OVAL);
+                    boolean outdated = app.backupStatus == AppBackupHelper.BackupStatus.OUTDATED;
+                    int badgeColor = outdated
+                            ? Color.parseColor("#EF4444")
+                            : Color.parseColor("#10B981");
+                    badgeBg.setColor(badgeColor);
+                    badgeBg.setStroke(Math.max(2, dp(1.5f)),
+                            ThemeHelper.isDarkSurface(FileBrowserActivity.this, theme)
+                                    ? Color.parseColor("#0F172A")
+                                    : Color.WHITE);
+                    h.ivAppBackupBadge.setBackground(badgeBg);
+                    h.ivAppBackupBadge.setImageResource(R.drawable.ic_backup_badge);
+                    h.ivAppBackupBadge.setColorFilter(Color.WHITE);
+                    h.ivAppBackupBadge.setVisibility(View.VISIBLE);
+                }
             }
             h.ivIcon.setOnClickListener(v -> showInstalledAppMenu(app, v));
             h.rowCard.setOnClickListener(v -> showInstalledAppMenu(app, v));
@@ -3227,6 +3428,7 @@ public class FileBrowserActivity extends AppCompatActivity {
         class VH extends RecyclerView.ViewHolder {
             final CardView rowCard;
             final ImageView ivIcon;
+            final ImageView ivAppBackupBadge;
             final TextView tvName;
             final TextView tvMeta;
 
@@ -3234,6 +3436,7 @@ public class FileBrowserActivity extends AppCompatActivity {
                 super(itemView);
                 rowCard = itemView.findViewById(R.id.rowCard);
                 ivIcon = itemView.findViewById(R.id.ivFileIcon);
+                ivAppBackupBadge = itemView.findViewById(R.id.ivAppBackupBadge);
                 tvName = itemView.findViewById(R.id.tvFileName);
                 tvMeta = itemView.findViewById(R.id.tvFileMeta);
             }

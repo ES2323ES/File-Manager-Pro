@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- תגית גיבוי קומפקטית לפינת סמל האפליקציה -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M19,12v6c0,1.1 -0.9,2 -2,2H7c-1.1,0 -2,-0.9 -2,-2v-6h2v6h10v-6H19zM13,4v8.17l2.59,-2.58L17,11l-5,5l-5,-5l1.41,-1.41L11,12.17V4H13z" />
+</vector>

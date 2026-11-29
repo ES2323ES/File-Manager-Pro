@@ -218,9 +218,8 @@ public final class FileIndexDatabase extends SQLiteOpenHelper {
         if (scopeRoot != null) {
             String rootPath = scopeRoot.getAbsolutePath();
             String rootSlash = rootPath.endsWith("/") ? rootPath : (rootPath + "/");
-            sql.append(" AND (path LIKE ? ESCAPE '\\' OR path = ?)");
+            sql.append(" AND path LIKE ? ESCAPE '\\'");
             args.add(escapeLike(rootSlash) + "%");
-            args.add(rootPath);
         }
         for (String tok : tokens) {
             sql.append(" AND name_norm LIKE ? ESCAPE '\\'");

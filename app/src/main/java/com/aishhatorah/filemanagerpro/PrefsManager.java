@@ -507,6 +507,22 @@ public class PrefsManager {
         prefs(context).edit().putBoolean("folder_sort_asc_" + norm, asc).apply();
     }
 
+    public static int getInstalledAppsSortMode(Context context) {
+        return prefs(context).getInt("installed_apps_sort_mode", 0);
+    }
+
+    public static void setInstalledAppsSortMode(Context context, int mode) {
+        prefs(context).edit().putInt("installed_apps_sort_mode", mode).apply();
+    }
+
+    public static boolean isInstalledAppsSortAscending(Context context) {
+        return prefs(context).getBoolean("installed_apps_sort_asc", true);
+    }
+
+    public static void setInstalledAppsSortAscending(Context context, boolean asc) {
+        prefs(context).edit().putBoolean("installed_apps_sort_asc", asc).apply();
+    }
+
     public static boolean isUseRecycleBin(Context context) {
         return prefs(context).getBoolean("use_recycle_bin", true);
     }

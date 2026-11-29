@@ -8,8 +8,11 @@ import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageInstaller;
 import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
@@ -87,6 +90,7 @@ public final class AppPackageInstaller {
         String appLabel;
         String versionName;
         long versionCode;
+        int splitCount = 1;
     }
 
     private AppPackageInstaller() {
@@ -100,47 +104,270 @@ public final class AppPackageInstaller {
         inspectAndInstall(activity, packageFile, null);
     }
 
+    private static class InspectedPackageMeta {
+        String appLabel;
+        String packageName = "";
+        String versionName = "לא צוין";
+        long versionCode = 0L;
+        int splitPartsCount = 0;
+        boolean splitContainer = false;
+        Drawable iconDrawable = null;
+    }
+
+    /**
+     * השוואת גירסאות בין חבילת מועמד לגירסה מותקנת/מגובה:
+     * חיובי => המועמד חדש יותר, 0 => זהה, שלילי => המועמד ישן יותר.
+     */
+    public static int compareAppVersions(long candidateCode, String candidateName, long installedCode, String installedName) {
+        if (candidateCode > 0 && installedCode > 0) {
+            if (candidateCode > installedCode) return 1;
+            if (candidateCode < installedCode) return -1;
+        }
+        String cName = normalizeComparableVersion(candidateName);
+        String iName = normalizeComparableVersion(installedName);
+        if (cName.isEmpty() || iName.isEmpty()) {
+            return 0;
+        }
+        return UpdateChecker.compareSemver(cName, iName);
+    }
+
+    private static String normalizeComparableVersion(String raw) {
+        if (raw == null) return "";
+        String t = raw.trim();
+        if (t.isEmpty() || "לא צוין".equals(t)) return "";
+        return t;
+    }
+
+    private static Drawable detachDrawableSafe(Activity activity, Drawable src) {
+        if (src == null) return null;
+        try {
+            if (src instanceof BitmapDrawable) {
+                Bitmap bmp = ((BitmapDrawable) src).getBitmap();
+                if (bmp != null && !bmp.isRecycled()) {
+                    return new BitmapDrawable(activity.getResources(), bmp.copy(Bitmap.Config.ARGB_8888, false));
+                }
+            }
+            int w = src.getIntrinsicWidth() > 0 ? Math.min(192, src.getIntrinsicWidth()) : 128;
+            int h = src.getIntrinsicHeight() > 0 ? Math.min(192, src.getIntrinsicHeight()) : 128;
+            Bitmap out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+            Canvas c = new Canvas(out);
+            src.setBounds(0, 0, w, h);
+            src.draw(c);
+            return new BitmapDrawable(activity.getResources(), out);
+        } catch (Throwable ignored) {
+            return src;
+        }
+    }
+
+    private static InspectedPackageMeta inspectPackageMetadata(Activity activity, File packageFile) {
+        InspectedPackageMeta meta = new InspectedPackageMeta();
+        meta.appLabel = packageFile.getName();
+        PackageManager pm = activity.getPackageManager();
+
+        PackageInfo direct = getArchivePackageInfoCompat(pm, packageFile.getAbsolutePath());
+        if (direct != null && direct.packageName != null && !hasInnerApkEntries(packageFile)) {
+            meta.packageName = direct.packageName;
+            meta.versionName = (direct.versionName != null && !direct.versionName.trim().isEmpty())
+                    ? direct.versionName.trim() : "לא צוין";
+            meta.versionCode = getVersionCodeCompat(direct);
+            try {
+                if (direct.applicationInfo != null) {
+                    direct.applicationInfo.sourceDir = packageFile.getAbsolutePath();
+                    direct.applicationInfo.publicSourceDir = packageFile.getAbsolutePath();
+                    CharSequence cs = direct.applicationInfo.loadLabel(pm);
+                    if (cs != null && cs.length() > 0) meta.appLabel = cs.toString();
+                    meta.iconDrawable = direct.applicationInfo.loadIcon(pm);
+                }
+            } catch (Throwable ignored) {
+            }
+            return meta;
+        }
+
+        // חבילה מפוצלת (.apks / .apkm / .xapk / .apkx / .apk+): חילוץ ממוקד של base.apk לצורך בדיקת פרטי הגירסה
+        File tempDir = new File(activity.getCacheDir(), "fmp_inspect_" + System.nanoTime());
+        //noinspection ResultOfMethodCallIgnored
+        tempDir.mkdirs();
+        try {
+            List<File> extracted = new ArrayList<>();
+            extractBaseAndCountFromArchive(
+                    new BufferedInputStream(new FileInputStream(packageFile)),
+                    tempDir,
+                    extracted,
+                    meta,
+                    0
+            );
+            meta.splitContainer = !extracted.isEmpty();
+            if (meta.splitPartsCount <= 0) {
+                meta.splitPartsCount = extracted.size();
+            }
+            File chosenBase = null;
+            PackageInfo bestInfo = null;
+            for (File apk : extracted) {
+                PackageInfo pi = getArchivePackageInfoCompat(pm, apk.getAbsolutePath());
+                if (pi != null && pi.packageName != null) {
+                    String low = apk.getName().toLowerCase(Locale.ROOT);
+                    boolean looksBase = low.equals("base.apk")
+                            || low.endsWith("_base.apk")
+                            || (!low.contains("config.") && !low.startsWith("split_config"));
+                    if (chosenBase == null || looksBase) {
+                        chosenBase = apk;
+                        bestInfo = pi;
+                    }
+                }
+            }
+            if (chosenBase != null && bestInfo != null) {
+                meta.packageName = bestInfo.packageName;
+                meta.versionName = (bestInfo.versionName != null && !bestInfo.versionName.trim().isEmpty())
+                        ? bestInfo.versionName.trim() : meta.versionName;
+                meta.versionCode = getVersionCodeCompat(bestInfo);
+                try {
+                    if (bestInfo.applicationInfo != null) {
+                        bestInfo.applicationInfo.sourceDir = chosenBase.getAbsolutePath();
+                        bestInfo.applicationInfo.publicSourceDir = chosenBase.getAbsolutePath();
+                        CharSequence cs = bestInfo.applicationInfo.loadLabel(pm);
+                        if (cs != null && cs.length() > 0) meta.appLabel = cs.toString();
+                        meta.iconDrawable = detachDrawableSafe(activity, bestInfo.applicationInfo.loadIcon(pm));
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+        } catch (Throwable ignored) {
+        } finally {
+            StorageUtils.deleteRecursively(tempDir);
+        }
+        return meta;
+    }
+
+    private static void extractBaseAndCountFromArchive(
+            InputStream rawIn,
+            File stageDir,
+            List<File> outApks,
+            InspectedPackageMeta meta,
+            int depth
+    ) throws Exception {
+        if (depth > 2) return;
+        try (ZipInputStream zis = new ZipInputStream(rawIn)) {
+            ZipEntry entry;
+            int idx = 0;
+            while ((entry = zis.getNextEntry()) != null) {
+                if (entry.isDirectory()) {
+                    zis.closeEntry();
+                    continue;
+                }
+                String cleanLeaf = new File(entry.getName().replace('\\', '/')).getName();
+                String low = cleanLeaf.toLowerCase(Locale.ROOT);
+                if (low.endsWith(".apk")) {
+                    meta.splitPartsCount++;
+                    boolean isLikelyBase = low.equals("base.apk")
+                            || low.endsWith("_base.apk")
+                            || (!low.contains("config.") && !low.startsWith("split_config"))
+                            || outApks.isEmpty();
+                    if (isLikelyBase) {
+                        String safeName = (idx++) + "_" + cleanLeaf.replaceAll("[^a-zA-Z0-9._-]", "_");
+                        File out = new File(stageDir, safeName);
+                        try (FileOutputStream fos = new FileOutputStream(out)) {
+                            copyStream(zis, fos);
+                        }
+                        if (out.length() > 0) {
+                            outApks.add(out);
+                        }
+                    }
+                } else if ("manifest.json".equals(low) || "info.json".equals(low)) {
+                    try {
+                        byte[] buf = readLimitedEntryBytes(zis, 128 * 1024);
+                        String jsonStr = new String(buf, java.nio.charset.StandardCharsets.UTF_8);
+                        org.json.JSONObject obj = new org.json.JSONObject(jsonStr);
+                        if (meta.packageName.isEmpty()) {
+                            String pkg = obj.optString("package_name", obj.optString("pname", ""));
+                            if (!pkg.isEmpty()) meta.packageName = pkg;
+                        }
+                        if ("לא צוין".equals(meta.versionName)) {
+                            String vn = obj.optString("version_name", obj.optString("release_version", ""));
+                            if (!vn.isEmpty()) meta.versionName = vn;
+                        }
+                        if (meta.versionCode <= 0L) {
+                            long vc = obj.optLong("version_code", obj.optLong("vercode", 0L));
+                            if (vc > 0L) meta.versionCode = vc;
+                        }
+                        if (meta.appLabel.equals(packageFallbackCheckName(meta.appLabel))) {
+                            String lbl = obj.optString("name", obj.optString("app_name", ""));
+                            if (!lbl.isEmpty()) meta.appLabel = lbl;
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                } else if (depth < 2 && (low.endsWith(".apks") || low.endsWith(".xapk")
+                        || low.endsWith(".apkm") || low.endsWith(".apkx")
+                        || low.endsWith(".apk+") || low.endsWith(".zip"))) {
+                    File nested = new File(stageDir, "nested_" + depth + "_" + System.nanoTime() + ".zip");
+                    try (FileOutputStream fos = new FileOutputStream(nested)) {
+                        copyStream(zis, fos);
+                    }
+                    try (InputStream nin = new BufferedInputStream(new FileInputStream(nested))) {
+                        extractBaseAndCountFromArchive(nin, stageDir, outApks, meta, depth + 1);
+                    } catch (Throwable ignored) {
+                    }
+                    //noinspection ResultOfMethodCallIgnored
+                    nested.delete();
+                }
+                zis.closeEntry();
+            }
+        }
+    }
+
+    private static String packageFallbackCheckName(String s) {
+        return s == null ? "" : s;
+    }
+
+    private static byte[] readLimitedEntryBytes(InputStream in, int maxBytes) throws Exception {
+        java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+        byte[] buf = new byte[4096];
+        int total = 0;
+        int r;
+        while ((r = in.read(buf)) != -1) {
+            bos.write(buf, 0, r);
+            total += r;
+            if (total >= maxBytes) break;
+        }
+        return bos.toByteArray();
+    }
+
     public static void inspectAndInstall(Activity activity, File packageFile, Runnable onClosedWithoutInstall) {
         if (activity == null || packageFile == null || !packageFile.exists()) {
             if (onClosedWithoutInstall != null) onClosedWithoutInstall.run();
             return;
         }
         INSTALL_EXEC.execute(() -> {
-            PackageManager pm = activity.getPackageManager();
-            String label = packageFile.getName();
-            String pkgName = "לא מזוהה (חבילה מפוצלת / ארכיון)";
-            String verName = "לא צוין";
-            long verCode = 0L;
+            InspectedPackageMeta inspected = inspectPackageMetadata(activity, packageFile);
+            String label = inspected.appLabel;
+            String pkgName = !inspected.packageName.isEmpty()
+                    ? inspected.packageName : "לא מזוהה (חבילה מפוצלת / ארכיון)";
+            String verName = inspected.versionName;
+            long verCode = inspected.versionCode;
             String installedText = "לא מותקנת במכשיר";
+            int versionCompare = 0;
+            boolean hasInstalled = false;
 
-            Drawable loadedIcon = null;
-            PackageInfo info = getArchivePackageInfoCompat(pm, packageFile.getAbsolutePath());
-            if (info != null && info.packageName != null) {
-                pkgName = info.packageName;
-                verName = (info.versionName != null && !info.versionName.trim().isEmpty())
-                        ? info.versionName.trim() : "לא צוין";
-                verCode = getVersionCodeCompat(info);
-                try {
-                    if (info.applicationInfo != null) {
-                        info.applicationInfo.sourceDir = packageFile.getAbsolutePath();
-                        info.applicationInfo.publicSourceDir = packageFile.getAbsolutePath();
-                        CharSequence cs = info.applicationInfo.loadLabel(pm);
-                        if (cs != null && cs.length() > 0) label = cs.toString();
-                        loadedIcon = info.applicationInfo.loadIcon(pm);
-                    }
-                } catch (Exception ignored) {
-                }
-                InstalledAppDetails installed = queryInstalledAppDetails(activity, pkgName);
+            if (!inspected.packageName.isEmpty()) {
+                InstalledAppDetails installed = queryInstalledAppDetails(activity, inspected.packageName);
                 if (installed != null) {
-                    installedText = installed.versionName + " (קוד " + installed.versionCode + ")";
+                    hasInstalled = true;
+                    installedText = installed.versionName + (installed.versionCode > 0 ? " (" + installed.versionCode + ")" : "");
+                    if (installed.splitCount > 1) {
+                        installedText += " • " + installed.splitCount + " חלקים";
+                    }
+                    versionCompare = compareAppVersions(verCode, verName, installed.versionCode, installed.versionName);
                 }
             }
 
             final String fLabel = label;
             final String fPkg = pkgName;
-            final String fVer = verName + (verCode > 0 ? " (" + verCode + ")" : "");
+            final String fVer = verName + (verCode > 0 ? " (" + verCode + ")" : "")
+                    + (inspected.splitContainer && inspected.splitPartsCount > 1
+                    ? " • " + inspected.splitPartsCount + " חלקים" : "");
             final String fInstalled = installedText;
-            final Drawable fIcon = loadedIcon;
+            final Drawable fIcon = inspected.iconDrawable;
+            final boolean fHasInstalled = hasInstalled;
+            final int fCompare = versionCompare;
 
             MAIN.post(() -> {
                 if (activity.isFinishing() || activity.isDestroyed()) return;
@@ -149,6 +376,7 @@ public final class AppPackageInstaller {
                 int textSecondary = ThemeHelper.getSecondaryTextColor(activity, theme);
                 int accent = ThemeHelper.getAccentColor(activity, theme);
                 int dividerColor = ThemeHelper.getDividerColor(activity, theme);
+                boolean dark = ThemeHelper.isDarkSurface(activity, theme);
                 float d = activity.getResources().getDisplayMetrics().density;
 
                 LinearLayout customBody = new LinearLayout(activity);
@@ -176,22 +404,22 @@ public final class AppPackageInstaller {
                 titleCol.setOrientation(LinearLayout.VERTICAL);
 
                 TextView tvAppName = new TextView(activity);
-                tvAppName.setText(fLabel);
+                tvAppName.setText(ThemeHelper.formatBidiRtlText(fLabel));
                 tvAppName.setTextColor(textPrimary);
                 tvAppName.setTextSize(ThemeHelper.spScaled(activity, 15.5f));
                 tvAppName.setTypeface(Typeface.DEFAULT_BOLD);
                 tvAppName.setMaxLines(2);
                 tvAppName.setEllipsize(TextUtils.TruncateAt.END);
+                ThemeHelper.applySmartRtlText(tvAppName);
                 titleCol.addView(tvAppName);
 
                 TextView tvPkg = new TextView(activity);
-                tvPkg.setText(fPkg);
+                tvPkg.setText(ThemeHelper.formatBidiRtlText(fPkg));
                 tvPkg.setTextColor(textSecondary);
                 tvPkg.setTextSize(ThemeHelper.spScaled(activity, 11.5f));
                 tvPkg.setSingleLine(true);
                 tvPkg.setEllipsize(TextUtils.TruncateAt.MIDDLE);
-                tvPkg.setTextDirection(View.TEXT_DIRECTION_LTR);
-                tvPkg.setGravity(Gravity.RIGHT);
+                ThemeHelper.applySmartRtlText(tvPkg);
                 titleCol.addView(tvPkg);
 
                 headerRow.addView(titleCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -204,7 +432,22 @@ public final class AppPackageInstaller {
                 metaCard.setBackground(ThemeHelper.createGlassCardBackground(activity, theme, 14f, true, false));
 
                 addApkDetailRow(activity, metaCard, "גירסה בקובץ", fVer, textSecondary, textPrimary, dividerColor, d, true);
-                addApkDetailRow(activity, metaCard, "גירסה מותקנת", fInstalled, textSecondary, textPrimary, dividerColor, d, true);
+                addApkDetailRow(activity, metaCard, "גירסה מותקנת", fInstalled, textSecondary, textPrimary, dividerColor, d, fHasInstalled);
+                if (fHasInstalled) {
+                    String statusText;
+                    int statusColor;
+                    if (fCompare > 0) {
+                        statusText = "עדכון חדש יותר מהגרסה המותקנת";
+                        statusColor = dark ? Color.parseColor("#34D399") : Color.parseColor("#059669");
+                    } else if (fCompare < 0) {
+                        statusText = "גירסה ישנה יותר מהמותקנת (שנמוך)";
+                        statusColor = dark ? Color.parseColor("#F87171") : Color.parseColor("#DC2626");
+                    } else {
+                        statusText = "זהה לגירסה המותקנת במכשיר";
+                        statusColor = accent;
+                    }
+                    addApkDetailRow(activity, metaCard, "סטטוס גירסה", statusText, textSecondary, statusColor, dividerColor, d, true);
+                }
                 addApkDetailRow(activity, metaCard, "נפח קובץ", StorageUtils.formatSize(packageFile.length()), textSecondary, textPrimary, dividerColor, d, false);
 
                 customBody.addView(metaCard);
@@ -252,17 +495,19 @@ public final class AppPackageInstaller {
         tvLbl.setText(label);
         tvLbl.setTextColor(labelColor);
         tvLbl.setTextSize(ThemeHelper.spScaled(activity, 12.5f));
+        ThemeHelper.applySmartRtlText(tvLbl);
         LinearLayout.LayoutParams lLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lLp.setMarginEnd(Math.round(10 * d));
         row.addView(tvLbl, lLp);
 
         TextView tvVal = new TextView(activity);
-        tvVal.setText(value);
+        tvVal.setText(ThemeHelper.formatBidiRtlText(value));
         tvVal.setTextColor(valueColor);
         tvVal.setTextSize(ThemeHelper.spScaled(activity, 12.5f));
         tvVal.setTypeface(Typeface.DEFAULT_BOLD);
-        tvVal.setGravity(Gravity.LEFT);
+        tvVal.setTextDirection(View.TEXT_DIRECTION_RTL);
+        tvVal.setGravity(Gravity.LEFT | Gravity.CENTER_VERTICAL);
         row.addView(tvVal, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         parent.addView(row);
@@ -679,6 +924,12 @@ public final class AppPackageInstaller {
                 if (cs != null && cs.length() > 0) {
                     label = cs.toString();
                 }
+                String[] splits = installed.applicationInfo.splitPublicSourceDirs != null
+                        ? installed.applicationInfo.splitPublicSourceDirs
+                        : installed.applicationInfo.splitSourceDirs;
+                if (splits != null && splits.length > 0) {
+                    details.splitCount = 1 + splits.length;
+                }
             }
             details.appLabel = label;
             return details;
@@ -688,11 +939,12 @@ public final class AppPackageInstaller {
     }
 
     private static boolean isInstalledNewerThanCandidate(InstalledAppDetails installed, StagedPackagePlan candidate) {
-        if (installed.versionCode > 0 && candidate.candidateVersionCode > 0) {
-            if (installed.versionCode > candidate.candidateVersionCode) return true;
-            if (installed.versionCode < candidate.candidateVersionCode) return false;
-        }
-        return UpdateChecker.compareSemver(installed.versionName, candidate.candidateVersionName) > 0;
+        return compareAppVersions(
+                installed.versionCode,
+                installed.versionName,
+                candidate.candidateVersionCode,
+                candidate.candidateVersionName
+        ) > 0;
     }
 
     // סעיף יג: התראה מסודרת ומפורטת כאשר קיימת במכשיר גירסה חדשה יותר של האפליקציה שבאים להתקין

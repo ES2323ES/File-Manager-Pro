@@ -53,6 +53,9 @@ public final class MultiSelectSheetHelper {
     private boolean expanded = false;
     private ValueAnimator heightAnimator;
     private ValueAnimator peekAnimator;
+    private int collapsedHeightPx;
+    private int expandedHeightPx;
+    private boolean canExpandSheet = true;
 
     public MultiSelectSheetHelper(
             Context context,
@@ -74,12 +77,16 @@ public final class MultiSelectSheetHelper {
 
     public LinearLayout createSheet() {
         boolean isDark = ThemeHelper.isDarkSurface(context, theme);
-        final int collapsedHeight = dp(100);
-        final int expandedHeight = dp(178);
+        android.util.DisplayMetrics dm = context.getResources().getDisplayMetrics();
+        float d = Math.max(1f, dm.density);
+        float wDp = dm.widthPixels / d;
+        float hDp = dm.heightPixels / d;
+        boolean compactLandscape = wDp >= 540f && hDp < 480f;
+        boolean smallScreen = ThemeHelper.isSmallScreen(context);
         final int touchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
 
         final FrameLayout handleWrap = new FrameLayout(context);
-        handleWrap.setPadding(0, dp(2), 0, dp(8));
+        handleWrap.setPadding(0, dp(2), 0, dp(compactLandscape ? 4 : 6));
         View dragPill = new View(context);
         GradientDrawable pillBg = new GradientDrawable();
         pillBg.setCornerRadius(dp(3));
@@ -102,13 +109,14 @@ public final class MultiSelectSheetHelper {
                             ? multiSelectScroll.getHeight()
                             : multiSelectScroll.getLayoutParams().height;
                 } else {
-                    dragStartHeight = collapsedHeight;
+                    dragStartHeight = collapsedHeightPx;
                 }
                 isDraggingSheet = false;
                 startedOnHandle = ev.getY() <= handleWrap.getBottom() + dp(6);
             }
 
             private boolean shouldStartSheetDrag(float dx, float dy) {
+                if (!canExpandSheet) return false;
                 if (Math.abs(dy) <= touchSlop || Math.abs(dy) < Math.abs(dx) * 0.75f) {
                     return false;
                 }
@@ -137,7 +145,7 @@ public final class MultiSelectSheetHelper {
                 ViewGroup.LayoutParams lp = multiSelectScroll.getLayoutParams();
                 if (lp == null) return;
                 float dy = currentRawY - dragStartRawY;
-                int newH = Math.max(collapsedHeight, Math.min(expandedHeight, Math.round(dragStartHeight - dy)));
+                int newH = Math.max(collapsedHeightPx, Math.min(expandedHeightPx, Math.round(dragStartHeight - dy)));
                 if (lp.height != newH) {
                     lp.height = newH;
                     multiSelectScroll.setLayoutParams(lp);
@@ -157,7 +165,7 @@ public final class MultiSelectSheetHelper {
                 } else if (totalDy > dp(20)) {
                     expand = false;
                 } else {
-                    expand = curH >= (collapsedHeight + expandedHeight) / 2;
+                    expand = curH >= (collapsedHeightPx + expandedHeightPx) / 2;
                 }
                 setExpanded(expand);
             }
@@ -212,7 +220,7 @@ public final class MultiSelectSheetHelper {
                 if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
                     if (isDraggingSheet) {
                         finishSheetDrag(ev.getRawY() - dragStartRawY);
-                    } else if (action == MotionEvent.ACTION_UP && startedOnHandle) {
+                    } else if (action == MotionEvent.ACTION_UP && startedOnHandle && canExpandSheet) {
                         toggle();
                     }
                     return true;
@@ -222,7 +230,7 @@ public final class MultiSelectSheetHelper {
         };
         sheet.setOrientation(LinearLayout.VERTICAL);
         sheet.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        float topCorner = dp(24);
+        float topCorner = dp(compactLandscape ? 18 : 22);
         GradientDrawable sheetBg = new GradientDrawable();
         sheetBg.setCornerRadii(new float[]{topCorner, topCorner, topCorner, topCorner, 0f, 0f, 0f, 0f});
         int surfaceTint = ColorUtils.blendARGB(ThemeHelper.getTopBarColor(context, theme), accent, isDark ? 0.08f : 0.05f);
@@ -230,11 +238,14 @@ public final class MultiSelectSheetHelper {
         sheetBg.setStroke(Math.max(1, dp(1)), ColorUtils.setAlphaComponent(accent, 95));
         sheet.setBackground(sheetBg);
         sheet.setElevation(dp(12));
-        sheet.setPadding(dp(12), dp(8), dp(12), dp(12));
+        int sidePad = dp(smallScreen ? 8 : 12);
+        sheet.setPadding(sidePad, dp(compactLandscape ? 6 : 8), sidePad, dp(compactLandscape ? 8 : 10));
 
-        handleWrap.setOnClickListener(v -> toggle());
-        sheet.addView(handleWrap, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        if (!compactLandscape) {
+            handleWrap.setOnClickListener(v -> toggle());
+            sheet.addView(handleWrap, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
 
         multiSelectScroll = new ScrollView(context);
         multiSelectScroll.setVerticalScrollBarEnabled(false);
@@ -243,56 +254,94 @@ public final class MultiSelectSheetHelper {
         LinearLayout rowsHolder = new LinearLayout(context);
         rowsHolder.setOrientation(LinearLayout.VERTICAL);
         rowsHolder.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        rowsHolder.setPadding(0, dp(2), 0, dp(4));
 
         LinearLayout row1 = new LinearLayout(context);
         row1.setOrientation(LinearLayout.HORIZONTAL);
-        row1.setWeightSum(3f);
         row1.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        row1.addView(createActionCard("העתק", R.drawable.ic_copy, accent, v -> actionsListener.onCopy()));
-        row1.addView(createActionCard("העבר", R.drawable.ic_cut, accent, v -> actionsListener.onMove()));
-        row1.addView(createActionCard("שתף", R.drawable.ic_share, accent, v -> actionsListener.onShare()));
-        rowsHolder.addView(row1, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        LinearLayout row2 = new LinearLayout(context);
-        row2.setOrientation(LinearLayout.HORIZONTAL);
-        row2.setWeightSum(3f);
-        row2.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        row2.addView(createActionCard("דחיסה", R.drawable.ic_compress_chip, accent, v -> actionsListener.onCompress()));
-        row2.addView(createActionCard("שינוי שם", R.drawable.ic_edit_pencil, accent, v -> actionsListener.onBatchRename()));
-        row2.addView(createActionCard("מחק", R.drawable.ic_delete, Color.parseColor("#EF4444"), v -> actionsListener.onDelete()));
-        LinearLayout.LayoutParams r2Lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        r2Lp.topMargin = dp(8);
-        rowsHolder.addView(row2, r2Lp);
+        if (compactLandscape) {
+            canExpandSheet = false;
+            row1.setWeightSum(6f);
+            row1.addView(createActionCard("העתק", R.drawable.ic_copy, accent, true, smallScreen, v -> actionsListener.onCopy()));
+            row1.addView(createActionCard("העבר", R.drawable.ic_cut, accent, true, smallScreen, v -> actionsListener.onMove()));
+            row1.addView(createActionCard("שתף", R.drawable.ic_share, accent, true, smallScreen, v -> actionsListener.onShare()));
+            row1.addView(createActionCard("דחיסה", R.drawable.ic_compress_chip, accent, true, smallScreen, v -> actionsListener.onCompress()));
+            row1.addView(createActionCard("שינוי שם", R.drawable.ic_edit_pencil, accent, true, smallScreen, v -> actionsListener.onBatchRename()));
+            row1.addView(createActionCard("מחק", R.drawable.ic_delete, Color.parseColor("#EF4444"), true, smallScreen, v -> actionsListener.onDelete()));
+            rowsHolder.addView(row1, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        } else {
+            canExpandSheet = true;
+            row1.setWeightSum(3f);
+            row1.addView(createActionCard("העתק", R.drawable.ic_copy, accent, false, smallScreen, v -> actionsListener.onCopy()));
+            row1.addView(createActionCard("העבר", R.drawable.ic_cut, accent, false, smallScreen, v -> actionsListener.onMove()));
+            row1.addView(createActionCard("שתף", R.drawable.ic_share, accent, false, smallScreen, v -> actionsListener.onShare()));
+            rowsHolder.addView(row1, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+            LinearLayout row2 = new LinearLayout(context);
+            row2.setOrientation(LinearLayout.HORIZONTAL);
+            row2.setWeightSum(3f);
+            row2.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+            row2.addView(createActionCard("דחיסה", R.drawable.ic_compress_chip, accent, false, smallScreen, v -> actionsListener.onCompress()));
+            row2.addView(createActionCard("שינוי שם", R.drawable.ic_edit_pencil, accent, false, smallScreen, v -> actionsListener.onBatchRename()));
+            row2.addView(createActionCard("מחק", R.drawable.ic_delete, Color.parseColor("#EF4444"), false, smallScreen, v -> actionsListener.onDelete()));
+            LinearLayout.LayoutParams r2Lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            r2Lp.topMargin = dp(smallScreen ? 6 : 8);
+            rowsHolder.addView(row2, r2Lp);
+        }
+
+        // מדידה מדויקת בפיקסלים כדי שהכרטיסיות והטקסט לא ייחתכו באף גודל מסך או קנה מידה
+        int availWidth = Math.max(dp(240), dm.widthPixels - (sidePad * 2));
+        int wSpec = View.MeasureSpec.makeMeasureSpec(availWidth, View.MeasureSpec.EXACTLY);
+        int hSpec = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED);
+        rowsHolder.measure(wSpec, hSpec);
+
+        int row1Measured = row1.getMeasuredHeight() + dp(4);
+        int allRowsMeasured = rowsHolder.getMeasuredHeight();
+        int maxSheetContentH = Math.round(dm.heightPixels * (wDp > hDp ? 0.46f : 0.44f));
+
+        collapsedHeightPx = Math.min(Math.max(row1Measured, dp(compactLandscape ? 64 : 74)), maxSheetContentH);
+        expandedHeightPx = compactLandscape
+                ? collapsedHeightPx
+                : Math.min(Math.max(allRowsMeasured, collapsedHeightPx + dp(70)), maxSheetContentH);
 
         multiSelectScroll.addView(rowsHolder, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         sheet.addView(multiSelectScroll, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, collapsedHeight));
+                ViewGroup.LayoutParams.MATCH_PARENT, collapsedHeightPx));
 
         rootSheet = sheet;
         return sheet;
     }
 
-    private LinearLayout createActionCard(String label, int iconRes, int iconTint, View.OnClickListener l) {
+    private LinearLayout createActionCard(
+            String label, int iconRes, int iconTint, boolean compactLandscape, boolean smallScreen, View.OnClickListener l) {
         boolean isDark = ThemeHelper.isDarkSurface(context, theme);
         LinearLayout card = new LinearLayout(context);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setGravity(Gravity.CENTER);
-        card.setPadding(dp(6), dp(12), dp(6), dp(12));
+        int hPad = dp(compactLandscape || smallScreen ? 4 : 6);
+        int vPad = dp(compactLandscape ? 7 : (smallScreen ? 9 : 11));
+        card.setPadding(hPad, vPad, hPad, vPad);
+        card.setMinimumHeight(dp(compactLandscape ? 60 : (smallScreen ? 68 : 74)));
 
         GradientDrawable gd = new GradientDrawable();
-        gd.setCornerRadius(dp(16));
-        gd.setColor(ColorUtils.setAlphaComponent(cardColor, isDark ? 210 : 230));
-        gd.setStroke(Math.max(1, dp(1)), ColorUtils.setAlphaComponent(iconTint, 70));
+        gd.setCornerRadius(dp(compactLandscape ? 12 : 15));
+        gd.setColor(ColorUtils.setAlphaComponent(cardColor, isDark ? 214 : 234));
+        gd.setStroke(Math.max(1, dp(1)), ColorUtils.setAlphaComponent(iconTint, 75));
         card.setBackground(gd);
 
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(82), 1f);
-        lp.setMarginStart(dp(4));
-        lp.setMarginEnd(dp(4));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        int margin = dp(compactLandscape || smallScreen ? 3 : 4);
+        lp.setMarginStart(margin);
+        lp.setMarginEnd(margin);
         card.setLayoutParams(lp);
 
+        int badgeSz = dp(compactLandscape ? 30 : (smallScreen ? 32 : 36));
+        int iconSz = dp(compactLandscape ? 17 : 20);
         FrameLayout iconBadge = new FrameLayout(context);
         GradientDrawable badgeBg = new GradientDrawable();
         badgeBg.setShape(GradientDrawable.OVAL);
@@ -302,20 +351,22 @@ public final class MultiSelectSheetHelper {
         ImageView iv = new ImageView(context);
         iv.setImageResource(iconRes);
         iv.setColorFilter(iconTint);
-        iconBadge.addView(iv, new FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER));
-        card.addView(iconBadge, new LinearLayout.LayoutParams(dp(36), dp(36)));
+        iconBadge.addView(iv, new FrameLayout.LayoutParams(iconSz, iconSz, Gravity.CENTER));
+        card.addView(iconBadge, new LinearLayout.LayoutParams(badgeSz, badgeSz));
 
         TextView tv = new TextView(context);
         tv.setText(label);
         tv.setTextColor(textPrimary);
-        tv.setTextSize(12f);
+        tv.setTextSize(ThemeHelper.spScaled(context, compactLandscape ? 10.5f : (smallScreen ? 11f : 12f)));
         tv.setTypeface(Typeface.DEFAULT_BOLD);
         tv.setGravity(Gravity.CENTER);
+        tv.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
+        tv.setTextDirection(View.TEXT_DIRECTION_RTL);
         tv.setMaxLines(1);
         tv.setEllipsize(TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams tvLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        tvLp.topMargin = dp(6);
+        tvLp.topMargin = dp(compactLandscape ? 4 : 5);
         card.addView(tv, tvLp);
 
         card.setOnClickListener(l);
@@ -325,9 +376,10 @@ public final class MultiSelectSheetHelper {
     public void resetCollapsedAndAnimateEntrance(final IsActiveCheck activeCheck) {
         cancelAnimators();
         expanded = false;
+        int targetCollapsed = collapsedHeightPx > 0 ? collapsedHeightPx : dp(86);
         if (multiSelectScroll != null) {
             ViewGroup.LayoutParams lp = multiSelectScroll.getLayoutParams();
-            lp.height = dp(100);
+            lp.height = targetCollapsed;
             multiSelectScroll.setLayoutParams(lp);
             multiSelectScroll.scrollTo(0, 0);
         }
@@ -346,8 +398,9 @@ public final class MultiSelectSheetHelper {
                 .setDuration(230L)
                 .setInterpolator(new DecelerateInterpolator())
                 .withEndAction(() -> {
-                    if (!activeCheck.isActive() || multiSelectScroll == null || expanded) return;
-                    int peekTarget = dp(58);
+                    if (!activeCheck.isActive() || multiSelectScroll == null || expanded || !canExpandSheet) return;
+                    int peekTarget = Math.min(dp(52), Math.max(0, expandedHeightPx - collapsedHeightPx));
+                    if (peekTarget <= dp(8)) return;
                     ValueAnimator down = ValueAnimator.ofInt(0, peekTarget);
                     down.setDuration(220L);
                     down.setInterpolator(new DecelerateInterpolator());
@@ -387,14 +440,17 @@ public final class MultiSelectSheetHelper {
     }
 
     public void toggle() {
+        if (!canExpandSheet) return;
         setExpanded(!expanded);
     }
 
     public void setExpanded(boolean expand) {
         if (multiSelectScroll == null) return;
+        if (!canExpandSheet) expand = false;
         cancelAnimators();
         expanded = expand;
-        int targetH = dp(expanded ? 178 : 100);
+        int targetH = expanded ? expandedHeightPx : collapsedHeightPx;
+        if (targetH <= 0) targetH = dp(expanded ? 172 : 86);
         ViewGroup.LayoutParams curLp = multiSelectScroll.getLayoutParams();
         int startH = multiSelectScroll.getHeight() > 0
                 ? multiSelectScroll.getHeight()
