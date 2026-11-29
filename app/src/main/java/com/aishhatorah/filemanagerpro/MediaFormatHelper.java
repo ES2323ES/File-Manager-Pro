@@ -61,6 +61,10 @@ public final class MediaFormatHelper {
             ".yaml", ".yml", ".sql", ".java", ".kt", ".py", ".js", ".ts", ".css", ".php", ".smali", ".c", ".cpp"
     };
 
+    private static final String[] FONT_EXTS = {
+            ".ttf", ".otf", ".ttc"
+    };
+
     public static boolean isImageFile(String fileName) {
         return endsWithAny(fileName, IMAGE_EXTS);
     }
@@ -87,6 +91,10 @@ public final class MediaFormatHelper {
 
     public static boolean isPdfFile(String fileName) {
         return fileName != null && fileName.toLowerCase(Locale.ROOT).endsWith(".pdf");
+    }
+
+    public static boolean isFontFile(String fileName) {
+        return endsWithAny(fileName, FONT_EXTS);
     }
 
     public static boolean isAudioFile(String fileName) {
@@ -181,6 +189,7 @@ public final class MediaFormatHelper {
                 || isZipOrArchiveFile(lower)
                 || isTextFile(lower)
                 || isPdfFile(lower)
+                || isFontFile(lower)
                 || lower.endsWith(".docx")
                 || lower.endsWith(".xlsx")
                 || lower.endsWith(".pptx");

@@ -65,6 +65,8 @@ public class ImageViewerController {
     private final List<File> imagePlaylist = new ArrayList<>();
     private int currentImageIdx = 0;
     private int imageLoadGeneration = 0;
+    private android.webkit.WebView activeSvgWebView = null;
+    private float svgBaselineScale = -1f;
     private final LruCache<String, ViewerUiHelper.DecodedPhoto> photoCache =
             new LruCache<String, ViewerUiHelper.DecodedPhoto>(
                     (int) Math.max(4096, Math.min(32768, Runtime.getRuntime().maxMemory() / 1024L / 10L))) {
@@ -82,6 +84,16 @@ public class ImageViewerController {
 
     public int getPlaylistSize() {
         return imagePlaylist.size();
+    }
+
+    public void syncGestureSettings() {
+        if (activeSvgWebView != null) {
+            boolean pinch = PrefsManager.isGesturePinchZoom(activity);
+            WebSettings ws = activeSvgWebView.getSettings();
+            ws.setSupportZoom(pinch);
+            ws.setBuiltInZoomControls(pinch);
+            ws.setDisplayZoomControls(false);
+        }
     }
 
     public void render(int theme) {
@@ -103,28 +115,21 @@ public class ImageViewerController {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         final WebView fallbackSvgWebView = new WebView(activity);
+        activeSvgWebView = fallbackSvgWebView;
         fallbackSvgWebView.setBackgroundColor(Color.parseColor("#E2E8F0"));
         fallbackSvgWebView.setVisibility(View.GONE);
+        fallbackSvgWebView.setHorizontalScrollBarEnabled(false);
+        fallbackSvgWebView.setVerticalScrollBarEnabled(false);
         WebSettings ws = fallbackSvgWebView.getSettings();
-        ws.setSupportZoom(true);
-        ws.setBuiltInZoomControls(true);
+        boolean pinchInitial = PrefsManager.isGesturePinchZoom(activity);
+        ws.setSupportZoom(pinchInitial);
+        ws.setBuiltInZoomControls(pinchInitial);
         ws.setDisplayZoomControls(false);
         ws.setUseWideViewPort(true);
         ws.setLoadWithOverviewMode(true);
         ws.setAllowFileAccess(true);
         ws.setAllowContentAccess(true);
         ws.setJavaScriptEnabled(false);
-        GestureDetector webSingleTap = new GestureDetector(activity, new GestureDetector.SimpleOnGestureListener() {
-            @Override
-            public boolean onSingleTapConfirmed(MotionEvent e) {
-                host.toggleMediaControlsVisibility();
-                return true;
-            }
-        });
-        fallbackSvgWebView.setOnTouchListener((v, ev) -> {
-            webSingleTap.onTouchEvent(ev);
-            return false;
-        });
         imageViewport.addView(fallbackSvgWebView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
@@ -331,8 +336,10 @@ public class ImageViewerController {
             boolean isSvg = MediaFormatHelper.isSvgFile(nameLow);
             if (isSvg) {
                 zoomView.setVisibility(View.GONE);
+                svgBaselineScale = -1f;
                 fallbackSvgWebView.setBackgroundColor(Color.parseColor("#E2E8F0"));
                 fallbackSvgWebView.setVisibility(View.VISIBLE);
+                syncGestureSettings();
                 fallbackSvgWebView.onResume();
                 btnProImageEditor.setVisibility(View.GONE);
                 btnWallpaper.setVisibility(View.GONE);
@@ -343,7 +350,14 @@ public class ImageViewerController {
                         final String html = buildSvgViewerHtml(rawBytes);
                         uiHandler.post(() -> {
                             if (gen != imageLoadGeneration || activity.isFinishing()) return;
+                            svgBaselineScale = -1f;
                             fallbackSvgWebView.loadDataWithBaseURL("https://svg.local/", html, "text/html", "UTF-8", null);
+                            fallbackSvgWebView.postDelayed(() -> {
+                                if (gen == imageLoadGeneration && !activity.isFinishing()) {
+                                    float s = fallbackSvgWebView.getScale();
+                                    if (s > 0f) svgBaselineScale = s;
+                                }
+                            }, 160L);
                             preloadNeighbors.run();
                         });
                     } catch (Exception e) {
@@ -466,6 +480,83 @@ public class ImageViewerController {
                     goPrev.run();
                 }
             }
+        });
+
+        final float[] svgDownX = new float[]{0f};
+        final float[] svgDownY = new float[]{0f};
+        final boolean[] svgMultiTouch = new boolean[]{false};
+        final boolean[] svgSwipeHandled = new boolean[]{false};
+        final GestureDetector svgGestureDetector = new GestureDetector(activity, new GestureDetector.SimpleOnGestureListener() {
+            @Override
+            public boolean onSingleTapConfirmed(MotionEvent e) {
+                float curScale = fallbackSvgWebView.getScale();
+                float base = svgBaselineScale > 0f ? svgBaselineScale : curScale;
+                boolean zoomed = svgBaselineScale > 0f && curScale > base * 1.08f;
+                int w = Math.max(1, fallbackSvgWebView.getWidth());
+                float normX = e.getX() / (float) w;
+                if (!zoomed && PrefsManager.isGestureImageTapNav(activity) && imagePlaylist.size() > 1) {
+                    if (normX >= 0.72f) {
+                        goNext.run();
+                        return true;
+                    } else if (normX <= 0.28f) {
+                        goPrev.run();
+                        return true;
+                    }
+                }
+                host.toggleMediaControlsVisibility();
+                return true;
+            }
+
+            @Override
+            public boolean onFling(MotionEvent e1, MotionEvent e2, float velocityX, float velocityY) {
+                if (svgMultiTouch[0] || e1 == null || e2 == null || imagePlaylist.size() <= 1) return false;
+                if (!PrefsManager.isGestureImageSwipeNav(activity)) return false;
+                float curScale = fallbackSvgWebView.getScale();
+                float base = svgBaselineScale > 0f ? svgBaselineScale : curScale;
+                boolean zoomed = svgBaselineScale > 0f && curScale > base * 1.08f;
+                if (zoomed) return false;
+                float dx = e2.getX() - e1.getX();
+                float dy = e2.getY() - e1.getY();
+                if (Math.abs(dx) > dp(42) && Math.abs(dx) > Math.abs(dy) * 1.35f) {
+                    svgSwipeHandled[0] = true;
+                    if (dx < 0) goNext.run();
+                    else goPrev.run();
+                    return true;
+                }
+                return false;
+            }
+        });
+        fallbackSvgWebView.setOnTouchListener((v, ev) -> {
+            if (svgBaselineScale <= 0f) {
+                float s = fallbackSvgWebView.getScale();
+                if (s > 0f) svgBaselineScale = s;
+            }
+            int act = ev.getActionMasked();
+            if (act == MotionEvent.ACTION_DOWN) {
+                svgDownX[0] = ev.getX();
+                svgDownY[0] = ev.getY();
+                svgMultiTouch[0] = false;
+                svgSwipeHandled[0] = false;
+            } else if (act == MotionEvent.ACTION_POINTER_DOWN) {
+                svgMultiTouch[0] = true;
+            }
+            svgGestureDetector.onTouchEvent(ev);
+            if (!svgSwipeHandled[0] && act == MotionEvent.ACTION_UP && !svgMultiTouch[0]
+                    && PrefsManager.isGestureImageSwipeNav(activity) && imagePlaylist.size() > 1) {
+                float curScale = fallbackSvgWebView.getScale();
+                float base = svgBaselineScale > 0f ? svgBaselineScale : curScale;
+                boolean zoomed = svgBaselineScale > 0f && curScale > base * 1.08f;
+                if (!zoomed) {
+                    float dx = ev.getX() - svgDownX[0];
+                    float dy = ev.getY() - svgDownY[0];
+                    if (Math.abs(dx) > dp(64) && Math.abs(dx) > Math.abs(dy) * 1.5f) {
+                        if (dx < 0) goNext.run();
+                        else goPrev.run();
+                        return true;
+                    }
+                }
+            }
+            return !PrefsManager.isGesturePinchZoom(activity) && act == MotionEvent.ACTION_MOVE && ev.getPointerCount() > 1;
         });
 
         loadCurrentImageIntoStage.run();

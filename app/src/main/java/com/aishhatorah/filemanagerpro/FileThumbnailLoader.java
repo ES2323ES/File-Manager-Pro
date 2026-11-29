@@ -171,7 +171,7 @@ public class FileThumbnailLoader {
         String path = file.getAbsolutePath();
         try {
             if (MediaFormatHelper.isSvgFile(lower)) {
-                return null; // SVG משתמש באייקון הוקטור המותאם
+                return SvgThumbnailRenderer.renderFileThumbnail(file, sizePx);
             }
             if (MediaFormatHelper.isImageFile(lower)) {
                 BitmapFactory.Options bounds = new BitmapFactory.Options();
@@ -344,6 +344,19 @@ public class FileThumbnailLoader {
         if (MediaFormatHelper.isAudioFile(lower)) return R.drawable.ic_audio;
         if (MediaFormatHelper.isVideoFile(lower)) return R.drawable.ic_video;
         if (MediaFormatHelper.isInstallableAppPackage(lower)) return R.drawable.ic_apps;
+        if (MediaFormatHelper.isFontFile(lower)
+                || endsWithAny(lower, ".woff", ".woff2")) {
+            return R.drawable.ic_file_font;
+        }
+        if (endsWithAny(lower, ".bin", ".img", ".iso", ".rom", ".nrg", ".mdf", ".vmdk", ".ova", ".dmg")) {
+            return R.drawable.ic_file_drive;
+        }
+        if (endsWithAny(lower, ".exe", ".msi", ".dll", ".so", ".elf", ".deb", ".rpm", ".appimage", ".sys")) {
+            return R.drawable.ic_file_exe;
+        }
+        if (endsWithAny(lower, ".db", ".sqlite", ".sqlite3", ".mdb", ".accdb")) {
+            return R.drawable.ic_file_database;
+        }
         if (MediaFormatHelper.isZipOrArchiveFile(lower)
                 || endsWithAny(lower, ".rar", ".7z", ".tar", ".gz", ".bz2", ".xz")) {
             return R.drawable.ic_zip_archive;
@@ -364,7 +377,6 @@ public class FileThumbnailLoader {
     }
 
     private static boolean supportsRealIconExtraction(String lower) {
-        if (MediaFormatHelper.isSvgFile(lower)) return false;
         return MediaFormatHelper.isImageFile(lower)
                 || MediaFormatHelper.isAudioFile(lower)
                 || MediaFormatHelper.isVideoFile(lower)

@@ -31,6 +31,7 @@ import androidx.core.view.WindowCompat;
 
 import com.aishhatorah.filemanagerpro.viewer.ArchiveViewerController;
 import com.aishhatorah.filemanagerpro.viewer.AudioViewerController;
+import com.aishhatorah.filemanagerpro.viewer.FontViewerController;
 import com.aishhatorah.filemanagerpro.viewer.ImageViewerController;
 import com.aishhatorah.filemanagerpro.viewer.OfficeViewerController;
 import com.aishhatorah.filemanagerpro.viewer.PdfViewerController;
@@ -98,6 +99,7 @@ public class BuiltInViewerActivity extends AppCompatActivity implements ViewerHo
     private VideoViewerController videoController = null;
     private ArchiveViewerController archiveController = null;
     private OfficeViewerController officeController = null;
+    private FontViewerController fontController = null;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -211,6 +213,7 @@ public class BuiltInViewerActivity extends AppCompatActivity implements ViewerHo
                 && !MediaFormatHelper.isAudioFile(lower)
                 && !MediaFormatHelper.isVideoFile(lower)
                 && !MediaFormatHelper.isPdfFile(lower)
+                && !MediaFormatHelper.isFontFile(lower)
                 && !MediaFormatHelper.isZipOrArchiveFile(lower)
                 && !MediaFormatHelper.isInstallableAppPackage(lower)
                 && !ViewerUiHelper.endsWithAny(lower, ".docx", ".xlsx", ".pptx", ".odt", ".ods", ".odp")
@@ -245,6 +248,7 @@ public class BuiltInViewerActivity extends AppCompatActivity implements ViewerHo
         }
         archiveController = null;
         officeController = null;
+        fontController = null;
     }
 
     private File resolveDirectFileFromUri(Uri uri) {
@@ -456,7 +460,11 @@ public class BuiltInViewerActivity extends AppCompatActivity implements ViewerHo
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         setContentView(root);
-        if (FileOpenWithHelper.ACTION_INTERNAL_ARCHIVE.equals(forceType)
+        if (FileOpenWithHelper.ACTION_INTERNAL_FONT.equals(forceType)
+                || MediaFormatHelper.isFontFile(lower)) {
+            fontController = new FontViewerController(this);
+            fontController.render(contentArea, cardColor, textPrimary, textSecondary, accent, theme);
+        } else if (FileOpenWithHelper.ACTION_INTERNAL_ARCHIVE.equals(forceType)
                 || MediaFormatHelper.isZipOrArchiveFile(lower)
                 || MediaFormatHelper.isInstallableAppPackage(lower)) {
             archiveController = new ArchiveViewerController(this);
@@ -806,10 +814,15 @@ public class BuiltInViewerActivity extends AppCompatActivity implements ViewerHo
             }
         }
 
-        if (isImageMode && activeZoomImageView != null) {
-            activeZoomImageView.setPinchZoomEnabled(PrefsManager.isGesturePinchZoom(this));
-            activeZoomImageView.setHorizontalSwipeEnabled(PrefsManager.isGestureImageSwipeNav(this));
-            activeZoomImageView.post(activeZoomImageView::fitImageToCenter);
+        if (isImageMode) {
+            if (imageController != null) {
+                imageController.syncGestureSettings();
+            }
+            if (activeZoomImageView != null) {
+                activeZoomImageView.setPinchZoomEnabled(PrefsManager.isGesturePinchZoom(this));
+                activeZoomImageView.setHorizontalSwipeEnabled(PrefsManager.isGestureImageSwipeNav(this));
+                activeZoomImageView.post(activeZoomImageView::fitImageToCenter);
+            }
         } else if (isPdfMode && activeZoomImageView != null) {
             activeZoomImageView.setPinchZoomEnabled(PrefsManager.isGesturePinchZoom(this));
             activeZoomImageView.setHorizontalSwipeEnabled(PrefsManager.isGesturePdfSwipe(this));
