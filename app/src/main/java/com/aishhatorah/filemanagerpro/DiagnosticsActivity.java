@@ -7,6 +7,7 @@ import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
+import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -19,6 +20,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.content.FileProvider;
 import androidx.core.graphics.ColorUtils;
 
 import java.io.File;
@@ -74,28 +76,37 @@ public class DiagnosticsActivity extends AppCompatActivity {
         ThemeHelper.applyWallpaperBackdrop(this, root, theme);
 
         // כותרת מעוגלת כלפי מעלה כמו מסך הבית
+        boolean compact = ThemeHelper.isCompactLandscape(this) || ThemeHelper.isSmallScreen(this);
         LinearLayout topBar = new LinearLayout(this);
         topBar.setOrientation(LinearLayout.HORIZONTAL);
         topBar.setGravity(Gravity.CENTER_VERTICAL);
-        topBar.setPadding(dp(10), dp(8), dp(12), dp(10));
+        topBar.setPadding(dp(compact ? 6 : 10), dp(compact ? 5 : 8), dp(compact ? 8 : 12), dp(compact ? 6 : 10));
         ThemeHelper.applyCurvedHeaderStyle(this, topBar, theme);
 
         ImageButton btnBack = ThemeHelper.createBorderlessSvgButton(
-                this, R.drawable.ic_arrow_back, accent, "חזרה", 40, 8, v -> finish());
+                this, R.drawable.ic_arrow_back, accent, "חזרה", compact ? 36 : 40, compact ? 6 : 8, v -> finish());
         topBar.addView(btnBack);
 
         TextView tvTitle = new TextView(this);
         tvTitle.setText("יומן שגיאות");
         tvTitle.setTextColor(textPrimary);
-        tvTitle.setTextSize(ThemeHelper.spScaled(this, 17f));
+        tvTitle.setTextSize(ThemeHelper.spScaled(this, compact ? 15f : 17f));
         tvTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        tvTitle.setMaxLines(1);
+        tvTitle.setEllipsize(TextUtils.TruncateAt.END);
+        ThemeHelper.applySmartRtlText(tvTitle);
         LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        tLp.setMarginStart(dp(6));
+        tLp.setMarginStart(dp(4));
         topBar.addView(tvTitle, tLp);
+
+        ImageButton btnExport = ThemeHelper.createBorderlessSvgButton(
+                this, R.drawable.ic_export, accent, "ייצוא לוגים", compact ? 34 : 38, compact ? 6 : 8,
+                v -> exportLogsAndNotify());
+        topBar.addView(btnExport);
 
         int clearTint = dark ? Color.parseColor("#F87171") : Color.parseColor("#DC2626");
         ImageButton btnClear = ThemeHelper.createBorderlessSvgButton(
-                this, R.drawable.ic_delete, clearTint, "נקה יומן", 38, 8, v -> {
+                this, R.drawable.ic_delete, clearTint, "נקה יומן", compact ? 34 : 38, compact ? 6 : 8, v -> {
                     AppLogger.clearAllLogs(this);
                     renderLogs();
                     Toast.makeText(this, "היומן נוקה", Toast.LENGTH_SHORT).show();
@@ -105,7 +116,7 @@ public class DiagnosticsActivity extends AppCompatActivity {
         Button btnReport = new Button(this);
         btnReport.setText("דיווח");
         btnReport.setAllCaps(false);
-        btnReport.setTextSize(ThemeHelper.spScaled(this, 13f));
+        btnReport.setTextSize(ThemeHelper.spScaled(this, compact ? 12f : 13f));
         btnReport.setTypeface(Typeface.DEFAULT_BOLD);
         btnReport.setTextColor(theme == PrefsManager.THEME_NEON ? Color.parseColor("#04101A") : Color.WHITE);
         GradientDrawable reportBg = new GradientDrawable();
@@ -115,7 +126,7 @@ public class DiagnosticsActivity extends AppCompatActivity {
         btnReport.setStateListAnimator(null);
         btnReport.setMinHeight(0);
         btnReport.setMinimumHeight(0);
-        btnReport.setPadding(dp(14), dp(7), dp(14), dp(7));
+        btnReport.setPadding(dp(compact ? 10 : 14), dp(compact ? 5 : 7), dp(compact ? 10 : 14), dp(compact ? 5 : 7));
         LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         rLp.setMarginStart(dp(4));
@@ -270,23 +281,70 @@ public class DiagnosticsActivity extends AppCompatActivity {
         card.setBackground(shape);
 
         TextView tvMeta = new TextView(this);
-        tvMeta.setText(e.level + "  •  " + e.tag + "  •  " + e.timeDisplay);
+        tvMeta.setText(ThemeHelper.formatBidiRtlText(e.level + "  •  " + e.tag + "  •  " + e.timeDisplay));
         tvMeta.setTextColor(badgeColor);
         tvMeta.setTextSize(ThemeHelper.spScaled(this, 11.5f));
         tvMeta.setTypeface(Typeface.DEFAULT_BOLD);
+        ThemeHelper.applySmartRtlText(tvMeta);
         card.addView(tvMeta);
 
         TextView tvMsg = new TextView(this);
-        tvMsg.setText(e.message);
+        tvMsg.setText(ThemeHelper.formatBidiRtlText(e.message));
         tvMsg.setTextColor(textPrimary);
         tvMsg.setTextSize(ThemeHelper.spScaled(this, 12.8f));
         tvMsg.setPadding(0, dp(3), 0, 0);
+        ThemeHelper.applySmartRtlText(tvMsg);
         card.addView(tvMsg);
 
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.bottomMargin = dp(6);
         logListContainer.addView(card, lp);
+    }
+
+    private void exportLogsAndNotify() {
+        new Thread(() -> {
+            try {
+                File exported = AppLogger.exportLogsToFile(this);
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    String pathMsg = "קובץ הלוגים נשמר בהצלחה:\n" + exported.getAbsolutePath()
+                            + "\n\nפרטים רגישים (מיילים, טוקנים ונתיבים פרטיים) הוסרו אוטומטית.";
+                    ThemedDialogHelper.showCustomDialog(
+                            this,
+                            "ייצוא לוגים הושלם",
+                            pathMsg,
+                            null,
+                            "שתף קובץ",
+                            () -> shareExportedLogFile(exported),
+                            "סגור",
+                            null,
+                            true
+                    );
+                });
+            } catch (Exception ex) {
+                runOnUiThread(() -> Toast.makeText(
+                        this,
+                        ThemeHelper.formatBidiRtlText("שגיאה בייצוא הלוגים: " + ex.getMessage()),
+                        Toast.LENGTH_LONG
+                ).show());
+            }
+        }).start();
+    }
+
+    private void shareExportedLogFile(File file) {
+        if (file == null || !file.exists()) return;
+        try {
+            Uri uri = FileProvider.getUriForFile(this, getPackageName() + ".fileprovider", file);
+            Intent share = new Intent(Intent.ACTION_SEND);
+            share.setType("text/plain");
+            share.putExtra(Intent.EXTRA_STREAM, uri);
+            share.putExtra(Intent.EXTRA_SUBJECT, "File Manager Pro Logs");
+            share.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivity(Intent.createChooser(share, "שתף קובץ לוגים"));
+        } catch (Exception ex) {
+            Toast.makeText(this, "לא ניתן לשתף את הקובץ: " + ex.getMessage(), Toast.LENGTH_SHORT).show();
+        }
     }
 
     private void showGitHubIssueWizard() {

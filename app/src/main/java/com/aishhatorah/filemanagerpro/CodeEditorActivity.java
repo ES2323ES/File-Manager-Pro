@@ -204,24 +204,28 @@ public class CodeEditorActivity extends AppCompatActivity {
         int glassFill = ThemeHelper.getGlassCardFillColor(this, theme, true);
         int dividerColor = ThemeHelper.getDividerColor(this, theme);
 
+        boolean compactLand = ThemeHelper.isCompactLandscape(this);
+        boolean smallScr = ThemeHelper.isSmallScreen(this);
+
         // סרגל עליון נקי ומאוזן: חזרה, שם הקובץ, ביטול וביצוע מחדש ושמירה
         LinearLayout topBar = new LinearLayout(this);
         topBar.setOrientation(LinearLayout.HORIZONTAL);
         topBar.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         topBar.setGravity(Gravity.CENTER_VERTICAL);
         ThemeHelper.applyCurvedHeaderStyle(this, topBar, theme);
-        topBar.setPadding(dp(10), dp(8), dp(10), dp(8));
+        topBar.setPadding(dp(8), dp(compactLand ? 5 : 8), dp(8), dp(compactLand ? 5 : 8));
 
         ImageButton btnBack = makeIconBtn(R.drawable.ic_arrow_back, textPrimary, v -> handleBackAttempt());
         topBar.addView(btnBack);
 
         tvTitle = new TextView(this);
-        tvTitle.setText(displayTitle);
+        tvTitle.setText(ThemeHelper.formatBidiRtlText(displayTitle));
         tvTitle.setTextColor(textPrimary);
-        tvTitle.setTextSize(15.5f);
+        tvTitle.setTextSize(ThemeHelper.spScaled(this, smallScr ? 14f : 15.5f));
         tvTitle.setTypeface(Typeface.DEFAULT_BOLD);
         tvTitle.setSingleLine(true);
         tvTitle.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+        ThemeHelper.applySmartRtlText(tvTitle);
         LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         tLp.setMarginStart(dp(6));
         tLp.setMarginEnd(dp(6));
@@ -238,15 +242,15 @@ public class CodeEditorActivity extends AppCompatActivity {
             historyGroup.setPadding(dp(2), dp(1), dp(2), dp(1));
 
             ImageButton btnUndo = makeIconBtn(R.drawable.ic_undo, textPrimary, v -> undo());
-            btnUndo.setLayoutParams(new LinearLayout.LayoutParams(dp(34), dp(34)));
+            btnUndo.setLayoutParams(new LinearLayout.LayoutParams(dp(smallScr ? 30 : 34), dp(smallScr ? 30 : 34)));
             ImageButton btnRedo = makeIconBtn(R.drawable.ic_redo, textPrimary, v -> redo());
-            btnRedo.setLayoutParams(new LinearLayout.LayoutParams(dp(34), dp(34)));
+            btnRedo.setLayoutParams(new LinearLayout.LayoutParams(dp(smallScr ? 30 : 34), dp(smallScr ? 30 : 34)));
             historyGroup.addView(btnUndo);
             historyGroup.addView(btnRedo);
 
             LinearLayout.LayoutParams histLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            histLp.setMarginEnd(dp(8));
+            histLp.setMarginEnd(dp(smallScr ? 4 : 8));
             topBar.addView(historyGroup, histLp);
         }
 
@@ -257,7 +261,7 @@ public class CodeEditorActivity extends AppCompatActivity {
             btnSave.setTextSize(13f);
             btnSave.setTypeface(Typeface.DEFAULT_BOLD);
             btnSave.setGravity(Gravity.CENTER);
-            btnSave.setPadding(dp(14), dp(7), dp(14), dp(7));
+            btnSave.setPadding(dp(smallScr ? 10 : 14), dp(6), dp(smallScr ? 10 : 14), dp(6));
             GradientDrawable saveBg = new GradientDrawable();
             saveBg.setCornerRadius(dp(12));
             saveBg.setColor(accent);
@@ -353,6 +357,7 @@ public class CodeEditorActivity extends AppCompatActivity {
         tvStatsBar.setTextColor(textPrimary);
         tvStatsBar.setTextSize(12f);
         tvStatsBar.setTypeface(Typeface.DEFAULT_BOLD);
+        ThemeHelper.applySmartRtlText(tvStatsBar);
         metaRow.addView(tvStatsBar);
 
         metaScroll.addView(metaRow, new ViewGroup.LayoutParams(
