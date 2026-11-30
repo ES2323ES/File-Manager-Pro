@@ -1,0 +1,21 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="36dp"
+    android:height="36dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <!-- SD Card body -->
+    <path
+        android:fillColor="#0284C7"
+        android:pathData="M19,6 H35 C37.2,6 39,7.8 39,10 V38 C39,40.2 37.2,42 35,42 H13 C10.8,42 9,40.2 9,38 V17.5 C9,16.4 9.4,15.4 10.2,14.6 L16.2,7.2 C16.9,6.4 17.9,6 19,6 Z" />
+    <!-- Gold contact pins -->
+    <path
+        android:fillColor="#FBBF24"
+        android:pathData="M19.5,9.5 H22.5 V15.5 H19.5 Z M25,9.5 H28 V15.5 H25 Z M30.5,9.5 H33.5 V15.5 H30.5 Z" />
+    <!-- Label surface -->
+    <path
+        android:fillColor="#E0F2FE"
+        android:pathData="M14,22 H34 C35.1,22 36,22.9 36,24 V36 C36,37.1 35.1,38 34,38 H14 C12.9,38 12,37.1 12,36 V24 C12,22.9 12.9,22 14,22 Z" />
+    <path
+        android:fillColor="#0EA5E9"
+        android:pathData="M16,26.5 H28 V29 H16 Z M16,31.5 H23.5 V34 H16 Z" />
+</vector>

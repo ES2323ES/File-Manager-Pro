@@ -1,0 +1,29 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="36dp"
+    android:height="36dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <!-- Phone / Internal chassis -->
+    <path
+        android:fillColor="#2563EB"
+        android:pathData="M14,5 H34 C36.2,5 38,6.8 38,9 V39 C38,41.2 36.2,43 34,43 H14 C11.8,43 10,41.2 10,39 V9 C10,6.8 11.8,5 14,5 Z" />
+    <!-- Inner screen -->
+    <path
+        android:fillColor="#DBEAFE"
+        android:pathData="M13.5,10 H34.5 V35.5 H13.5 Z" />
+    <!-- Top speaker notch -->
+    <path
+        android:fillColor="#93C5FD"
+        android:pathData="M20,7 H28 C28.6,7 29,7.4 29,8 C29,8.6 28.6,9 28,9 H20 C19.4,9 19,8.6 19,8 C19,7.4 19.4,7 20,7 Z" />
+    <!-- Storage chip badge inside screen -->
+    <path
+        android:fillColor="#1D4ED8"
+        android:pathData="M19,16.5 H29 C30.1,16.5 31,17.4 31,18.5 V26.5 C31,27.6 30.1,28.5 29,28.5 H19 C17.9,28.5 17,27.6 17,26.5 V18.5 C17,17.4 17.9,16.5 19,16.5 Z" />
+    <path
+        android:fillColor="#60A5FA"
+        android:pathData="M20.5,20 H27.5 V25 H20.5 Z" />
+    <!-- Home bar indicator -->
+    <path
+        android:fillColor="#93C5FD"
+        android:pathData="M20,38.5 H28 C28.6,38.5 29,38.9 29,39.5 C29,40.1 28.6,40.5 28,40.5 H20 C19.4,40.5 19,40.1 19,39.5 C19,38.9 19.4,38.5 20,38.5 Z" />
+</vector>

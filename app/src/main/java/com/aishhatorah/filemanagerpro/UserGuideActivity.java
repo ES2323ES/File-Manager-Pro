@@ -58,7 +58,7 @@ public class UserGuideActivity extends AppCompatActivity {
         headerText.setOrientation(LinearLayout.VERTICAL);
 
         TextView tvHeader = new TextView(this);
-        tvHeader.setText("מדריך למשתמש");
+        tvHeader.setText("מדריך ורשיון שימוש");
         tvHeader.setTextSize(ThemeHelper.spScaled(this, 17f));
         tvHeader.setTypeface(Typeface.DEFAULT_BOLD);
         tvHeader.setTextColor(textPrimary);
@@ -119,6 +119,20 @@ public class UserGuideActivity extends AppCompatActivity {
                 "• מסך ההגדרות מאורגן באקורדיונים לפי קבוצות נושאיות, עם 12 ערכות נושא, 16 צבעי דגש וסידור קטגוריות הבית בגרירה ידנית.\n"
                         + "• כלל הטקסטים באפליקציה מותאמים ביישור Smart RTL גם לאנגלית ושמות קבצים משולבים.\n"
                         + "• עדכונים מ-GitHub תומכים בתעודת נטפרי (מוגבל מאובטחת לדומייני GitHub בלבד), וביומן האבחון ניתן לייצא קובץ לוג מרוכז או לשלוח דיווח נקי מפרטים מזהים.");
+
+        addGuideCard(body, theme, textPrimary, accent,
+                "6. קובצי .tok, חלון התקדמות עם ביטול, חילוץ מאורגן ו-GIF",
+                "• בכל פעולת קבצים, ארכיון, המרת וידאו/אודיו או GIF מוצג חלון התקדמות הכולל כפתורי 'ביטול' ו'הסתר'. לאחר הסתרה ניתן ללחוץ על ההתראה בווילון כדי לפתוח מחדש את חלון ההתקדמות.\n"
+                        + "• חיבור או ניתוק של כונני USB OTG וכרטיסי SD מזוהה אוטומטית ומיידית במסך הבית ובדפדפן הקבצים.\n"
+                        + "• לפני חילוץ ארכיון מוצג חלון אישור עם מספר הקבצים שיחולצו ואפשרות לבחור בין 'ביטול', 'חלץ כאן' או 'בחירת מיקום' מתוך בורר התיקיות.\n"
+                        + "• פתיחת קובצי .tok (תוכנת העימוד — JSON דחוס של מניפסט, הגדרות וטקסט) נתמכת במלואה במציג המסמכים.\n"
+                        + "• מנוע פירוק ויצירת ה-GIF תומך בהגדרות איכות ומהירות, פלטת צבעים משופרת, דחיסת LZW אמיתית וביטול בכל שלב.");
+
+        addGuideCard(body, theme, textPrimary, accent,
+                "7. רשיון שימוש — שימוש אישי ולא מסחרי בלבד",
+                "• אפליקציה זו (File Manager Pro) מופצת לשימוש אישי ופרטי בלבד (Personal / Non-Commercial Use Only) ללא תשלום.\n"
+                        + "• חל איסור מוחלט לעשות כל שימוש מסחרי באפליקציה, בקוד המקור שלה, בממשקיה או בחלקים ממנה — לרבות מכירה, השכרה, שימוש עסקי/ארגוני או הפצה כחלק ממוצר מסחרי — ללא פנייה מוקדמת וקבלת אישור מפורש בכתב מאת המפתח (@אש התורה).\n"
+                        + "• שימוש פרטי ויצירת עותק אישי מותרים בכפוף לשמירת זכויות היוצרים, ציון הקרדיט למפתח ושמירה על תנאי רשיון זה (קובץ LICENSE במאגר).");
 
         mainScroll.addView(bodyOuter);
         root.addView(mainScroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));

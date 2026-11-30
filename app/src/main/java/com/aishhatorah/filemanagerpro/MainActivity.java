@@ -91,6 +91,7 @@ public class MainActivity extends AppCompatActivity {
     private Button btnShowAllCategories;
     private TextView tvPullHint;
     private AudioPlayerManager.PlaybackListener miniAudioListener;
+    private StorageHotplugMonitor hotplugMonitor;
 
     private static class HomeCategory {
         final String id;
@@ -128,6 +129,9 @@ public class MainActivity extends AppCompatActivity {
         if (PrefsManager.isAutoCheckUpdates(this)) {
             UpdateChecker.checkForUpdates(this, false);
         }
+
+        hotplugMonitor = new StorageHotplugMonitor(this, () -> applyCurrentThemeAndRefresh(false));
+        hotplugMonitor.register();
     }
 
     private void setupDoubleBackToExit() {
@@ -571,9 +575,9 @@ public class MainActivity extends AppCompatActivity {
     private HomeCategory mapIdToHomeCategory(String key) {
         switch (key) {
             case "internal":
-                return new HomeCategory(FileBrowserActivity.MODE_INTERNAL, "אחסון ראשי", R.drawable.ic_storage_internal);
+                return new HomeCategory(FileBrowserActivity.MODE_INTERNAL, "אחסון ראשי", R.drawable.ic_cat_storage_internal);
             case "sd_card":
-                return new HomeCategory(FileBrowserActivity.MODE_SD_CARD, "כרטיס SD", R.drawable.ic_sd_card);
+                return new HomeCategory(FileBrowserActivity.MODE_SD_CARD, "כרטיס SD", R.drawable.ic_cat_sd_card);
             case "downloads":
                 return new HomeCategory(FileBrowserActivity.MODE_DOWNLOADS, "הורדות", R.drawable.ic_downloads);
             case "images":
@@ -587,13 +591,13 @@ public class MainActivity extends AppCompatActivity {
             case "apps":
                 return new HomeCategory(FileBrowserActivity.MODE_APPS, "אפליקציות", R.drawable.ic_apps);
             case "recent":
-                return new HomeCategory(FileBrowserActivity.MODE_RECENT, "קבצים חדשים", R.drawable.ic_recent);
+                return new HomeCategory(FileBrowserActivity.MODE_RECENT, "קבצים חדשים", R.drawable.ic_cat_recent);
             case "recycle_bin":
-                return new HomeCategory(FileBrowserActivity.MODE_RECYCLE_BIN, "סל מיחזור", R.drawable.ic_recycle_bin);
+                return new HomeCategory(FileBrowserActivity.MODE_RECYCLE_BIN, "סל מיחזור", R.drawable.ic_cat_recycle_bin);
             case "audio_cutter":
-                return new HomeCategory("TOOL_AUDIO_CUTTER", "חותך אודיו", R.drawable.ic_audio_cutter);
+                return new HomeCategory("TOOL_AUDIO_CUTTER", "חותך אודיו", R.drawable.ic_cat_audio_cutter);
             case "video_cutter":
-                return new HomeCategory("TOOL_VIDEO_CUTTER", "חותך וידאו", R.drawable.ic_video_cutter);
+                return new HomeCategory("TOOL_VIDEO_CUTTER", "חותך וידאו", R.drawable.ic_cat_video_cutter);
             default:
                 return null;
         }
@@ -606,7 +610,14 @@ public class MainActivity extends AppCompatActivity {
                 || iconRes == R.drawable.ic_images
                 || iconRes == R.drawable.ic_documents
                 || iconRes == R.drawable.ic_downloads
-                || iconRes == R.drawable.ic_analyzer;
+                || iconRes == R.drawable.ic_analyzer
+                || iconRes == R.drawable.ic_cat_storage_internal
+                || iconRes == R.drawable.ic_cat_sd_card
+                || iconRes == R.drawable.ic_cat_usb_otg
+                || iconRes == R.drawable.ic_cat_recent
+                || iconRes == R.drawable.ic_cat_recycle_bin
+                || iconRes == R.drawable.ic_cat_audio_cutter
+                || iconRes == R.drawable.ic_cat_video_cutter;
     }
 
     private int resolveSoftCategoryTint(String id, int accent) {
@@ -646,7 +657,7 @@ public class MainActivity extends AppCompatActivity {
                 ordered.add(otgInsertIdx++, new HomeCategory(
                         FileBrowserActivity.MODE_USB_OTG,
                         usb.label.isEmpty() ? "כונן USB" : usb.label,
-                        R.drawable.ic_usb_otg,
+                        R.drawable.ic_cat_usb_otg,
                         usb.root.getAbsolutePath()
                 ));
             }
@@ -930,6 +941,9 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        if (hotplugMonitor != null) {
+            hotplugMonitor.unregister();
+        }
         if (miniAudioListener != null) {
             AudioPlayerManager.getInstance().removeListener(miniAudioListener);
         }
