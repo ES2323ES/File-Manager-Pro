@@ -1,9 +1,11 @@
 package com.aishhatorah.filemanagerpro.viewer;
 
+import android.app.AlertDialog;
 import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.os.Environment;
 import android.text.InputType;
 import android.text.TextUtils;
 import android.view.Gravity;
@@ -26,9 +28,11 @@ import com.aishhatorah.filemanagerpro.CacheCleanupManager;
 import com.aishhatorah.filemanagerpro.CodeEditorActivity;
 import com.aishhatorah.filemanagerpro.FileOpenWithHelper;
 import com.aishhatorah.filemanagerpro.FileThumbnailLoader;
+import com.aishhatorah.filemanagerpro.FolderPickerDialogHelper;
 import com.aishhatorah.filemanagerpro.GlassAnchoredPopoverHelper;
 import com.aishhatorah.filemanagerpro.MediaFormatHelper;
 import com.aishhatorah.filemanagerpro.OperationProgressHelper;
+import com.aishhatorah.filemanagerpro.PrefsManager;
 import com.aishhatorah.filemanagerpro.R;
 import com.aishhatorah.filemanagerpro.StorageUtils;
 import com.aishhatorah.filemanagerpro.ThemeHelper;
@@ -124,7 +128,7 @@ public class ArchiveViewerController {
         bottomActions.setOrientation(LinearLayout.HORIZONTAL);
         bottomActions.setPadding(0, dp(10), 0, 0);
 
-        Button btnExtract = ThemedDialogHelper.createThemedButton(activity, "חלץ הכל לכאן", theme, true, false);
+        Button btnExtract = ThemedDialogHelper.createThemedButton(activity, "חלץ הכל...", theme, true, false);
         LinearLayout.LayoutParams exLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         btnExtract.setLayoutParams(exLp);
         bottomActions.addView(btnExtract);
@@ -339,9 +343,9 @@ public class ArchiveViewerController {
 
         btnExtract.setOnClickListener(v -> {
             if (ArchiveUtils.archiveRequiresPassword(targetFile) && archivePassword.isEmpty()) {
-                promptArchivePassword(() -> runFullExtraction(targetFile, btnExtract));
+                promptArchivePassword(() -> showFullExtractConfirmation(targetFile, allEntries, btnExtract));
             } else {
-                runFullExtraction(targetFile, btnExtract);
+                showFullExtractConfirmation(targetFile, allEntries, btnExtract);
             }
         });
     }
@@ -354,29 +358,34 @@ public class ArchiveViewerController {
         final OperationProgressHelper.Handle progress = OperationProgressHelper.show(
                 activity, node.directory ? "חילוץ תיקייה" : "חילוץ קובץ", node.displayName, true);
         host.getExecutor().execute(() -> {
-            try {
-                File destDir = targetFile.getParentFile() != null ? targetFile.getParentFile() : activity.getFilesDir();
-                String cleanLeaf = new File(node.displayName).getName();
-                if (cleanLeaf.isEmpty()) cleanLeaf = "extracted_item";
-                File outDir = StorageUtils.uniqueDestinationFile(destDir, cleanLeaf + "_מחולץ");
+            File destDir = targetFile.getParentFile() != null ? targetFile.getParentFile() : activity.getFilesDir();
+            String cleanLeaf = new File(node.displayName).getName();
+            if (cleanLeaf.isEmpty()) cleanLeaf = "extracted_item";
+            final File outDir = StorageUtils.uniqueDestinationFile(destDir, cleanLeaf + "_מחולץ");
+            try (OperationProgressHelper.ThreadScope ignored = progress.bindWorkerThread()) {
                 int count = ArchiveUtils.extractSingleOrFolder(
                         targetFile, node.fullPath, node.directory, outDir, archivePassword,
                         (itemName, done, total) -> progress.updateCounts(itemName, done, total, outDir.getName()));
-                progress.finish();
                 host.getUiHandler().post(() -> Toast.makeText(activity,
                         "חולצו " + count + " פריטים אל " + outDir.getName(), Toast.LENGTH_LONG).show());
-            } catch (Exception e) {
+            } catch (Throwable e) {
+                if (OperationProgressHelper.isCancellationException(e)) {
+                    if (outDir.exists()) StorageUtils.deleteRecursively(outDir);
+                    host.getUiHandler().post(() -> Toast.makeText(activity, "החילוץ בוטל", Toast.LENGTH_SHORT).show());
+                } else {
+                    String msg = e.getMessage() != null ? e.getMessage() : "";
+                    host.getUiHandler().post(() -> {
+                        if (msg.contains("סיסמ")) {
+                            archivePassword = "";
+                            Toast.makeText(activity, msg, Toast.LENGTH_SHORT).show();
+                            promptArchivePassword(() -> runSingleNodeExtraction(targetFile, node));
+                        } else {
+                            Toast.makeText(activity, "שגיאה בחילוץ: " + msg, Toast.LENGTH_LONG).show();
+                        }
+                    });
+                }
+            } finally {
                 progress.finish();
-                String msg = e.getMessage() != null ? e.getMessage() : "";
-                host.getUiHandler().post(() -> {
-                    if (msg.contains("סיסמ")) {
-                        archivePassword = "";
-                        Toast.makeText(activity, msg, Toast.LENGTH_SHORT).show();
-                        promptArchivePassword(() -> runSingleNodeExtraction(targetFile, node));
-                    } else {
-                        Toast.makeText(activity, "שגיאה בחילוץ: " + msg, Toast.LENGTH_LONG).show();
-                    }
-                });
             }
         });
     }
@@ -393,38 +402,156 @@ public class ArchiveViewerController {
                 }, "ביטול", null, false);
     }
 
-    private void runFullExtraction(File targetFile, Button btnExtract) {
+    private void showFullExtractConfirmation(File targetFile, List<ArchiveUtils.ArchiveEntryInfo> cachedEntries, Button btnExtract) {
+        int theme = PrefsManager.getThemeMode(activity);
+        int textPrimary = ThemeHelper.getPrimaryTextColor(activity, theme);
+        int textSecondary = ThemeHelper.getSecondaryTextColor(activity, theme);
+        int accent = ThemeHelper.getAccentColor(activity, theme);
+
+        int fileCount = 0;
+        if (cachedEntries != null) {
+            for (ArchiveUtils.ArchiveEntryInfo info : cachedEntries) {
+                if (info != null && !info.directory) fileCount++;
+            }
+        }
+        final String baseName = targetFile.getName().replaceAll(
+                "(?i)\\.(tar\\.gz|tgz|zip|tar|gz|rar|7z|jar|cbz|apk|apkx|apk\\+|apks|apkm|xapk|apkp)$", "");
+        final File defaultParent = targetFile.getParentFile() != null
+                ? targetFile.getParentFile()
+                : Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+
+        LinearLayout box = new LinearLayout(activity);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        box.setPadding(dp(18), dp(16), dp(18), dp(14));
+        box.setBackground(ThemedDialogHelper.createDialogBackground(activity, theme));
+
+        TextView tvTitle = new TextView(activity);
+        tvTitle.setText("אישור חילוץ ארכיון");
+        tvTitle.setTextColor(textPrimary);
+        tvTitle.setTextSize(ThemeHelper.spScaled(activity, 16f));
+        tvTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        box.addView(tvTitle);
+
+        TextView tvCount = new TextView(activity);
+        tvCount.setText(fileCount > 0
+                ? (fileCount == 1 ? "קובץ 1 יחולץ" : (fileCount + " קבצים יחולצו"))
+                : "מחשב כמות קבצים לחילוץ...");
+        tvCount.setTextColor(accent);
+        tvCount.setTextSize(ThemeHelper.spScaled(activity, 14.5f));
+        tvCount.setTypeface(Typeface.DEFAULT_BOLD);
+        tvCount.setPadding(0, dp(8), 0, dp(4));
+        box.addView(tvCount);
+
+        TextView tvInfo = new TextView(activity);
+        tvInfo.setText(ThemeHelper.formatBidiRtlText(
+                targetFile.getName() + "  •  " + StorageUtils.formatSize(targetFile.length())
+                        + "\nיעד ברירת מחדל: " + baseName + "_מחולץ"));
+        tvInfo.setTextColor(textSecondary);
+        tvInfo.setTextSize(ThemeHelper.spScaled(activity, 13f));
+        tvInfo.setLineSpacing(dp(2), 1.15f);
+        tvInfo.setPadding(0, 0, 0, dp(14));
+        ThemeHelper.applySmartRtlText(tvInfo);
+        box.addView(tvInfo);
+
+        LinearLayout btnRow = new LinearLayout(activity);
+        btnRow.setOrientation(LinearLayout.HORIZONTAL);
+        btnRow.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        btnRow.setGravity(Gravity.CENTER_VERTICAL);
+
+        Button btnCancel = ThemedDialogHelper.createThemedButton(activity, "ביטול", theme, false, false);
+        Button btnPickFolder = ThemedDialogHelper.createThemedButton(activity, "בחירת מיקום", theme, false, false);
+        Button btnExtractHere = ThemedDialogHelper.createThemedButton(activity, "חלץ כאן", theme, true, false);
+
+        LinearLayout.LayoutParams lp1 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.85f);
+        lp1.setMarginEnd(dp(6));
+        LinearLayout.LayoutParams lp2 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.15f);
+        lp2.setMarginEnd(dp(6));
+        LinearLayout.LayoutParams lp3 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f);
+
+        btnRow.addView(btnCancel, lp1);
+        btnRow.addView(btnPickFolder, lp2);
+        btnRow.addView(btnExtractHere, lp3);
+        box.addView(btnRow);
+
+        AlertDialog confirmDialog = new AlertDialog.Builder(activity)
+                .setView(box)
+                .setCancelable(true)
+                .create();
+
+        btnCancel.setOnClickListener(v -> confirmDialog.dismiss());
+        btnExtractHere.setOnClickListener(v -> {
+            confirmDialog.dismiss();
+            File outDir = StorageUtils.uniqueDestinationFile(defaultParent, baseName + "_מחולץ");
+            runFullExtraction(targetFile, outDir, btnExtract);
+        });
+        btnPickFolder.setOnClickListener(v -> {
+            confirmDialog.dismiss();
+            FolderPickerDialogHelper.show(activity, "בחר תיקיית יעד לחילוץ", defaultParent, chosenDir -> {
+                String[] existing = chosenDir != null ? chosenDir.list() : null;
+                File outDir = (chosenDir != null && (existing == null || existing.length == 0))
+                        ? chosenDir
+                        : StorageUtils.uniqueDestinationFile(chosenDir != null ? chosenDir : defaultParent, baseName + "_מחולץ");
+                runFullExtraction(targetFile, outDir, btnExtract);
+            });
+        });
+
+        confirmDialog.show();
+        ThemedDialogHelper.applyResponsiveDialogWindow(activity, confirmDialog);
+
+        if (fileCount <= 0) {
+            host.getExecutor().execute(() -> {
+                int computed = ArchiveUtils.countExtractableFiles(targetFile, archivePassword);
+                host.getUiHandler().post(() -> {
+                    if (confirmDialog.isShowing()) {
+                        tvCount.setText(computed > 0
+                                ? (computed == 1 ? "קובץ 1 יחולץ" : (computed + " קבצים יחולצו"))
+                                : "הארכיון מוכן לחילוץ");
+                    }
+                });
+            });
+        }
+    }
+
+    private void runFullExtraction(File targetFile, File outDir, Button btnExtract) {
         btnExtract.setEnabled(false);
+        final boolean preExisted = outDir.exists();
         final OperationProgressHelper.Handle progress = OperationProgressHelper.show(
                 activity, "חילוץ ארכיון", targetFile.getName(), true);
         host.getExecutor().execute(() -> {
-            try {
-                String baseName = targetFile.getName().replaceAll("(?i)\\.(tar\\.gz|tgz|zip|tar|gz|rar|7z|jar|cbz|apk|apkx|apk\\+|apks|apkm|xapk|apkp)$", "");
-                File outDir = StorageUtils.uniqueDestinationFile(
-                        targetFile.getParentFile() != null ? targetFile.getParentFile() : activity.getFilesDir(),
-                        baseName + "_מחולץ");
+            try (OperationProgressHelper.ThreadScope ignored = progress.bindWorkerThread()) {
                 int count = ArchiveUtils.extractArchive(targetFile, outDir, archivePassword,
                         (itemName, done, total) -> progress.updateCounts(itemName, done, total, outDir.getName()));
-                progress.finish();
                 host.getUiHandler().post(() -> {
                     btnExtract.setEnabled(true);
                     ThemedDialogHelper.showCustomDialog(activity, "החילוץ הושלם בהצלחה",
                             "חולצו " + count + " קבצים אל:\n" + outDir.getAbsolutePath(),
                             null, "הבנתי", host::proceedCloseOrNavigateBack, null, null, false);
                 });
-            } catch (Exception e) {
-                progress.finish();
-                String msg = e.getMessage() != null ? e.getMessage() : "";
-                host.getUiHandler().post(() -> {
-                    btnExtract.setEnabled(true);
-                    if (msg.contains("סיסמ")) {
-                        archivePassword = "";
-                        Toast.makeText(activity, msg, Toast.LENGTH_SHORT).show();
-                        promptArchivePassword(() -> runFullExtraction(targetFile, btnExtract));
-                    } else {
-                        Toast.makeText(activity, "שגיאה בחילוץ: " + msg, Toast.LENGTH_LONG).show();
+            } catch (Throwable e) {
+                if (OperationProgressHelper.isCancellationException(e)) {
+                    if (!preExisted && outDir.exists()) {
+                        StorageUtils.deleteRecursively(outDir);
                     }
-                });
+                    host.getUiHandler().post(() -> {
+                        btnExtract.setEnabled(true);
+                        Toast.makeText(activity, "החילוץ בוטל", Toast.LENGTH_SHORT).show();
+                    });
+                } else {
+                    String msg = e.getMessage() != null ? e.getMessage() : "";
+                    host.getUiHandler().post(() -> {
+                        btnExtract.setEnabled(true);
+                        if (msg.contains("סיסמ")) {
+                            archivePassword = "";
+                            Toast.makeText(activity, msg, Toast.LENGTH_SHORT).show();
+                            promptArchivePassword(() -> showFullExtractConfirmation(targetFile, null, btnExtract));
+                        } else {
+                            Toast.makeText(activity, "שגיאה בחילוץ: " + msg, Toast.LENGTH_LONG).show();
+                        }
+                    });
+                }
+            } finally {
+                progress.finish();
             }
         });
     }

@@ -237,6 +237,7 @@ public class ArchiveUtils {
 
     private static void zipDirectoryRecursive(File folder, String parentEntryPath, ZipOutputStream zos,
                                               ArchiveProgressCallback cb, int[] doneCount, int totalCount) throws IOException {
+        OperationProgressHelper.throwIfCancelled();
         File[] children = folder.listFiles();
         if (children == null || children.length == 0) {
             zos.putNextEntry(new ZipEntry(parentEntryPath + "/"));
@@ -244,6 +245,7 @@ public class ArchiveUtils {
             return;
         }
         for (File child : children) {
+            OperationProgressHelper.throwIfCancelled();
             String entryName = parentEntryPath + "/" + child.getName();
             if (child.isDirectory()) {
                 zipDirectoryRecursive(child, entryName, zos, cb, doneCount, totalCount);
@@ -334,6 +336,23 @@ public class ArchiveUtils {
         return false;
     }
 
+    public static int countExtractableFiles(File archiveFile, String password) {
+        if (archiveFile == null || !archiveFile.exists()) return 0;
+        try {
+            List<ArchiveEntryInfo> list = (password != null && !password.isEmpty())
+                    ? listArchiveEntries(archiveFile, password)
+                    : listArchiveEntries(archiveFile);
+            int files = 0;
+            for (ArchiveEntryInfo info : list) {
+                if (info != null && !info.directory) files++;
+            }
+            if (files > 0) return files;
+            return list.isEmpty() ? 1 : list.size();
+        } catch (Exception ignored) {
+            return -1;
+        }
+    }
+
     public static int extractZip(File zipFile, File destinationDir) throws IOException {
         return extractArchive(zipFile, destinationDir, null);
     }
@@ -403,6 +422,7 @@ public class ArchiveUtils {
             int extractedCount = 0;
             Enumeration<? extends ZipEntry> entries = zf.entries();
             while (entries.hasMoreElements()) {
+                OperationProgressHelper.throwIfCancelled();
                 ZipEntry entry = entries.nextElement();
                 File outFile = safeResolve(destinationDir, canonicalDestDir, entry.getName());
                 if (entry.isDirectory()) {
@@ -422,11 +442,14 @@ public class ArchiveUtils {
             return extractedCount;
         } catch (SecurityException se) {
             throw se;
+        } catch (OperationProgressHelper.OperationCancelledException oce) {
+            throw oce;
         } catch (IOException zfErr) {
             int extractedCount = 0;
             try (ZipInputStream zis = new ZipInputStream(new BufferedInputStream(new FileInputStream(archiveFile), COPY_BUFFER_SIZE))) {
                 ZipEntry entry;
                 while ((entry = zis.getNextEntry()) != null) {
+                    OperationProgressHelper.throwIfCancelled();
                     File outFile = safeResolve(destinationDir, canonicalDestDir, entry.getName());
                     if (entry.isDirectory()) {
                         outFile.mkdirs();
@@ -878,6 +901,7 @@ public class ArchiveUtils {
             int end = cdBytes.length;
 
             while (pos + 46 <= end) {
+                OperationProgressHelper.throwIfCancelled();
                 if (bb.getInt(pos) != 0x02014b50) break;
                 int flags = bb.getShort(pos + 8) & 0xFFFF;
                 int method = bb.getShort(pos + 10) & 0xFFFF;
@@ -1541,6 +1565,7 @@ public class ArchiveUtils {
         int count = 0;
         byte[] hdr = new byte[512];
         while (readExact(is, hdr, 512) == 512) {
+            OperationProgressHelper.throwIfCancelled();
             if (isAllZero(hdr)) break;
             String name = readCString(hdr, 0, 100);
             String prefix = readCString(hdr, 345, 155);
@@ -1653,6 +1678,7 @@ public class ArchiveUtils {
         byte[] buf = new byte[COPY_BUFFER_SIZE];
         long rem = len;
         while (rem > 0) {
+            OperationProgressHelper.throwIfCancelled();
             int r = is.read(buf, 0, (int) Math.min(buf.length, rem));
             if (r < 0) throw new EOFException();
             os.write(buf, 0, r);
@@ -1664,6 +1690,7 @@ public class ArchiveUtils {
         byte[] buf = new byte[COPY_BUFFER_SIZE];
         int r;
         while ((r = is.read(buf)) != -1) {
+            OperationProgressHelper.throwIfCancelled();
             os.write(buf, 0, r);
         }
     }
@@ -1677,7 +1704,13 @@ public class ArchiveUtils {
     }
 
     public static String extractOfficeDocumentText(File file) {
+        if (file == null || !file.exists()) {
+            return "הקובץ אינו זמין לקריאה.";
+        }
         String name = file.getName().toLowerCase(Locale.ROOT);
+        if (name.endsWith(".tok")) {
+            return TokDocumentParser.extractReadableText(file);
+        }
         StringBuilder result = new StringBuilder();
         try (ZipInputStream zis = new ZipInputStream(new BufferedInputStream(new FileInputStream(file)))) {
             ZipEntry entry;
@@ -1685,7 +1718,8 @@ public class ArchiveUtils {
                 String entryName = entry.getName();
                 boolean relevant = (name.endsWith(".docx") && "word/document.xml".equals(entryName))
                         || (name.endsWith(".xlsx") && ("xl/sharedStrings.xml".equals(entryName) || entryName.startsWith("xl/worksheets/sheet")))
-                        || (name.endsWith(".pptx") && entryName.startsWith("ppt/slides/slide") && entryName.endsWith(".xml"));
+                        || (name.endsWith(".pptx") && entryName.startsWith("ppt/slides/slide") && entryName.endsWith(".xml"))
+                        || ((name.endsWith(".odt") || name.endsWith(".ods") || name.endsWith(".odp")) && "content.xml".equals(entryName));
                 if (relevant) {
                     ByteArrayOutputStream baos = new ByteArrayOutputStream();
                     copyStream(zis, baos);
@@ -2175,6 +2209,10 @@ public class ArchiveUtils {
         @Override
         public ISequentialOutStream getStream(int index, ExtractAskMode extractAskMode) throws SevenZipException {
             closeCurrentStream();
+            if (OperationProgressHelper.isCurrentThreadCancelled()) {
+                errorHolder[0] = new OperationProgressHelper.OperationCancelledException();
+                return null;
+            }
             if (extractAskMode != ExtractAskMode.EXTRACT) return null;
             File target = outFileMap.get(index);
             if (target == null) return null;
@@ -2189,6 +2227,10 @@ public class ArchiveUtils {
                 return null;
             }
             return data -> {
+                if (OperationProgressHelper.isCurrentThreadCancelled()) {
+                    errorHolder[0] = new OperationProgressHelper.OperationCancelledException();
+                    return 0;
+                }
                 try {
                     if (currentOut != null) {
                         currentOut.write(data);

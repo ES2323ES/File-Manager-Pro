@@ -5,8 +5,8 @@ import android.content.Intent;
 import android.net.Uri;
 import android.webkit.MimeTypeMap;
 import android.widget.LinearLayout;
-import android.widget.RadioGroup;
 import android.widget.RadioButton;
+import android.widget.RadioGroup;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -26,6 +26,7 @@ public final class FileOpenWithHelper {
     public static final String ACTION_INTERNAL_VIDEO = "internal_video";
     public static final String ACTION_INTERNAL_ARCHIVE = "internal_archive";
     public static final String ACTION_INTERNAL_FONT = "internal_font";
+    public static final String ACTION_INTERNAL_CONTACTS = "internal_contacts";
     public static final String ACTION_SYSTEM_APP = "system_app";
 
     private FileOpenWithHelper() {
@@ -74,9 +75,15 @@ public final class FileOpenWithHelper {
             return true;
         }
 
-        // גופנים (.ttf / .otf / .ttc)
+        // גופנים (.ttf / .otf / .ttc / .woff / .woff2)
         if (MediaFormatHelper.isFontFile(name)) {
             executeOpenAction(activity, file, ACTION_INTERNAL_FONT);
+            return true;
+        }
+
+        // קבצי גיבוי אנשי קשר (.vcf / .vcard)
+        if (MediaFormatHelper.isContactFile(name)) {
+            executeOpenAction(activity, file, ACTION_INTERNAL_CONTACTS);
             return true;
         }
 
@@ -149,7 +156,8 @@ public final class FileOpenWithHelper {
                 || "application/pdf".equals(mime)
                 || MediaFormatHelper.isDocumentFile(name)
                 || lower.endsWith(".docx") || lower.endsWith(".xlsx") || lower.endsWith(".pptx")
-                || lower.endsWith(".odt") || lower.endsWith(".ods") || lower.endsWith(".odp")) {
+                || lower.endsWith(".odt") || lower.endsWith(".ods") || lower.endsWith(".odp")
+                || lower.endsWith(".tok")) {
             if ((MediaFormatHelper.isTextFile(name) || MediaFormatHelper.isCodeOrSyntaxFile(name))
                     && !MediaFormatHelper.isPdfFile(name)
                     && !"application/pdf".equals(mime)) {
@@ -165,8 +173,19 @@ public final class FileOpenWithHelper {
         if (MediaFormatHelper.isFontFile(name)
                 || mime.startsWith("font/")
                 || "application/x-font-ttf".equals(mime)
-                || "application/font-sfnt".equals(mime)) {
+                || "application/font-sfnt".equals(mime)
+                || "application/font-woff".equals(mime)
+                || "application/font-woff2".equals(mime)
+                || "application/x-font-woff".equals(mime)) {
             executeOpenAction(activity, file, ACTION_INTERNAL_FONT);
+            if (onClosedDialogOnly != null) onClosedDialogOnly.run();
+            return;
+        }
+        if (MediaFormatHelper.isContactFile(name)
+                || "text/vcard".equals(mime)
+                || "text/x-vcard".equals(mime)
+                || "text/directory".equals(mime)) {
+            executeOpenAction(activity, file, ACTION_INTERNAL_CONTACTS);
             if (onClosedDialogOnly != null) onClosedDialogOnly.run();
             return;
         }
@@ -195,6 +214,7 @@ public final class FileOpenWithHelper {
                 "וידאו (סרטון)",
                 "ארכיון דחוס",
                 "גופן (תצוגה מקדימה)",
+                "אנשי קשר (גיבוי VCF)",
                 "אפליקציית מערכת חיצונית"
         };
         String[] actions = new String[]{
@@ -204,6 +224,7 @@ public final class FileOpenWithHelper {
                 ACTION_INTERNAL_VIDEO,
                 ACTION_INTERNAL_ARCHIVE,
                 ACTION_INTERNAL_FONT,
+                ACTION_INTERNAL_CONTACTS,
                 ACTION_SYSTEM_APP
         };
 
@@ -291,6 +312,11 @@ public final class FileOpenWithHelper {
         if (MediaFormatHelper.isImageFile(lower)) return "image/*";
         if (MediaFormatHelper.isAudioFile(lower)) return "audio/*";
         if (MediaFormatHelper.isPdfFile(lower)) return "application/pdf";
+        if (MediaFormatHelper.isContactFile(lower)) return "text/vcard";
+        if (lower.endsWith(".woff2")) return "font/woff2";
+        if (lower.endsWith(".woff")) return "font/woff";
+        if (lower.endsWith(".ttf")) return "font/ttf";
+        if (lower.endsWith(".otf")) return "font/otf";
         if (MediaFormatHelper.isTextFile(lower)) return "text/plain";
         int dot = lower.lastIndexOf('.');
         if (dot > 0 && dot < lower.length() - 1) {

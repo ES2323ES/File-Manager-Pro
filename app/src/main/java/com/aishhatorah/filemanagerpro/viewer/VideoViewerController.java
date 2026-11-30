@@ -73,6 +73,7 @@ import com.aishhatorah.filemanagerpro.GlassSideDrawerHelper;
 import com.aishhatorah.filemanagerpro.MediaFormatHelper;
 import com.aishhatorah.filemanagerpro.MpegTsNormalizer;
 import com.aishhatorah.filemanagerpro.NormalizedTsExoDataSource;
+import com.aishhatorah.filemanagerpro.OperationProgressHelper;
 import com.aishhatorah.filemanagerpro.PrefsManager;
 import com.aishhatorah.filemanagerpro.ProVideoEditorActivity;
 import com.aishhatorah.filemanagerpro.R;
@@ -934,15 +935,24 @@ public class VideoViewerController {
                 }));
         items.add(GlassSideDrawerHelper.DrawerItem.action(
                 "ייצוא קטע פתיחה ל-GIF", R.drawable.ic_images, () -> {
-                    Toast.makeText(activity, "מייצר GIF מהסרטון...", Toast.LENGTH_SHORT).show();
+                    File parent = tf.getParentFile() != null ? tf.getParentFile() : activity.getFilesDir();
+                    File outGif = StorageUtils.uniqueDestinationFile(parent, tf.getName() + ".gif");
+                    final OperationProgressHelper.Handle progress = OperationProgressHelper.show(
+                            activity, "ייצוא קטע פתיחה ל-GIF", outGif.getName(), true);
                     host.getExecutor().execute(() -> {
-                        try {
-                            File parent = tf.getParentFile() != null ? tf.getParentFile() : activity.getFilesDir();
-                            File outGif = StorageUtils.uniqueDestinationFile(parent, tf.getName() + ".gif");
-                            GifToolsHelper.videoToGif(activity, tf, outGif, 480, 10);
+                        try (OperationProgressHelper.ThreadScope ignored = progress.bindWorkerThread()) {
+                            GifToolsHelper.videoToGif(activity, tf, outGif, 480, 10,
+                                    (done, total) -> progress.updateCounts(outGif.getName(), done, total, "מעבד פריים " + done));
                             host.getUiHandler().post(() -> Toast.makeText(activity, "נוצר GIF: " + outGif.getName(), Toast.LENGTH_LONG).show());
-                        } catch (Exception e) {
-                            host.getUiHandler().post(() -> Toast.makeText(activity, "שגיאה: " + e.getMessage(), Toast.LENGTH_LONG).show());
+                        } catch (Throwable e) {
+                            if (OperationProgressHelper.isCancellationException(e)) {
+                                if (outGif.exists()) StorageUtils.deleteRecursively(outGif);
+                                host.getUiHandler().post(() -> Toast.makeText(activity, "ייצוא ה-GIF בוטל", Toast.LENGTH_SHORT).show());
+                            } else {
+                                host.getUiHandler().post(() -> Toast.makeText(activity, "שגיאה: " + e.getMessage(), Toast.LENGTH_LONG).show());
+                            }
+                        } finally {
+                            progress.finish();
                         }
                     });
                 }));

@@ -31,6 +31,7 @@ import androidx.core.view.WindowCompat;
 
 import com.aishhatorah.filemanagerpro.viewer.ArchiveViewerController;
 import com.aishhatorah.filemanagerpro.viewer.AudioViewerController;
+import com.aishhatorah.filemanagerpro.viewer.ContactsViewerController;
 import com.aishhatorah.filemanagerpro.viewer.FontViewerController;
 import com.aishhatorah.filemanagerpro.viewer.ImageViewerController;
 import com.aishhatorah.filemanagerpro.viewer.OfficeViewerController;
@@ -100,6 +101,7 @@ public class BuiltInViewerActivity extends AppCompatActivity implements ViewerHo
     private ArchiveViewerController archiveController = null;
     private OfficeViewerController officeController = null;
     private FontViewerController fontController = null;
+    private ContactsViewerController contactsController = null;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -214,9 +216,10 @@ public class BuiltInViewerActivity extends AppCompatActivity implements ViewerHo
                 && !MediaFormatHelper.isVideoFile(lower)
                 && !MediaFormatHelper.isPdfFile(lower)
                 && !MediaFormatHelper.isFontFile(lower)
+                && !MediaFormatHelper.isContactFile(lower)
                 && !MediaFormatHelper.isZipOrArchiveFile(lower)
                 && !MediaFormatHelper.isInstallableAppPackage(lower)
-                && !ViewerUiHelper.endsWithAny(lower, ".docx", ".xlsx", ".pptx", ".odt", ".ods", ".odp")
+                && !ViewerUiHelper.endsWithAny(lower, ".docx", ".xlsx", ".pptx", ".odt", ".ods", ".odp", ".tok")
                 && (MediaFormatHelper.isTextFile(lower) || MediaFormatHelper.isCodeOrSyntaxFile(lower)))) {
             Intent codeIntent = new Intent(this, CodeEditorActivity.class);
             codeIntent.putExtra(CodeEditorActivity.EXTRA_FILE_PATH, file.getAbsolutePath());
@@ -246,9 +249,16 @@ public class BuiltInViewerActivity extends AppCompatActivity implements ViewerHo
             imageController.destroy();
             imageController = null;
         }
+        if (fontController != null) {
+            fontController.destroy();
+            fontController = null;
+        }
+        if (contactsController != null) {
+            contactsController.destroy();
+            contactsController = null;
+        }
         archiveController = null;
         officeController = null;
-        fontController = null;
     }
 
     private File resolveDirectFileFromUri(Uri uri) {
@@ -464,12 +474,16 @@ public class BuiltInViewerActivity extends AppCompatActivity implements ViewerHo
                 || MediaFormatHelper.isFontFile(lower)) {
             fontController = new FontViewerController(this);
             fontController.render(contentArea, cardColor, textPrimary, textSecondary, accent, theme);
+        } else if (FileOpenWithHelper.ACTION_INTERNAL_CONTACTS.equals(forceType)
+                || MediaFormatHelper.isContactFile(lower)) {
+            contactsController = new ContactsViewerController(this);
+            contactsController.render(contentArea, cardColor, textPrimary, textSecondary, accent, theme);
         } else if (FileOpenWithHelper.ACTION_INTERNAL_ARCHIVE.equals(forceType)
                 || MediaFormatHelper.isZipOrArchiveFile(lower)
                 || MediaFormatHelper.isInstallableAppPackage(lower)) {
             archiveController = new ArchiveViewerController(this);
             archiveController.render(contentArea, cardColor, textPrimary, textSecondary, accent, theme);
-        } else if (ViewerUiHelper.endsWithAny(lower, ".docx", ".xlsx", ".pptx", ".odt", ".ods", ".odp")) {
+        } else if (ViewerUiHelper.endsWithAny(lower, ".docx", ".xlsx", ".pptx", ".odt", ".ods", ".odp", ".tok")) {
             officeController = new OfficeViewerController(this);
             officeController.render(contentArea, cardColor, textPrimary, textSecondary, theme);
         } else {
@@ -862,6 +876,13 @@ public class BuiltInViewerActivity extends AppCompatActivity implements ViewerHo
 
     @Override
     public void proceedCloseOrNavigateBack() {
+        if (contactsController != null && contactsController.hasUnsavedChanges()) {
+            contactsController.promptSaveOrDiscard(() -> {
+                contactsController = null;
+                proceedCloseOrNavigateBack();
+            });
+            return;
+        }
         if (archiveNavigateUpHandler != null) {
             archiveNavigateUpHandler.run();
             return;
