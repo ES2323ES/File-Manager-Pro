@@ -635,8 +635,9 @@ public class SettingsActivity extends AppCompatActivity {
                 Color.parseColor("#7C3AED"),
                 Color.parseColor("#4F46E5")
         };
-        int swatchCols = screenWidthDp < 360f ? 6 : 8;
-        int dotSizeDp = screenWidthDp < 360f ? 25 : 27;
+        int swatchCols = 8;
+        int dotSizeDp = screenWidthDp < 330f ? 21 : (screenWidthDp < 360f ? 24 : 27);
+        int dotMarginDp = screenWidthDp < 360f ? 3 : 4;
         for (int rowStart = 0; rowStart < swatches.length; rowStart += swatchCols) {
             LinearLayout swatchRow = new LinearLayout(this);
             swatchRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -647,7 +648,7 @@ public class SettingsActivity extends AppCompatActivity {
                 View dot = new View(this);
                 int sz = dp(dotSizeDp);
                 LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(sz, sz);
-                dlp.setMargins(dp(4), 0, dp(4), 0);
+                dlp.setMargins(dp(dotMarginDp), 0, dp(dotMarginDp), 0);
                 dot.setLayoutParams(dlp);
                 GradientDrawable gd = new GradientDrawable();
                 gd.setShape(GradientDrawable.OVAL);
@@ -1563,6 +1564,7 @@ public class SettingsActivity extends AppCompatActivity {
         if (FileOpenWithHelper.ACTION_INTERNAL_AUDIO.equals(action)) return "נגן שמע מובנה";
         if (FileOpenWithHelper.ACTION_INTERNAL_VIDEO.equals(action)) return "נגן וידאו מובנה";
         if (FileOpenWithHelper.ACTION_INTERNAL_FONT.equals(action)) return "מציג גופנים מובנה";
+        if (FileOpenWithHelper.ACTION_INTERNAL_CONTACTS.equals(action)) return "מציג ועורך אנשי קשר";
         if (FileOpenWithHelper.ACTION_INTERNAL_ARCHIVE.equals(action)) return "מנהל ארכיונים מובנה";
         if (FileOpenWithHelper.ACTION_SYSTEM_APP.equals(action)) return "אפליקציית מערכת חיצונית";
         return action == null ? "" : action;
