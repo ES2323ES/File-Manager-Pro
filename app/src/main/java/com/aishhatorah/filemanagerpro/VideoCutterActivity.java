@@ -682,7 +682,7 @@ public class VideoCutterActivity extends AppCompatActivity {
             if (compress) {
                 File tempSrcCopy = null;
                 File tempRemuxMp4 = null;
-                try {
+                try (OperationProgressHelper.ThreadScope ignored = progress.bindWorkerThread()) {
                     File compressInput = resolvedSourceFile;
                     long compStartUs = startUs;
                     long compEndUs = endUs == Long.MAX_VALUE
@@ -697,7 +697,10 @@ public class VideoCutterActivity extends AppCompatActivity {
                             if (in == null) throw new IllegalStateException("לא ניתן לקרוא את קובץ המקור");
                             byte[] buf = new byte[65536];
                             int r;
-                            while ((r = in.read(buf)) > 0) out.write(buf, 0, r);
+                            while ((r = in.read(buf)) > 0) {
+                                OperationProgressHelper.throwIfCancelled();
+                                out.write(buf, 0, r);
+                            }
                         }
                         compressInput = tempSrcCopy;
                     }
@@ -763,10 +766,11 @@ public class VideoCutterActivity extends AppCompatActivity {
                 } catch (Exception e) {
                     progress.finish();
                     if (outFile.exists()) outFile.delete();
+                    final boolean cancelled = OperationProgressHelper.isCancellationException(e);
                     runOnUiThread(() -> {
                         btnCutVideo.setText("חתוך וייצא סרטון לתיקיית הסרטונים");
                         btnCutVideo.setEnabled(true);
-                        Toast.makeText(this, "שגיאה בהפחתת משקל הווידאו: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                        Toast.makeText(this, cancelled ? "הפעולה בוטלה" : ("שגיאה בהפחתת משקל הווידאו: " + e.getMessage()), Toast.LENGTH_LONG).show();
                     });
                 } finally {
                     if (tempRemuxMp4 != null && tempRemuxMp4.exists()) tempRemuxMp4.delete();
@@ -776,7 +780,7 @@ public class VideoCutterActivity extends AppCompatActivity {
             }
 
             if (isMtsOrTsSource && resolvedSourceFile != null && resolvedSourceFile.isFile()) {
-                try {
+                try (OperationProgressHelper.ThreadScope ignored = progress.bindWorkerThread()) {
                     TsToMp4Remuxer.RemuxResult res = TsToMp4Remuxer.remuxToMp4(
                             resolvedSourceFile,
                             outFile,
@@ -812,10 +816,11 @@ public class VideoCutterActivity extends AppCompatActivity {
                 } catch (Exception e) {
                     progress.finish();
                     if (outFile.exists()) outFile.delete();
+                    final boolean cancelled = OperationProgressHelper.isCancellationException(e);
                     runOnUiThread(() -> {
                         btnCutVideo.setText("חתוך וייצא סרטון לתיקיית הסרטונים");
                         btnCutVideo.setEnabled(true);
-                        Toast.makeText(this, "שגיאה בחיתוך MTS: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                        Toast.makeText(this, cancelled ? "חיתוך הווידאו בוטל" : ("שגיאה בחיתוך MTS: " + e.getMessage()), Toast.LENGTH_LONG).show();
                     });
                 }
                 return;
@@ -823,7 +828,7 @@ public class VideoCutterActivity extends AppCompatActivity {
 
             MediaExtractor extractor = new MediaExtractor();
             MediaMuxer muxer = null;
-            try {
+            try (OperationProgressHelper.ThreadScope ignored = progress.bindWorkerThread()) {
                 extractor.setDataSource(this, selectedVideoUri, null);
                 int trackCount = extractor.getTrackCount();
 
@@ -842,7 +847,7 @@ public class VideoCutterActivity extends AppCompatActivity {
                             if (format.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE)) {
                                 maxBufferSize = Math.max(maxBufferSize, format.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE));
                             }
-                        } catch (Throwable ignored) {
+                        } catch (Throwable trackErr) {
                             extractor.unselectTrack(i);
                         }
                     }
@@ -858,6 +863,7 @@ public class VideoCutterActivity extends AppCompatActivity {
                 int lastPct = -1;
 
                 while (true) {
+                    OperationProgressHelper.throwIfCancelled();
                     int sampleSize = extractor.readSampleData(buffer, 0);
                     if (sampleSize < 0) break;
                     long sampleTime = extractor.getSampleTime();
@@ -905,9 +911,10 @@ public class VideoCutterActivity extends AppCompatActivity {
             } catch (Exception e) {
                 progress.finish();
                 if (outFile.exists()) outFile.delete();
+                final boolean cancelled = OperationProgressHelper.isCancellationException(e);
                 runOnUiThread(() -> {
                     btnCutVideo.setEnabled(true);
-                    Toast.makeText(this, "שגיאה בחיתוך וידאו: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                    Toast.makeText(this, cancelled ? "חיתוך הווידאו בוטל" : ("שגיאה בחיתוך וידאו: " + e.getMessage()), Toast.LENGTH_LONG).show();
                 });
             } finally {
                 try { extractor.release(); } catch (Exception ignored) {}

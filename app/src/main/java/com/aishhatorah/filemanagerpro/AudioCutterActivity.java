@@ -294,7 +294,8 @@ public class AudioCutterActivity extends AppCompatActivity {
         executor.execute(() -> {
             MediaExtractor extractor = new MediaExtractor();
             MediaMuxer muxer = null;
-            try {
+            File outFile = null;
+            try (OperationProgressHelper.ThreadScope ignored = progress.bindWorkerThread()) {
                 extractor.setDataSource(this, selectedAudioUri, null);
                 int audioTrackIndex = -1;
                 MediaFormat selectedFormat = null;
@@ -315,7 +316,7 @@ public class AudioCutterActivity extends AppCompatActivity {
 
                 File musicDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC);
                 if (!musicDir.exists()) musicDir.mkdirs();
-                File outFile = new File(musicDir, "AudioCut_" + System.currentTimeMillis() + ".m4a");
+                outFile = new File(musicDir, "AudioCut_" + System.currentTimeMillis() + ".m4a");
 
                 extractor.selectTrack(audioTrackIndex);
                 extractor.seekTo(startUs, MediaExtractor.SEEK_TO_CLOSEST_SYNC);
@@ -329,6 +330,7 @@ public class AudioCutterActivity extends AppCompatActivity {
                 int lastPct = -1;
 
                 while (true) {
+                    OperationProgressHelper.throwIfCancelled();
                     int sampleSize = extractor.readSampleData(buffer, 0);
                     if (sampleSize < 0) break;
                     long presentationTimeUs = extractor.getSampleTime();
@@ -374,9 +376,11 @@ public class AudioCutterActivity extends AppCompatActivity {
                 });
             } catch (Exception e) {
                 progress.finish();
+                if (outFile != null && outFile.exists()) outFile.delete();
+                final boolean cancelled = OperationProgressHelper.isCancellationException(e);
                 runOnUiThread(() -> {
                     btnCutSave.setEnabled(true);
-                    Toast.makeText(this, "שגיאה בחיתוך אודיו: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                    Toast.makeText(this, cancelled ? "חיתוך האודיו בוטל" : ("שגיאה בחיתוך אודיו: " + e.getMessage()), Toast.LENGTH_LONG).show();
                 });
             } finally {
                 try { extractor.release(); } catch (Exception ignored) {}

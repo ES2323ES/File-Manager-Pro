@@ -21,7 +21,9 @@ public class FileManagerApp extends Application {
             @Override public void onActivityStarted(Activity a) {
                 CacheCleanupManager.maybePruneHourly(FileManagerApp.this);
             }
-            @Override public void onActivityResumed(Activity a) {}
+            @Override public void onActivityResumed(Activity a) {
+                OperationProgressHelper.onActivityResumed(a);
+            }
             @Override public void onActivityPaused(Activity a) {}
             @Override public void onActivityStopped(Activity a) {}
             @Override public void onActivitySaveInstanceState(Activity a, Bundle b) {}

@@ -148,25 +148,33 @@ public class StorageUtils {
         }
     }
 
-    // סעיף 34: זיהוי כונני USB OTG מחוברים בזמן אמת
+    // סעיף 34: זיהוי כונני USB OTG מחוברים בזמן אמת (StorageManager + /storage + /mnt/media_rw)
     public static List<StorageStat> getConnectedUsbOtgVolumes(Context context) {
         List<StorageStat> out = new ArrayList<>();
         if (context == null) return out;
         try {
             File internal = Environment.getExternalStorageDirectory();
             StorageStat sd = getExternalSdCardStat(context);
-            String internalPath = internal != null ? internal.getAbsolutePath() : "";
-            String sdPath = (sd.available && sd.root != null) ? sd.root.getAbsolutePath() : "";
+            String internalPath = normalizeMountPath(internal != null ? internal.getAbsolutePath() : "");
+            String sdPath = (sd.available && sd.root != null) ? normalizeMountPath(sd.root.getAbsolutePath()) : "";
+
+            Set<String> seenPaths = new HashSet<>();
+            Set<String> seenNames = new HashSet<>();
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 StorageManager sm = (StorageManager) context.getSystemService(Context.STORAGE_SERVICE);
                 if (sm != null) {
                     for (StorageVolume vol : sm.getStorageVolumes()) {
-                        if (vol.isPrimary() || !vol.isRemovable()) continue;
+                        if (vol == null || vol.isPrimary() || !vol.isRemovable()) continue;
+                        String state = vol.getState();
+                        if (!Environment.MEDIA_MOUNTED.equals(state) && !Environment.MEDIA_MOUNTED_READ_ONLY.equals(state)) {
+                            continue;
+                        }
                         File dir = vol.getDirectory();
                         if (dir == null || !dir.exists() || !dir.canRead()) continue;
-                        String path = dir.getAbsolutePath();
-                        if (path.equals(internalPath) || path.equals(sdPath)) continue;
+                        String path = normalizeMountPath(dir.getAbsolutePath());
+                        if (path.isEmpty() || path.equals(internalPath) || path.equals(sdPath)) continue;
+                        if (seenPaths.contains(path)) continue;
                         try {
                             StatFs stat = new StatFs(path);
                             long total = stat.getTotalBytes();
@@ -174,38 +182,48 @@ public class StorageUtils {
                             long free = stat.getAvailableBytes();
                             long used = Math.max(0, total - free);
                             String desc = vol.getDescription(context);
-                            out.add(new StorageStat(dir, desc != null ? desc : "USB OTG", total, used, free, true));
+                            out.add(new StorageStat(dir, (desc != null && !desc.trim().isEmpty()) ? desc : "USB OTG", total, used, free, true));
+                            seenPaths.add(path);
+                            seenNames.add(dir.getName());
                         } catch (Throwable ignored) {
                         }
                     }
                 }
             }
 
-            if (out.isEmpty()) {
-                File storageDir = new File("/storage");
-                File[] mounts = storageDir.listFiles();
-                if (mounts != null) {
-                    for (File m : mounts) {
-                        if (!m.isDirectory() || !m.canRead()) continue;
-                        String name = m.getName();
-                        if ("emulated".equals(name) || "self".equals(name)) continue;
-                        String path = m.getAbsolutePath();
-                        if (path.equals(internalPath) || path.equals(sdPath)) continue;
-                        try {
-                            StatFs stat = new StatFs(path);
-                            long total = stat.getTotalBytes();
-                            if (total <= 0) continue;
-                            long free = stat.getAvailableBytes();
-                            long used = Math.max(0, total - free);
-                            out.add(new StorageStat(m, "USB (" + name + ")", total, used, free, true));
-                        } catch (Throwable ignored) {
-                        }
+            File[] scanRoots = new File[]{new File("/storage"), new File("/mnt/media_rw")};
+            for (File scanRoot : scanRoots) {
+                File[] mounts = scanRoot.listFiles();
+                if (mounts == null) continue;
+                for (File m : mounts) {
+                    if (m == null || !m.isDirectory() || !m.canRead()) continue;
+                    String name = m.getName();
+                    if ("emulated".equals(name) || "self".equals(name)) continue;
+                    String path = normalizeMountPath(m.getAbsolutePath());
+                    if (path.isEmpty() || path.equals(internalPath) || path.equals(sdPath)) continue;
+                    if (seenPaths.contains(path) || seenNames.contains(name)) continue;
+                    try {
+                        StatFs stat = new StatFs(path);
+                        long total = stat.getTotalBytes();
+                        if (total <= 0) continue;
+                        long free = stat.getAvailableBytes();
+                        long used = Math.max(0, total - free);
+                        out.add(new StorageStat(m, "USB (" + name + ")", total, used, free, true));
+                        seenPaths.add(path);
+                        seenNames.add(name);
+                    } catch (Throwable ignored) {
                     }
                 }
             }
         } catch (Throwable ignored) {
         }
         return out;
+    }
+
+    private static String normalizeMountPath(String p) {
+        if (p == null) return "";
+        String norm = p.replaceAll("/+$", "");
+        return norm.isEmpty() ? "/" : norm;
     }
 
     public static CategoryBytesSummary computeCategorySizes(Context context, boolean includeHidden) {
@@ -790,6 +808,32 @@ public class StorageUtils {
 
     public static StorageStat getExternalSdCardStat(Context context) {
         try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && context != null) {
+                StorageManager sm = (StorageManager) context.getSystemService(Context.STORAGE_SERVICE);
+                if (sm != null) {
+                    File sdCandidate = null;
+                    for (StorageVolume vol : sm.getStorageVolumes()) {
+                        if (vol == null || vol.isPrimary() || !vol.isRemovable()) continue;
+                        String state = vol.getState();
+                        if (!Environment.MEDIA_MOUNTED.equals(state) && !Environment.MEDIA_MOUNTED_READ_ONLY.equals(state)) {
+                            continue;
+                        }
+                        File dir = vol.getDirectory();
+                        if (dir == null || !dir.exists() || !dir.canRead()) continue;
+                        if (isProbablyUsbVolume(context, vol)) continue;
+                        sdCandidate = dir;
+                        break;
+                    }
+                    if (sdCandidate != null) {
+                        StatFs stat = new StatFs(sdCandidate.getAbsolutePath());
+                        long total = stat.getTotalBytes();
+                        long free = stat.getAvailableBytes();
+                        long used = Math.max(0, total - free);
+                        return new StorageStat(sdCandidate, "כרטיס SD", total, used, free, total > 0);
+                    }
+                }
+            }
+
             File[] dirs = context.getExternalFilesDirs(null);
             if (dirs != null && dirs.length > 1 && dirs[1] != null) {
                 File sdAppDir = dirs[1];
@@ -797,7 +841,7 @@ public class StorageUtils {
                 for (int i = 0; i < 4 && sdRoot.getParentFile() != null; i++) {
                     sdRoot = sdRoot.getParentFile();
                 }
-                if (sdRoot.exists()) {
+                if (sdRoot.exists() && !isPathUsbVolume(context, sdRoot.getAbsolutePath())) {
                     StatFs stat = new StatFs(sdRoot.getAbsolutePath());
                     long total = stat.getTotalBytes();
                     long free = stat.getAvailableBytes();
@@ -808,6 +852,45 @@ public class StorageUtils {
         } catch (Exception ignored) {
         }
         return new StorageStat(null, 0, 0, 0, false);
+    }
+
+    private static boolean isProbablyUsbVolume(Context context, StorageVolume vol) {
+        try {
+            String desc = vol.getDescription(context);
+            String descLow = desc != null ? desc.toLowerCase(Locale.ROOT) : "";
+            if (descLow.contains("usb") || descLow.contains("otg") || descLow.contains("flash")) {
+                return true;
+            }
+            java.lang.reflect.Method getId = StorageVolume.class.getMethod("getId");
+            Object idObj = getId.invoke(vol);
+            if (idObj instanceof String) {
+                String id = ((String) idObj).toLowerCase(Locale.ROOT);
+                // בלינוקס/אנדרואיד major 8 הוא התקן דיסק USB (sdX), בעוד major 179 הוא MMC/SD
+                if (id.startsWith("public:8,") || id.startsWith("public:8:") || id.contains("usb")) {
+                    return true;
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return false;
+    }
+
+    private static boolean isPathUsbVolume(Context context, String path) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || context == null || path == null) return false;
+        try {
+            StorageManager sm = (StorageManager) context.getSystemService(Context.STORAGE_SERVICE);
+            if (sm == null) return false;
+            String norm = normalizeMountPath(path);
+            for (StorageVolume vol : sm.getStorageVolumes()) {
+                if (vol == null || vol.isPrimary() || !vol.isRemovable()) continue;
+                File d = vol.getDirectory();
+                if (d != null && norm.equals(normalizeMountPath(d.getAbsolutePath()))) {
+                    return isProbablyUsbVolume(context, vol);
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return false;
     }
 
     public static String checkAndNotify96Threshold(Context context) {
@@ -905,6 +988,7 @@ public class StorageUtils {
     }
 
     public static boolean copyFileOrDir(File src, File dstDir, CopyProgressCallback cb, int[] completedCounter, int totalFiles) throws IOException {
+        OperationProgressHelper.throwIfCancelled();
         if (!src.exists()) return false;
         if (!dstDir.exists() && !dstDir.mkdirs()) return false;
 
@@ -918,6 +1002,7 @@ public class StorageUtils {
             File[] children = src.listFiles();
             if (children != null && children.length > 0) {
                 for (File child : children) {
+                    OperationProgressHelper.throwIfCancelled();
                     copyFileOrDir(child, target, cb, completedCounter, totalFiles);
                 }
             } else if (completedCounter != null) {
@@ -936,14 +1021,16 @@ public class StorageUtils {
             long copiedBytes = 0L;
             long lastReportMs = 0L;
             boolean usedFallbackStream = false;
+            boolean success = false;
 
             try (FileInputStream fis = new FileInputStream(src);
                  FileOutputStream fos = new FileOutputStream(target);
                  FileChannel inCh = fis.getChannel();
                  FileChannel outCh = fos.getChannel()) {
 
-                final long chunk = 2L * 1024L * 1024L;
+                final long chunk = 512L * 1024L;
                 while (copiedBytes < totalBytes) {
+                    OperationProgressHelper.throwIfCancelled();
                     long count = Math.min(chunk, totalBytes - copiedBytes);
                     long transferred = inCh.transferTo(copiedBytes, count, outCh);
                     if (transferred <= 0L) {
@@ -966,6 +1053,7 @@ public class StorageUtils {
                     byte[] buf = new byte[512 * 1024];
                     int r;
                     while ((r = fis.read(buf)) != -1) {
+                        OperationProgressHelper.throwIfCancelled();
                         fos.write(buf, 0, r);
                         copiedBytes += r;
                         if (cb != null) {
@@ -978,6 +1066,11 @@ public class StorageUtils {
                     }
                 }
                 fos.flush();
+                success = true;
+            } finally {
+                if (!success && target.exists()) {
+                    target.delete();
+                }
             }
             if (completedCounter != null) {
                 completedCounter[0]++;
