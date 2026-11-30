@@ -58,10 +58,13 @@ public class StorageAndVersionTest {
 
     @Test
     public void versionHelperFormatsOfficialAndComparesSemver() {
-        assertEquals("0.3.7", UpdateChecker.formatOfficialVer("0.3.7"));
+        assertEquals("0.3.8.3", UpdateChecker.formatOfficialVer("0.3.8.3"));
+        assertTrue(UpdateChecker.compareSemver("0.3.8.3", "0.3.8.2") > 0);
+        assertTrue(UpdateChecker.compareSemver("0.3.8.3", "0.3.8.1") > 0);
+        assertTrue(UpdateChecker.compareSemver("0.3.8.3", "0.3.8") > 0);
         assertTrue(UpdateChecker.compareSemver("0.3.7", "0.3.6") > 0);
         assertTrue(UpdateChecker.compareSemver("0.3.6", "0.3.5") > 0);
-        assertEquals(0, UpdateChecker.compareSemver("0.3.7", "0.3.7"));
+        assertEquals(0, UpdateChecker.compareSemver("0.3.8.3", "0.3.8.3"));
         assertTrue(UpdateChecker.compareSemver("0.3.4", "0.3.3") > 0);
     }
 }

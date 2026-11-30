@@ -8,6 +8,7 @@ import android.view.Surface;
 import org.videolan.libvlc.LibVLC;
 import org.videolan.libvlc.Media;
 import org.videolan.libvlc.MediaPlayer;
+import org.videolan.libvlc.interfaces.IMedia;
 import org.videolan.libvlc.interfaces.IVLCVout;
 
 import java.io.File;
@@ -58,6 +59,15 @@ public final class VlcMtsPlayerHelper {
     private int cachedDurationMs = 0;
     private int lastTimeMs = 0;
 
+    private int knownVideoW = 0;
+    private int knownVideoH = 0;
+    private float knownSar = 1.0f;
+    private int reportedVideoW = 0;
+    private int reportedVideoH = 0;
+    private float reportedSar = 1.0f;
+    private int lastAppliedWinW = 0;
+    private int lastAppliedWinH = 0;
+
     private final IVLCVout.OnNewVideoLayoutListener layoutListener;
 
     private final Runnable pausedFirstFrameTimeoutRunnable = new Runnable() {
@@ -94,9 +104,8 @@ public final class VlcMtsPlayerHelper {
             final int effH = visibleHeight > 0 ? visibleHeight : height;
             final float sar = (sarNum > 0 && sarDen > 0) ? ((float) sarNum / (float) sarDen) : 1.0f;
             mainHandler.post(() -> {
-                if (released) return;
-                if (this.callback != null) {
-                    this.callback.onVideoSizeChanged(effW, effH, sar);
+                if (!released) {
+                    syncVideoSize(effW, effH, sar);
                 }
             });
         };
@@ -124,10 +133,10 @@ public final class VlcMtsPlayerHelper {
             voutAttached = false;
         }
         if (surface != null && surface.isValid()) {
+            lastAppliedWinW = 0;
+            lastAppliedWinH = 0;
             vout.setVideoSurface(surface, null);
-            if (this.attachedWidth > 0 && this.attachedHeight > 0) {
-                vout.setWindowSize(this.attachedWidth, this.attachedHeight);
-            }
+            applyMatchedWindowSizeLocked(vout);
             vout.attachViews(layoutListener);
             voutAttached = true;
             if (pendingLoadAfterAttach && currentFile != null) {
@@ -144,22 +153,98 @@ public final class VlcMtsPlayerHelper {
     public void updateWindowSize(int width, int height) {
         if (width > 0) this.attachedWidth = width;
         if (height > 0) this.attachedHeight = height;
-        if (!released && mediaPlayer != null && voutAttached && width > 0 && height > 0) {
-            try {
-                mediaPlayer.getVLCVout().setWindowSize(width, height);
-            } catch (Throwable ignored) {
-            }
-        }
+        applyMatchedWindowSize();
     }
 
     public void detachSurface() {
         this.attachedSurface = null;
+        this.lastAppliedWinW = 0;
+        this.lastAppliedWinH = 0;
         if (mediaPlayer != null && voutAttached) {
             try {
                 mediaPlayer.getVLCVout().detachViews();
             } catch (Throwable ignored) {
             }
             voutAttached = false;
+        }
+    }
+
+    private void applyMatchedWindowSize() {
+        if (released || mediaPlayer == null || !voutAttached) return;
+        try {
+            applyMatchedWindowSizeLocked(mediaPlayer.getVLCVout());
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void applyMatchedWindowSizeLocked(IVLCVout vout) {
+        if (vout == null || mediaPlayer == null) return;
+        int winW = attachedWidth;
+        int winH = attachedHeight;
+        if (knownVideoW > 0 && knownVideoH > 0) {
+            float safeSar = knownSar > 0.1f ? knownSar : 1.0f;
+            int dispW = Math.max(1, Math.round((float) knownVideoW * safeSar));
+            int dispH = knownVideoH;
+            int maxDim = Math.max(dispW, dispH);
+            if (maxDim > 2560) {
+                float down = 2560f / (float) maxDim;
+                dispW = Math.max(1, Math.round((float) dispW * down));
+                dispH = Math.max(1, Math.round((float) dispH * down));
+            }
+            winW = dispW;
+            winH = dispH;
+        }
+        if (winW > 0 && winH > 0 && (winW != lastAppliedWinW || winH != lastAppliedWinH)) {
+            lastAppliedWinW = winW;
+            lastAppliedWinH = winH;
+            try {
+                mediaPlayer.setAspectRatio(null);
+                mediaPlayer.setScale(0f);
+            } catch (Throwable ignored) {
+            }
+            vout.setWindowSize(winW, winH);
+        }
+    }
+
+    private void syncVideoSize(int width, int height, float sar) {
+        if (released || width <= 0 || height <= 0) return;
+        float safeSar = (sar > 0.05f && !Float.isNaN(sar) && !Float.isInfinite(sar)) ? sar : 1.0f;
+        boolean upgradedSar = (knownVideoW == width && knownVideoH == height
+                && Math.abs(knownSar - safeSar) > 0.005f
+                && Math.abs(knownSar - 1.0f) < 0.005f);
+        if (knownVideoW <= 0 || knownVideoH <= 0 || upgradedSar
+                || knownVideoW != width || knownVideoH != height) {
+            knownVideoW = width;
+            knownVideoH = height;
+            knownSar = safeSar;
+            applyMatchedWindowSize();
+        }
+        if (reportedVideoW != knownVideoW || reportedVideoH != knownVideoH
+                || Math.abs(reportedSar - knownSar) > 0.005f) {
+            reportedVideoW = knownVideoW;
+            reportedVideoH = knownVideoH;
+            reportedSar = knownSar;
+            if (callback != null) {
+                callback.onVideoSizeChanged(reportedVideoW, reportedVideoH, reportedSar);
+            }
+        }
+    }
+
+    private void probeVideoTrackIfNeeded() {
+        if (released || mediaPlayer == null) return;
+        if (knownVideoW > 0 && knownVideoH > 0 && Math.abs(knownSar - 1.0f) >= 0.005f) return;
+        try {
+            IMedia.VideoTrack vtrack = mediaPlayer.getCurrentVideoTrack();
+            if (vtrack != null && vtrack.width > 0 && vtrack.height > 0) {
+                float vtSar = (vtrack.sarNum > 0 && vtrack.sarDen > 0)
+                        ? ((float) vtrack.sarNum / (float) vtrack.sarDen)
+                        : 1.0f;
+                if (knownVideoW <= 0 || knownVideoH <= 0
+                        || (Math.abs(knownSar - 1.0f) < 0.005f && Math.abs(vtSar - 1.0f) >= 0.005f)) {
+                    syncVideoSize(vtrack.width, vtrack.height, vtSar);
+                }
+            }
+        } catch (Throwable ignored) {
         }
     }
 
@@ -170,6 +255,7 @@ public final class VlcMtsPlayerHelper {
     public void notifyExternalFrameRendered() {
         if (released) return;
         realFrameRendered = true;
+        probeVideoTrackIfNeeded();
         mainHandler.removeCallbacks(noFrameWatchdogRunnable);
         markFirstFrameRendered();
         if (pendingPausedFirstFrame) {
@@ -198,6 +284,14 @@ public final class VlcMtsPlayerHelper {
         this.pausedAtInitialFrame = false;
         this.endReached = false;
         this.muted = startMuted;
+        this.knownVideoW = 0;
+        this.knownVideoH = 0;
+        this.knownSar = 1.0f;
+        this.reportedVideoW = 0;
+        this.reportedVideoH = 0;
+        this.reportedSar = 1.0f;
+        this.lastAppliedWinW = 0;
+        this.lastAppliedWinH = 0;
         this.pendingSeekAfterReloadMs = resumeAtMs > 0L ? resumeAtMs : -1L;
         if (resumeAtMs <= 0L) {
             this.lastTimeMs = 0;
@@ -428,6 +522,8 @@ public final class VlcMtsPlayerHelper {
                     if (voutCount > 0) {
                         hasVout = true;
                         updateDurationFromPlayer();
+                        probeVideoTrackIfNeeded();
+                        applyMatchedWindowSize();
                         ensurePreparedNotified();
                         if (pendingPausedFirstFrame) {
                             mainHandler.removeCallbacks(pausedFirstFrameTimeoutRunnable);
@@ -445,6 +541,7 @@ public final class VlcMtsPlayerHelper {
                 case MediaPlayer.Event.Playing:
                     endReached = false;
                     updateDurationFromPlayer();
+                    probeVideoTrackIfNeeded();
                     ensurePreparedNotified();
                     if (pendingSeekAfterReloadMs > 0L) {
                         long target = pendingSeekAfterReloadMs;
@@ -483,6 +580,7 @@ public final class VlcMtsPlayerHelper {
                     break;
 
                 case MediaPlayer.Event.TimeChanged:
+                    probeVideoTrackIfNeeded();
                     if (pendingPausedFirstFrame) {
                         if (timeChanged >= 120L || realFrameRendered) {
                             mainHandler.removeCallbacks(pausedFirstFrameTimeoutRunnable);

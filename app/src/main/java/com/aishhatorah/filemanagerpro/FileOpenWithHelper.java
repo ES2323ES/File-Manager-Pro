@@ -25,6 +25,7 @@ public final class FileOpenWithHelper {
     public static final String ACTION_INTERNAL_AUDIO = "internal_audio";
     public static final String ACTION_INTERNAL_VIDEO = "internal_video";
     public static final String ACTION_INTERNAL_ARCHIVE = "internal_archive";
+    public static final String ACTION_INTERNAL_FONT = "internal_font";
     public static final String ACTION_SYSTEM_APP = "system_app";
 
     private FileOpenWithHelper() {
@@ -70,6 +71,12 @@ public final class FileOpenWithHelper {
         // ארכיונים
         if (MediaFormatHelper.isZipOrArchiveFile(name)) {
             executeOpenAction(activity, file, ACTION_INTERNAL_ARCHIVE);
+            return true;
+        }
+
+        // גופנים (.ttf / .otf / .ttc)
+        if (MediaFormatHelper.isFontFile(name)) {
+            executeOpenAction(activity, file, ACTION_INTERNAL_FONT);
             return true;
         }
 
@@ -155,6 +162,14 @@ public final class FileOpenWithHelper {
             if (onClosedDialogOnly != null) onClosedDialogOnly.run();
             return;
         }
+        if (MediaFormatHelper.isFontFile(name)
+                || mime.startsWith("font/")
+                || "application/x-font-ttf".equals(mime)
+                || "application/font-sfnt".equals(mime)) {
+            executeOpenAction(activity, file, ACTION_INTERNAL_FONT);
+            if (onClosedDialogOnly != null) onClosedDialogOnly.run();
+            return;
+        }
         if (MediaFormatHelper.isTextFile(name) || MediaFormatHelper.isCodeOrSyntaxFile(name) || mime.startsWith("text/")) {
             executeOpenAction(activity, file, ACTION_INTERNAL_CODE);
             if (onClosedDialogOnly != null) onClosedDialogOnly.run();
@@ -179,6 +194,7 @@ public final class FileOpenWithHelper {
                 "שמע (אודיו)",
                 "וידאו (סרטון)",
                 "ארכיון דחוס",
+                "גופן (תצוגה מקדימה)",
                 "אפליקציית מערכת חיצונית"
         };
         String[] actions = new String[]{
@@ -187,6 +203,7 @@ public final class FileOpenWithHelper {
                 ACTION_INTERNAL_AUDIO,
                 ACTION_INTERNAL_VIDEO,
                 ACTION_INTERNAL_ARCHIVE,
+                ACTION_INTERNAL_FONT,
                 ACTION_SYSTEM_APP
         };
 

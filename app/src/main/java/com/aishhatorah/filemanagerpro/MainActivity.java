@@ -63,11 +63,10 @@ public class MainActivity extends AppCompatActivity {
     private boolean forceShowAllCategories = false;
     private boolean sdSettingsTabExpanded = false;
     private String expandedUsbPath = null;
-    private String expandedEjectKey = null;
-    private View activeGridEjectRow = null;
 
     private LinearLayout rootContainer;
     private LinearLayout topBar;
+    private LinearLayout homeContentBody;
     private View topDivider;
     private ImageButton btnAbout;
     private ImageButton btnSettings;
@@ -188,6 +187,7 @@ public class MainActivity extends AppCompatActivity {
     private void bindViews() {
         rootContainer = findViewById(R.id.rootContainer);
         topBar = findViewById(R.id.topBar);
+        homeContentBody = findViewById(R.id.homeContentBody);
         topDivider = findViewById(R.id.topDivider);
         btnAbout = findViewById(R.id.btnAbout);
         btnSettings = findViewById(R.id.btnSettings);
@@ -253,10 +253,31 @@ public class MainActivity extends AppCompatActivity {
         ThemeHelper.applyCurvedHeaderStyle(this, topBar, theme);
         topDivider.setVisibility(View.GONE);
 
+        DisplayMetrics dm = getResources().getDisplayMetrics();
+        float d = Math.max(1f, dm.density);
+        float wDp = dm.widthPixels / d;
+        boolean compactLand = ThemeHelper.isCompactLandscape(this);
+        boolean smallScr = ThemeHelper.isSmallScreen(this);
+
+        if (topBar != null && topBar.getLayoutParams() != null) {
+            ViewGroup.LayoutParams tbLp = topBar.getLayoutParams();
+            tbLp.height = Math.round((compactLand ? 50 : 62) * d);
+            topBar.setLayoutParams(tbLp);
+        }
+        if (homeContentBody != null) {
+            ViewGroup.LayoutParams bodyLp = homeContentBody.getLayoutParams();
+            if (bodyLp != null) {
+                bodyLp.width = wDp > 760f ? Math.round(740 * d) : ViewGroup.LayoutParams.MATCH_PARENT;
+                homeContentBody.setLayoutParams(bodyLp);
+            }
+            int bodyPad = Math.round((smallScr ? 9 : (compactLand ? 10 : 12)) * d);
+            homeContentBody.setPadding(bodyPad, bodyPad, bodyPad, Math.round(16 * d));
+        }
+
         tvAppTitle.setText("File Manager Pro");
         tvAppTitle.setTextColor(textPrimary);
         tvAppTitle.setTypeface(Typeface.DEFAULT_BOLD);
-        tvAppTitle.setTextSize(ThemeHelper.spScaled(this, 18f));
+        tvAppTitle.setTextSize(ThemeHelper.spScaled(this, compactLand ? 16.5f : 18f));
         tvPullHint.setTextColor(ThemeHelper.hasWallpaper(this) ? textPrimary : textSecondary);
         tvPullHint.setTextSize(ThemeHelper.spScaled(this, 11.5f));
 
@@ -268,8 +289,10 @@ public class MainActivity extends AppCompatActivity {
         ThemeHelper.styleGlassCardView(this, cardStorageSummary, theme, 18f, true);
         tvInternalSummaryTitle.setTextColor(textPrimary);
         tvInternalSummaryStats.setTextColor(textSecondary);
+        ThemeHelper.applySmartRtlText(tvInternalSummaryStats);
         tvSdSummaryTitle.setTextColor(textPrimary);
         tvSdSummaryStats.setTextColor(textSecondary);
+        ThemeHelper.applySmartRtlText(tvSdSummaryStats);
         ThemeHelper.styleHorizontalProgressBar(progressInternal, accent);
         ThemeHelper.styleHorizontalProgressBar(progressSd, accent);
 
@@ -310,7 +333,8 @@ public class MainActivity extends AppCompatActivity {
         if (tvQuickAccessPath != null) {
             tvQuickAccessPath.setTextColor(textSecondary);
             tvQuickAccessPath.setTextSize(ThemeHelper.spScaled(this, 10.5f));
-            tvQuickAccessPath.setText(dir.getAbsolutePath());
+            tvQuickAccessPath.setTextDirection(View.TEXT_DIRECTION_RTL);
+            tvQuickAccessPath.setText(ThemeHelper.formatBidiRtlText(dir.getAbsolutePath()));
         }
         cardQuickAccess.setOnClickListener(v -> {
             Intent i = new Intent(this, FileBrowserActivity.class);
@@ -334,7 +358,7 @@ public class MainActivity extends AppCompatActivity {
                     String catId = entry.getKey();
                     String sub = getCategorySubtitle(catId, null);
                     TextView tv = entry.getValue();
-                    tv.setText(sub);
+                    tv.setText(ThemeHelper.formatBidiRtlText(sub));
                     tv.setVisibility((showLabelsNow && !sub.isEmpty()) ? View.VISIBLE : View.GONE);
                 }
                 if (notifyWhenScanFinished) {
@@ -415,10 +439,11 @@ public class MainActivity extends AppCompatActivity {
                 top.setGravity(Gravity.CENTER_VERTICAL);
 
                 TextView tvName = new TextView(this);
-                tvName.setText(usb.label.isEmpty() ? "כונן USB חיצוני" : usb.label);
+                tvName.setText(ThemeHelper.formatBidiRtlText(usb.label.isEmpty() ? "כונן USB חיצוני" : usb.label));
                 tvName.setTextColor(accent);
-                tvName.setTextSize(13f);
+                tvName.setTextSize(ThemeHelper.spScaled(this, 13f));
                 tvName.setTypeface(Typeface.DEFAULT_BOLD);
+                ThemeHelper.applySmartRtlText(tvName);
                 top.addView(tvName, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
                 TextView tvStat = new TextView(this);
@@ -426,7 +451,7 @@ public class MainActivity extends AppCompatActivity {
                 tvStat.setTextDirection(View.TEXT_DIRECTION_RTL);
                 tvStat.setGravity(Gravity.END);
                 tvStat.setTextColor(textSecondary);
-                tvStat.setTextSize(11.5f);
+                tvStat.setTextSize(ThemeHelper.spScaled(this, 11.5f));
                 LinearLayout.LayoutParams statLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
                 statLp.setMarginStart(Math.round(8 * d));
                 top.addView(tvStat, statLp);
@@ -645,15 +670,16 @@ public class MainActivity extends AppCompatActivity {
         float d = dm.density;
         float widthDp = dm.widthPixels / d;
         float heightDp = dm.heightPixels / d;
+        boolean compactLand = ThemeHelper.isCompactLandscape(this);
         boolean compact = widthDp < 330f || heightDp < 560f;
         boolean tablet = Math.min(widthDp, heightDp) >= 600f;
-        int cols = widthDp >= 780f ? 5 : (widthDp >= 520f ? 4 : 3);
+        int cols = widthDp >= 900f ? 6 : (widthDp >= 720f ? 5 : (widthDp >= 500f ? 4 : (widthDp < 270f ? 2 : 3)));
         boolean showLabels = PrefsManager.isShowHomeCategoryLabels(this);
 
-        int tileHeightPx = ThemeHelper.dpScaled(this, compact ? 94 : (tablet ? 126 : 108));
+        int tileHeightPx = ThemeHelper.dpScaled(this, compactLand ? 86 : (compact ? 94 : (tablet ? 124 : 108)));
         int iconSizePx = ThemeHelper.dpScaled(this, showLabels
-                ? (compact ? 38 : (tablet ? 54 : 46))
-                : (compact ? 46 : (tablet ? 62 : 54)));
+                ? (compactLand ? 34 : (compact ? 38 : (tablet ? 54 : 46)))
+                : (compactLand ? 42 : (compact ? 46 : (tablet ? 62 : 54))));
         float titleSp = ThemeHelper.spScaled(this, compact ? 10.5f : (tablet ? 13f : 11.5f));
         float subSp = ThemeHelper.spScaled(this, compact ? 9f : (tablet ? 11f : 10f));
         int tileMarginPx = Math.round((compact ? 3.5f : 4.5f) * d);
@@ -682,22 +708,12 @@ public class MainActivity extends AppCompatActivity {
                 boolean supportsEject = FileBrowserActivity.MODE_USB_OTG.equals(item.id)
                         || FileBrowserActivity.MODE_SD_CARD.equals(item.id);
                 boolean isSdItem = FileBrowserActivity.MODE_SD_CARD.equals(item.id);
-                String ejectKey = supportsEject
-                        ? (item.id + ":" + (item.customDirPath != null ? item.customDirPath : "sd"))
-                        : null;
 
-                LinearLayout cellWrapper = new LinearLayout(this);
-                cellWrapper.setOrientation(LinearLayout.VERTICAL);
-                LinearLayout.LayoutParams cellLp = new LinearLayout.LayoutParams(
-                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-                cellLp.setMargins(tileMarginPx, tileMarginPx, tileMarginPx, tileMarginPx);
-                cellWrapper.setLayoutParams(cellLp);
-
-                CardView tile = (CardView) inflater.inflate(R.layout.item_category_tile, cellWrapper, false);
+                CardView tile = (CardView) inflater.inflate(R.layout.item_category_tile, rowLayout, false);
                 ThemeHelper.styleGlassCardView(this, tile, theme, 18f, false);
                 LinearLayout.LayoutParams tileLp = new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, tileHeightPx);
-                tileLp.setMargins(0, 0, 0, 0);
+                        0, tileHeightPx, 1f);
+                tileLp.setMargins(tileMarginPx, tileMarginPx, tileMarginPx, tileMarginPx);
                 tile.setLayoutParams(tileLp);
 
                 ImageView iv = tile.findViewById(R.id.ivTileIcon);
@@ -718,127 +734,46 @@ public class MainActivity extends AppCompatActivity {
                     iv.setColorFilter(resolveSoftCategoryTint(item.id, accent));
                 }
 
-                tvTitle.setText(item.titleHe);
+                tvTitle.setText(ThemeHelper.formatBidiRtlText(item.titleHe));
+                tvTitle.setTextDirection(View.TEXT_DIRECTION_RTL);
                 tvTitle.setTextSize(titleSp);
                 tvTitle.setTextColor(textPrimary);
                 tvTitle.setVisibility(showLabels ? View.VISIBLE : View.GONE);
 
                 String sub = getCategorySubtitle(item.id, item.customDirPath);
-                tvSub.setText(sub);
+                tvSub.setText(ThemeHelper.formatBidiRtlText(sub));
                 tvSub.setTextSize(subSp);
                 tvSub.setTextColor(textSecondary);
-                tvSub.setTextDirection(View.TEXT_DIRECTION_LTR);
+                tvSub.setTextDirection(View.TEXT_DIRECTION_RTL);
                 tvSub.setVisibility((showLabels && !sub.isEmpty()) ? View.VISIBLE : View.GONE);
                 if (!FileBrowserActivity.MODE_USB_OTG.equals(item.id)) {
                     subtitleViewsById.put(item.id, tvSub);
                 }
 
                 tile.setOnClickListener(v -> onCategoryClicked(item));
-                cellWrapper.addView(tile);
 
                 if (supportsEject) {
-                    String volRootPath = isSdItem
+                    final String volRootPath = isSdItem
                             ? (sd.root != null ? sd.root.getAbsolutePath() : "")
                             : (item.customDirPath != null ? item.customDirPath : "");
-                    CardView ejectCard = new CardView(this);
-                    ThemeHelper.styleGlassCardView(this, ejectCard, theme, 12f, false);
-                    ejectCard.setClickable(true);
-                    ejectCard.setFocusable(true);
-                    LinearLayout.LayoutParams ejLp = new LinearLayout.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                    ejLp.topMargin = Math.round(4f * d);
-                    ejectCard.setLayoutParams(ejLp);
-
-                    LinearLayout ejInner = new LinearLayout(this);
-                    ejInner.setOrientation(LinearLayout.HORIZONTAL);
-                    ejInner.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-                    ejInner.setGravity(Gravity.CENTER);
-                    ejInner.setPadding(Math.round(8f * d), Math.round(6f * d), Math.round(8f * d), Math.round(6f * d));
-
-                    ImageView ivEj = new ImageView(this);
-                    ivEj.setImageResource(R.drawable.ic_eject);
-                    ivEj.setColorFilter(0xFFEF4444);
-                    LinearLayout.LayoutParams ivEjLp = new LinearLayout.LayoutParams(
-                            Math.round(15f * d), Math.round(15f * d));
-                    ivEjLp.setMarginEnd(Math.round(5f * d));
-                    ejInner.addView(ivEj, ivEjLp);
-
-                    TextView tvEj = new TextView(this);
-                    tvEj.setText("הוצאה");
-                    tvEj.setTextColor(0xFFEF4444);
-                    tvEj.setTypeface(Typeface.DEFAULT_BOLD);
-                    tvEj.setTextSize(ThemeHelper.spScaled(this, 12f));
-                    ejInner.addView(tvEj);
-
-                    ejectCard.addView(ejInner);
-                    boolean isExpanded = ejectKey != null && ejectKey.equals(expandedEjectKey);
-                    ejectCard.setVisibility(isExpanded ? View.VISIBLE : View.GONE);
-                    if (isExpanded) activeGridEjectRow = ejectCard;
-
-                    ejectCard.setOnClickListener(v -> {
-                        expandedEjectKey = null;
-                        ejectCard.setVisibility(View.GONE);
-                        performSafeEjectAction(volRootPath, isSdItem);
-                    });
-
+                    final String volSub = getCategorySubtitle(item.id, item.customDirPath);
                     tile.setOnLongClickListener(v -> {
                         v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
-                        if (activeGridEjectRow != null && activeGridEjectRow != ejectCard) {
-                            activeGridEjectRow.setVisibility(View.GONE);
-                        }
-                        if (ejectCard.getVisibility() == View.VISIBLE) {
-                            ejectCard.setVisibility(View.GONE);
-                            expandedEjectKey = null;
-                            activeGridEjectRow = null;
-                        } else {
-                            ejectCard.setVisibility(View.VISIBLE);
-                            expandedEjectKey = ejectKey;
-                            activeGridEjectRow = ejectCard;
-                        }
+                        List<GlassAnchoredPopoverHelper.OptionItem> opts = new ArrayList<>();
+                        opts.add(GlassAnchoredPopoverHelper.OptionItem.of(
+                                "פתח קבצים", R.drawable.ic_folder, () -> onCategoryClicked(item)));
+                        opts.add(GlassAnchoredPopoverHelper.OptionItem.destructive(
+                                "הוצאה בטוחה", R.drawable.ic_eject, true,
+                                () -> performSafeEjectAction(volRootPath, isSdItem)));
+                        GlassAnchoredPopoverHelper.showMenu(this, tile, item.titleHe, volSub, opts, false);
                         return true;
                     });
-                    cellWrapper.addView(ejectCard);
                 }
 
-                rowLayout.addView(cellWrapper);
+                rowLayout.addView(tile);
             }
             gridRowsContainer.addView(rowLayout);
         }
-    }
-
-    private LinearLayout buildInlineEjectBar(int theme, int accent, String rootPath, boolean isSdCard) {
-        float d = getResources().getDisplayMetrics().density;
-        LinearLayout bar = new LinearLayout(this);
-        bar.setOrientation(LinearLayout.HORIZONTAL);
-        bar.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        bar.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
-        bar.setPadding(Math.round(10f * d), Math.round(7f * d), Math.round(10f * d), Math.round(7f * d));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.topMargin = Math.round(6f * d);
-        bar.setLayoutParams(lp);
-        bar.setBackground(ThemeHelper.createGlassCardBackground(this, theme, 12f, false, false));
-
-        ImageView iv = new ImageView(this);
-        iv.setImageResource(R.drawable.ic_eject);
-        iv.setColorFilter(0xFFEF4444);
-        LinearLayout.LayoutParams ivLp = new LinearLayout.LayoutParams(
-                Math.round(16f * d), Math.round(16f * d));
-        ivLp.setMarginEnd(Math.round(6f * d));
-        bar.addView(iv, ivLp);
-
-        TextView tv = new TextView(this);
-        tv.setText("הוצאה");
-        tv.setTextColor(0xFFEF4444);
-        tv.setTypeface(Typeface.DEFAULT_BOLD);
-        tv.setTextSize(ThemeHelper.spScaled(this, 12.5f));
-        bar.addView(tv);
-
-        bar.setOnClickListener(v -> {
-            bar.setVisibility(View.GONE);
-            performSafeEjectAction(rootPath, isSdCard);
-        });
-        return bar;
     }
 
     private void performSafeEjectAction(String rootPath, boolean isSdCard) {

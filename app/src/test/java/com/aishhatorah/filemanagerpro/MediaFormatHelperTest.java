@@ -26,5 +26,12 @@ public class MediaFormatHelperTest {
         assertTrue(MediaFormatHelper.isInstallableAppPackage("App.apk+"));
         assertTrue(MediaFormatHelper.isSplitAppBundle("Bundle.apkm"));
         assertEquals(".tar.gz", MediaFormatHelper.getExtensionNormalized("my.backup.TAR.GZ"));
+
+        assertTrue(MediaFormatHelper.isFontFile("Rubik.TTF"));
+        assertTrue(MediaFormatHelper.isFontFile("Assistant.otf"));
+        assertTrue(MediaFormatHelper.isFontFile("Family.ttc"));
+        assertFalse(MediaFormatHelper.isFontFile("readme.txt"));
+        assertTrue(MediaFormatHelper.isSupportedBuiltInFormat("Rubik.ttf"));
+        assertTrue(MediaFormatHelper.isSupportedBuiltInFormat("vector.svgz"));
     }
 }

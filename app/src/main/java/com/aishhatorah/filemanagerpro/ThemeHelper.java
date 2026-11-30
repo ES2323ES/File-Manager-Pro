@@ -931,6 +931,144 @@ public class ThemeHelper {
         return Math.round(baseDp * density * Math.max(0.85f, Math.min(1.25f, scale)));
     }
 
+    public static boolean isCompactLandscape(Context context) {
+        if (context == null) return false;
+        android.util.DisplayMetrics dm = context.getResources().getDisplayMetrics();
+        float d = Math.max(1f, dm.density);
+        float wDp = dm.widthPixels / d;
+        float hDp = dm.heightPixels / d;
+        return wDp > hDp && hDp < 520f;
+    }
+
+    public static boolean isSmallScreen(Context context) {
+        if (context == null) return false;
+        android.util.DisplayMetrics dm = context.getResources().getDisplayMetrics();
+        float d = Math.max(1f, dm.density);
+        float minDp = Math.min(dm.widthPixels, dm.heightPixels) / d;
+        return minDp < 360f;
+    }
+
+    /**
+     * החלת כיוון טקסט RTL חכם על תווית כך שגם טקסט באנגלית או משולב עברית+אנגלית
+     * ייושר לימין בצורה תקינה וללא היפוך סימנים/נתיבים.
+     */
+    public static void applySmartRtlText(android.widget.TextView tv) {
+        if (tv == null) return;
+        tv.setTextDirection(View.TEXT_DIRECTION_RTL);
+        int g = tv.getGravity();
+        int horiz = g & Gravity.HORIZONTAL_GRAVITY_MASK;
+        if (horiz == Gravity.NO_GRAVITY || horiz == Gravity.LEFT) {
+            int vert = g & Gravity.VERTICAL_GRAVITY_MASK;
+            tv.setGravity(Gravity.RIGHT | (vert != 0 ? vert : Gravity.CENTER_VERTICAL));
+            tv.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
+        }
+    }
+
+    /**
+     * עיטוף מקטעי LTR (שמות קבצים באנגלית, נתיבים, סיומות, תאריכים ומידות) בסימני LRI/PDI (\u2066...\u2069)
+     * בתוך מחרוזת RTL, כך שקטעים משולבים יוצגו מימין לשמאל בלי לעוות נקודות מובילות, קווים נטויים וסוגריים.
+     */
+    public static String formatBidiRtlText(String raw) {
+        if (raw == null || raw.isEmpty()) return "";
+        if (raw.indexOf('\u2066') >= 0 || raw.indexOf('\u200F') >= 0) {
+            return raw;
+        }
+        StringBuilder out = new StringBuilder(raw.length() + 16);
+        out.append('\u200F');
+        int n = raw.length();
+        int i = 0;
+        while (i < n) {
+            char c = raw.charAt(i);
+            if (isLtrRunStart(raw, i)) {
+                int start = i;
+                while (i < n) {
+                    char cur = raw.charAt(i);
+                    if (isLtrCoreChar(cur)) {
+                        i++;
+                    } else if (cur == ' ' && i + 1 < n && isLtrRunContinuation(raw, i + 1)) {
+                        i++;
+                    } else if (isLtrAttachedPunct(cur) && hasMoreLtrOrDigitAhead(raw, i + 1)) {
+                        i++;
+                    } else if ((cur == ')' || cur == ']' || cur == '\'') && i > start && raw.charAt(i - 1) != ' ') {
+                        // סגירת סוגריים השייכת לטווח ה-LTR עצמו (למשל "File (1).txt")
+                        int closeIdx = i;
+                        if (closeIdx + 1 < n && isLtrCoreChar(raw.charAt(closeIdx + 1))) {
+                            i++;
+                        } else {
+                            // נסרוק אחורה לראות אם נפתח '(' בתוך הרצף הנוכחי
+                            boolean hasOpenInRun = false;
+                            for (int k = start; k < closeIdx; k++) {
+                                if (raw.charAt(k) == '(' || raw.charAt(k) == '[') {
+                                    hasOpenInRun = true;
+                                    break;
+                                }
+                            }
+                            if (hasOpenInRun) {
+                                i++;
+                            } else {
+                                break;
+                            }
+                        }
+                    } else {
+                        break;
+                    }
+                }
+                while (i > start && raw.charAt(i - 1) == ' ') {
+                    i--;
+                }
+                out.append('\u2066').append(raw, start, i).append('\u2069');
+            } else {
+                out.append(c);
+                i++;
+            }
+        }
+        return out.toString();
+    }
+
+    private static boolean isLtrCoreChar(char c) {
+        if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) {
+            return true;
+        }
+        return c == '/' || c == '\\' || c == '_' || c == '.' || c == ':' || c == '+' || c == '-' || c == '@' || c == '%';
+    }
+
+    private static boolean isLtrAttachedPunct(char c) {
+        return c == '(' || c == '[' || c == '#' || c == '&' || c == '=' || c == '?' || c == ',';
+    }
+
+    private static boolean isLtrRunStart(String s, int idx) {
+        char c = s.charAt(idx);
+        if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) {
+            return true;
+        }
+        if ((c == '.' || c == '/' || c == '~') && idx + 1 < s.length()) {
+            char next = s.charAt(idx + 1);
+            return isLtrCoreChar(next) || (next == '-' || next == '(');
+        }
+        return false;
+    }
+
+    private static boolean isLtrRunContinuation(String s, int idx) {
+        if (idx >= s.length()) return false;
+        char c = s.charAt(idx);
+        return isLtrRunStart(s, idx) || (c == '(' && idx + 1 < s.length() && isLtrCoreChar(s.charAt(idx + 1)));
+    }
+
+    private static boolean hasMoreLtrOrDigitAhead(String s, int idx) {
+        for (int i = idx; i < Math.min(s.length(), idx + 3); i++) {
+            char c = s.charAt(i);
+            if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '/') {
+                return true;
+            }
+            if (isHebrewChar(c)) return false;
+        }
+        return false;
+    }
+
+    private static boolean isHebrewChar(char c) {
+        return c >= '\u0590' && c <= '\u05FF';
+    }
+
     public static String getThemeNameHe(int theme) {
         if (theme == PrefsManager.THEME_DARK) return "כהה";
         if (theme == PrefsManager.THEME_NEON) return "ניאון";

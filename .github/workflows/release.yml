@@ -42,6 +42,14 @@ jobs:
         with:
           gradle-version: '8.9'
 
+      - name: Read App Version
+        id: app_ver
+        run: |
+          VER=$(grep -E 'versionName' app/build.gradle | head -n 1 | sed -E 's/.*"([^"]+)".*/\1/')
+          CODE=$(grep -E 'versionCode' app/build.gradle | head -n 1 | sed -E 's/[^0-9]*([0-9]+).*/\1/')
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+          echo "code=$CODE" >> "$GITHUB_OUTPUT"
+
       - name: Run Release Unit Tests
         run: gradle testReleaseUnitTest --no-daemon
 
@@ -49,25 +57,28 @@ jobs:
         run: gradle assembleRelease --no-daemon
 
       - name: Prepare APK & Source ZIP Artifacts
+        env:
+          VERSION_NAME: ${{ steps.app_ver.outputs.version }}
         run: |
           mkdir -p dist-artifacts
           APK_PATH=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
           cp "$APK_PATH" dist-artifacts/File-Manager-Pro.apk
-          cp "$APK_PATH" dist-artifacts/File-Manager-Pro-v0.3.8.2.apk
-          zip -r dist-artifacts/File-Manager-Pro-v0.3.8.2-Source.zip . -x ".git/*" "app/build/*" ".gradle/*" "dist-artifacts/*"
+          cp "$APK_PATH" "dist-artifacts/File-Manager-Pro-v${VERSION_NAME}.apk"
+          zip -r "dist-artifacts/File-Manager-Pro-v${VERSION_NAME}-Source.zip" . -x ".git/*" "app/build/*" ".gradle/*" "dist-artifacts/*"
 
-      - name: Determine Release Tag (V1..V14...)
+      - name: Determine Release Tag (V1..V13...)
         id: calc_tag
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           MANUAL_TAG: ${{ github.event.inputs.release_slot }}
+          VERSION_NAME: ${{ steps.app_ver.outputs.version }}
         run: |
           if [ -n "$MANUAL_TAG" ]; then
             NEXT_TAG="$MANUAL_TAG"
           else
             LATEST_TITLE=$(gh release list --limit 1 --json name --jq '.[0].name' 2>/dev/null || true)
             LATEST_TAG=$(gh release list --limit 1 --json tagName --jq '.[0].tagName' 2>/dev/null || true)
-            if [ -n "$LATEST_TAG" ] && echo "$LATEST_TITLE" | grep -q "v0.3.8.2"; then
+            if [ -n "$LATEST_TAG" ] && echo "$LATEST_TITLE" | grep -q "v${VERSION_NAME}"; then
               NEXT_TAG="$LATEST_TAG"
             else
               HIGHEST=$(gh release list --limit 100 --json tagName --jq '.[].tagName' | grep -E '^V[0-9]+$' | sed 's/V//' | sort -nr | head -n 1 || true)
@@ -85,45 +96,48 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ steps.calc_tag.outputs.tag }}
+          VERSION_NAME: ${{ steps.app_ver.outputs.version }}
+          VERSION_CODE: ${{ steps.app_ver.outputs.code }}
         run: |
           cat <<EOF > release-notes.md
-          ### שיפורים ותיקונים בגירסה 0.3.8.2 (${TAG})
-          • **תיקון תצוגת הווידאו (מניעת מסך שחור):** ביטול הסתרת הווידאו מתחת לשכבת תמונה ריקה בפתיחה וב-MTS, וסנכרון חשיפה מיידי בקבלת פריים מ-TextureView.
-          • **ייצוב מנוע LibVLC (\`VlcMtsPlayerHelper\`):** הפרדה נקייה בין דגלי פענוח חומרה ו-Deinterlace, שמירת פריים פתיחה מבלי לאפס את המפענח, והמתנה ל-Surface לפני התחלת הניגון עם מעבר אוטומטי לתוכנה / ExoPlayer במקרה הצורך.
-          • **חיתוך מדויק מ-Keyframe הווידאו:** יישור נקודת הפתיחה של סרטונים חתוכים על ה-Keyframe הראשי של הווידאו (ב-\`VideoCutterActivity\` וב-\`ProVideoEditorActivity\`) למניעת פתיחה שחורה.
+          ### חידושים ושדרוגים בגירסה ${VERSION_NAME} (${TAG})
+          • **מנוע LibVLC ל-MTS/M2TS, תיקון הגדלה/מתיחה וזום פי 20:** מנוע LibVLC ייעודי להפעלה חלקה ללא מסך שחור, תיקון הגדלה ומתיחה למסך מלא וזום בצביטה בקובצי MTS/M2TS, חיתוך וידאו מיושר ל-Keyframe ב-\`cutOriginUs\` והצגת שם הקובץ במלואו במסך האודיו.
+          • **תצוגת SVG וגופנים, אייקונים בינאריים וצביעת תחביר:** תצוגה מקדימה ל-SVG עם מצב מחוות תקין, מציג גופנים מובנה (\`.ttf\`/\`.otf\`/\`.ttc\`), צביעת תחביר משודרגת לכל שפה ואייקונים ייעודיים לקובצי BIN/IMG/ISO, EXE/DLL ומסדי נתונים.
+          • **ניהול אפליקציות, גיבוי ואבחון:** לשונית אפליקציות בשתי כרטיסיות קבועות עם בועת סינון \`הצג גם מערכת\` ומיון לפי זמן התקנה/עדכון, גיבוי ל-\`backups/apps\` בכרטיס ה-SD עם תג ירוק/אדום, בדיקת גירסה לחבילות ואפליקציות מפוצלות, חיפוש ממוקד לתיקייה/קטגוריה הפעילה וייצוא יומן שגיאות.
+          • **ממשק RTL, חיתוך חופשי והתאמה למסכים קטנים ולרוחב:** אחיזת קצוות לחיתוך חופשי בעורך התמונות, מניעת חיתוך כרטיסים בבחירה מרובה, ארגון רשימת ההגדרות, מסך אודות צף ומודרני, יישור Smart RTL גם לאנגלית ותמיכה מלאה במסכים קטנים ורחבים (כולל בקרי רחפן DJI).
 
           ### הורדה ישירה
           - **קובץ התקנה לאנדרואיד (APK חתום במפתח קבוע):** \`File-Manager-Pro.apk\`
-          - **קובץ התקנה מתויג גירסה 0.3.8.2:** \`File-Manager-Pro-v0.3.8.2.apk\`
-          - **קובץ קוד מקור מלא של הפרויקט (ZIP):** \`File-Manager-Pro-v0.3.8.2-Source.zip\`
+          - **קובץ התקנה מתויג גירסה ${VERSION_NAME}:** \`File-Manager-Pro-v${VERSION_NAME}.apk\`
+          - **קובץ קוד מקור מלא של הפרויקט (ZIP):** \`File-Manager-Pro-v${VERSION_NAME}-Source.zip\`
 
           ### פרטים טכניים
-          - VersionCode: 41
+          - VersionCode: ${VERSION_CODE}
 
           ### פיתוח והנדסה
           - **פיתוח והנדסה:** @אש התורה — [במתמחים טופ](https://mitmachim.top/user/%D7%90%D7%A9-%D7%94%D7%AA%D7%95%D7%A8%D7%94) | [בעוגן פליי](https://ogenplay.com/users/724ec656-a4a7-4d31-8ece-fa9938851704)
           EOF
 
-          gh repo edit "${GITHUB_REPOSITORY}" --description "File Manager Pro v0.3.8.2 רשמית — מנהל קבצים מתקדם לאנדרואיד" || true
+          gh repo edit "${GITHUB_REPOSITORY}" --description "File Manager Pro v${VERSION_NAME} רשמית — מנהל קבצים מתקדם לאנדרואיד" || true
 
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh api -X PATCH "repos/${GITHUB_REPOSITORY}/git/refs/tags/${TAG}" -f sha="${GITHUB_SHA}" -F force=true >/dev/null || true
             gh release edit "$TAG" \
-              --title "${TAG} — File Manager Pro v0.3.8.2" \
+              --title "${TAG} — File Manager Pro v${VERSION_NAME}" \
               --notes-file release-notes.md \
               --draft=false \
               --prerelease=false
             gh release upload "$TAG" \
               dist-artifacts/File-Manager-Pro.apk \
-              dist-artifacts/File-Manager-Pro-v0.3.8.2.apk \
-              dist-artifacts/File-Manager-Pro-v0.3.8.2-Source.zip \
+              "dist-artifacts/File-Manager-Pro-v${VERSION_NAME}.apk" \
+              "dist-artifacts/File-Manager-Pro-v${VERSION_NAME}-Source.zip" \
               --clobber
           else
             gh release create "$TAG" \
               dist-artifacts/File-Manager-Pro.apk \
-              dist-artifacts/File-Manager-Pro-v0.3.8.2.apk \
-              dist-artifacts/File-Manager-Pro-v0.3.8.2-Source.zip \
+              "dist-artifacts/File-Manager-Pro-v${VERSION_NAME}.apk" \
+              "dist-artifacts/File-Manager-Pro-v${VERSION_NAME}-Source.zip" \
               --target "$GITHUB_SHA" \
-              --title "${TAG} — File Manager Pro v0.3.8.2" \
+              --title "${TAG} — File Manager Pro v${VERSION_NAME}" \
               --notes-file release-notes.md
           fi

@@ -107,33 +107,47 @@ public class ProVideoEditorActivity extends AppCompatActivity {
         root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         root.setBackgroundColor(bgColor);
 
+        boolean compactLand = ThemeHelper.isCompactLandscape(this);
+        boolean smallScr = ThemeHelper.isSmallScreen(this);
+        float d = Math.max(1f, getResources().getDisplayMetrics().density);
+
         LinearLayout topBar = new LinearLayout(this);
         topBar.setOrientation(LinearLayout.HORIZONTAL);
         topBar.setGravity(Gravity.CENTER_VERTICAL);
         ThemeHelper.applyCurvedHeaderStyle(this, topBar, theme);
-        topBar.setPadding(ThemeHelper.dpScaled(this, 10), ThemeHelper.dpScaled(this, 8),
-                ThemeHelper.dpScaled(this, 12), ThemeHelper.dpScaled(this, 10));
+        topBar.setPadding(ThemeHelper.dpScaled(this, 10), ThemeHelper.dpScaled(this, compactLand ? 5 : 8),
+                ThemeHelper.dpScaled(this, 12), ThemeHelper.dpScaled(this, compactLand ? 6 : 10));
 
         ImageButton btnClose = ThemeHelper.createBorderlessSvgButton(
-                this, R.drawable.ic_arrow_back, accent, "חזרה", 40, 8, v -> finish());
+                this, R.drawable.ic_arrow_back, accent, "חזרה", compactLand ? 36 : 40, 8, v -> finish());
         topBar.addView(btnClose);
 
         TextView tvTitle = new TextView(this);
         tvTitle.setText("עורך וידאו מקצועי");
-        tvTitle.setTextSize(16.5f);
+        tvTitle.setTextSize(ThemeHelper.spScaled(this, compactLand ? 15f : 16.5f));
         tvTitle.setTypeface(Typeface.DEFAULT_BOLD);
         tvTitle.setTextColor(textPrimary);
         tvTitle.setGravity(Gravity.CENTER);
+        tvTitle.setSingleLine(true);
+        tvTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        tLp.setMarginStart(14);
-        tLp.setMarginEnd(14);
+        tLp.setMarginStart(Math.round(8 * d));
+        tLp.setMarginEnd(Math.round(8 * d));
         topBar.addView(tvTitle, tLp);
 
         btnExport = ThemedDialogHelper.createThemedButton(this, "ייצא ושמור", theme, true, false);
+        if (smallScr || compactLand) {
+            btnExport.setTextSize(12f);
+            btnExport.setPadding(Math.round(10 * d), Math.round(6 * d), Math.round(10 * d), Math.round(6 * d));
+        }
         btnExport.setOnClickListener(v -> exportEditedVideo());
         topBar.addView(btnExport);
 
         root.addView(topBar);
+
+        LinearLayout workspace = new LinearLayout(this);
+        workspace.setOrientation(compactLand ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+        workspace.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
 
         FrameLayout previewBox = new FrameLayout(this);
         previewBox.setBackgroundColor(Color.BLACK);
@@ -150,20 +164,23 @@ public class ProVideoEditorActivity extends AppCompatActivity {
         });
         previewBox.addView(textureView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER));
-        root.addView(previewBox, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        workspace.addView(previewBox, compactLand
+                ? new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.46f)
+                : new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         ScrollView toolsScroll = new ScrollView(this);
         LinearLayout tools = new LinearLayout(this);
         tools.setOrientation(LinearLayout.VERTICAL);
-        tools.setPadding(30, 24, 30, 34);
+        int tPadH = Math.round((smallScr ? 12 : 16) * d);
+        tools.setPadding(tPadH, Math.round(12 * d), tPadH, Math.round(18 * d));
         tools.setBackgroundColor(cardColor);
 
         tvRangeSummary = new TextView(this);
         tvRangeSummary.setTextColor(textPrimary);
-        tvRangeSummary.setTextSize(13.5f);
+        tvRangeSummary.setTextSize(ThemeHelper.spScaled(this, 13.5f));
         tvRangeSummary.setTypeface(Typeface.DEFAULT_BOLD);
-        tvRangeSummary.setPadding(0, 0, 0, 12);
+        ThemeHelper.applySmartRtlText(tvRangeSummary);
+        tvRangeSummary.setPadding(0, 0, 0, Math.round(6 * d));
         tools.addView(tvRangeSummary);
 
         rangeTrimView = new RangeWaveformTrimView(this);
@@ -224,8 +241,9 @@ public class ProVideoEditorActivity extends AppCompatActivity {
 
         tvCompressionEstimate = new TextView(this);
         tvCompressionEstimate.setTextColor(accent);
-        tvCompressionEstimate.setTextSize(12.5f);
+        tvCompressionEstimate.setTextSize(ThemeHelper.spScaled(this, 12.5f));
         tvCompressionEstimate.setTypeface(Typeface.DEFAULT_BOLD);
+        ThemeHelper.applySmartRtlText(tvCompressionEstimate);
         tvCompressionEstimate.setPadding(0, 8, 0, 4);
         tools.addView(tvCompressionEstimate);
 
@@ -334,8 +352,11 @@ public class ProVideoEditorActivity extends AppCompatActivity {
         tools.addView(btnShareOutput);
 
         toolsScroll.addView(tools);
-        root.addView(toolsScroll, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1.35f));
+        workspace.addView(toolsScroll, compactLand
+                ? new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.54f)
+                : new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1.35f));
+        root.addView(workspace, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         setContentView(root);
         setupTexturePreview();
@@ -536,9 +557,9 @@ public class ProVideoEditorActivity extends AppCompatActivity {
 
     private void updateSummaryLabel() {
         String soundTxt = muteAudio ? "ללא קול" : "עם שמע";
-        tvRangeSummary.setText(String.format(Locale.US,
+        tvRangeSummary.setText(ThemeHelper.formatBidiRtlText(String.format(Locale.US,
                 "טווח: %s – %s  •  סיבוב: %d°  •  %s  •  %.1fx",
-                formatClock(trimStartMs), formatClock(trimEndMs), rotationDegrees, soundTxt, previewSpeed));
+                formatClock(trimStartMs), formatClock(trimEndMs), rotationDegrees, soundTxt, previewSpeed)));
         if (tvCompressionEstimate != null && sourceVideo != null) {
             long origBytes = sourceVideo.length();
             long clipMs = Math.max(500L, (long) trimEndMs - (long) trimStartMs);
@@ -549,9 +570,10 @@ public class ProVideoEditorActivity extends AppCompatActivity {
                     : 0;
             String origStr = StorageUtils.formatSize(origBytes);
             String estStr = StorageUtils.formatSize(estBytes);
-            tvCompressionEstimate.setText(selectedPreset == VideoCompressor.QualityPreset.ORIGINAL
-                    ? ("משקל מקורי: " + origStr + "  •  ייצוא מהיר ללא דחיסה (~" + estStr + ")")
-                    : ("משקל מקורי: " + origStr + "  •  אחרי הפחתה: ~" + estStr + " (חיסכון " + savedPct + "%)"));
+            tvCompressionEstimate.setText(ThemeHelper.formatBidiRtlText(
+                    selectedPreset == VideoCompressor.QualityPreset.ORIGINAL
+                            ? ("משקל מקורי: " + origStr + "  •  ייצוא מהיר ללא דחיסה (~" + estStr + ")")
+                            : ("משקל מקורי: " + origStr + "  •  אחרי הפחתה: ~" + estStr + " (חיסכון " + savedPct + "%)")));
         }
     }
 

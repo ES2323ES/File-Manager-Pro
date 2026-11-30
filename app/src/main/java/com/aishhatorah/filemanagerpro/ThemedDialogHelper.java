@@ -37,6 +37,7 @@ public class ThemedDialogHelper {
     }
 
     public static void applyResponsiveDialogWindow(Activity activity, AlertDialog dialog) {
+        if (activity == null || dialog == null) return;
         Window window = dialog.getWindow();
         if (window != null) {
             window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
@@ -54,9 +55,21 @@ public class ThemedDialogHelper {
                 }
             }
             DisplayMetrics dm = activity.getResources().getDisplayMetrics();
-            int maxWidth = dp(activity, 500);
+            boolean compactLandscape = ThemeHelper.isCompactLandscape(activity);
+            int maxWidth = dp(activity, compactLandscape ? 540 : 500);
             int targetWidth = Math.min(Math.round(dm.widthPixels * 0.94f), maxWidth);
-            window.setLayout(targetWidth, ViewGroup.LayoutParams.WRAP_CONTENT);
+            int maxHeight = Math.round(dm.heightPixels * (compactLandscape ? 0.90f : 0.88f));
+            View decor = window.getDecorView();
+            if (decor != null) {
+                decor.measure(
+                        View.MeasureSpec.makeMeasureSpec(targetWidth, View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(maxHeight, View.MeasureSpec.AT_MOST)
+                );
+                int measuredH = decor.getMeasuredHeight();
+                window.setLayout(targetWidth, measuredH >= maxHeight ? maxHeight : ViewGroup.LayoutParams.WRAP_CONTENT);
+            } else {
+                window.setLayout(targetWidth, ViewGroup.LayoutParams.WRAP_CONTENT);
+            }
         }
     }
 
@@ -126,28 +139,31 @@ public class ThemedDialogHelper {
         LinearLayout outer = new LinearLayout(activity);
         outer.setOrientation(LinearLayout.VERTICAL);
         outer.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        int hPad = dp(activity, 18);
-        int vPad = dp(activity, 16);
-        outer.setPadding(hPad, vPad, hPad, dp(activity, 14));
+        boolean compact = ThemeHelper.isCompactLandscape(activity) || ThemeHelper.isSmallScreen(activity);
+        int hPad = dp(activity, compact ? 14 : 18);
+        int vPad = dp(activity, compact ? 12 : 16);
+        outer.setPadding(hPad, vPad, hPad, dp(activity, compact ? 12 : 14));
         outer.setBackground(createDialogBackground(activity, theme));
 
         if (title != null && !title.isEmpty()) {
             TextView tvTitle = new TextView(activity);
-            tvTitle.setText(title);
+            tvTitle.setText(ThemeHelper.formatBidiRtlText(title));
             tvTitle.setTextColor(textPrimary);
             tvTitle.setTextSize(ThemeHelper.spScaled(activity, 16f));
             tvTitle.setTypeface(Typeface.DEFAULT_BOLD);
             tvTitle.setPadding(0, 0, 0, dp(activity, 8));
+            ThemeHelper.applySmartRtlText(tvTitle);
             outer.addView(tvTitle);
         }
 
         if (message != null && !message.isEmpty()) {
             TextView tvMsg = new TextView(activity);
-            tvMsg.setText(message);
+            tvMsg.setText(ThemeHelper.formatBidiRtlText(message));
             tvMsg.setTextColor(textSecondary);
             tvMsg.setTextSize(ThemeHelper.spScaled(activity, 13.5f));
             tvMsg.setLineSpacing(dp(activity, 2), 1.15f);
             tvMsg.setPadding(0, 0, 0, dp(activity, 12));
+            ThemeHelper.applySmartRtlText(tvMsg);
             outer.addView(tvMsg);
         }
 

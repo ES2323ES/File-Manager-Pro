@@ -74,42 +74,53 @@ public class UserGuideActivity extends AppCompatActivity {
         root.addView(topBar);
 
         ScrollView mainScroll = new ScrollView(this);
+        LinearLayout bodyOuter = new LinearLayout(this);
+        bodyOuter.setOrientation(LinearLayout.VERTICAL);
+        bodyOuter.setGravity(Gravity.CENTER_HORIZONTAL);
+        bodyOuter.setPadding(dp(14), dp(12), dp(14), dp(24));
+
         LinearLayout body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
-        body.setPadding(dp(14), dp(12), dp(14), dp(24));
+        int screenW = getResources().getDisplayMetrics().widthPixels;
+        int bodyW = ThemeHelper.isCompactLandscape(this)
+                ? Math.min(screenW - dp(28), dp(680))
+                : ViewGroup.LayoutParams.MATCH_PARENT;
+        bodyOuter.addView(body, new LinearLayout.LayoutParams(bodyW, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         addGuideCard(body, theme, textPrimary, accent,
-                "1. ניווט מהיר, כניסה מהירה ו-USB OTG",
+                "1. ניווט מהיר, חיפוש ממוקד, כניסה מהירה ו-USB OTG",
                 "• הקש על כל חלק בשורת הנתיב העליונה כדי לקפוץ ישר לתיקיית האב.\n"
-                        + "• כניסה מהירה במסך הבית מחזירה אותך מיידית לתיקייה האחרונה.\n"
-                        + "• בחיבור דיסק-און-קי (USB OTG) תופיע אוטומטית כרטיסייה לגישה ישירה.");
+                        + "• חיפוש בתוך תיקייה או קטגוריה סורק אך ורק את הפריטים באותה תיקייה או קטגוריה.\n"
+                        + "• בחיבור כונן USB OTG או כרטיס SD תופיע כרטיסייה מתאימה; בלחיצה ארוכה ייפתח תפריט צף לפתיחה או להוצאה בטוחה מבלי להזיז את הסמלים.\n"
+                        + "• צורת המיון שתבחר בתפריט נשמרת לכל תיקייה בנפרד; שינוי ברירת המחדל לכל המכשיר מתבצע במסך ההגדרות.");
 
         addGuideCard(body, theme, textPrimary, accent,
-                "2. תפריט המבורגר, בחירה מרובה, שינוי שם ואפליקציות",
-                "• כל הכלים מרוכזים בכפתור ההמבורגר למעלה: חיפוש, מיון (שם/יצירה/שינוי/גודל/סוג), יצירה, גזירה, העתקה, דחיסה ומחיקה.\n"
-                        + "• בחירה מרובה בלחיצה ארוכה מאפשרת גם שינוי שם אצוותי של קבצים ותיקיות.\n"
-                        + "• קטגוריית אפליקציות מחולקת לקובצי APK מול אפליקציות מותקנות (משתמש/מערכת) עם אפשרות גיבוי וצפייה בקוד המקור.");
+                "2. בחירה מרובה, אפליקציות, גיבוי APKS ואבחון",
+                "• לחיצה ארוכה על קובץ או החלקה לצד מכניסות למצב בחירה מרובה; את הווילון התחתון ניתן להרחיב בהחלקה למעלה ולצמצם בהחלקה למטה.\n"
+                        + "• קטגוריית האפליקציות מחולקת לשתי כרטיסיות: 'קבצי APK במכשיר' ו'אפליקציות מותקנות' (עם חץ לפתיחת בועת סינון 'הצג גם מערכת' ומיון לפי זמן התקנה/עדכון).\n"
+                        + "• גיבוי אפליקציות נשמר כברירת מחדל ל-backups/apps בכרטיס ה-SD (או באחסון הפנימי), תומך גם באפליקציות מפוצלות כ-.apks ומסמן תג גיבוי בפינת הסמל (ירוק לעדכני ואדום לגיבוי ישן).\n"
+                        + "• בלחיצה על APK או APKS תוצג השוואת גירסה מול הגירסה המותקנת (כולל חבילות מפוצלות), וכפתור 'הצג מקור' הפותח ישירות את עץ הקבצים.");
 
         addGuideCard(body, theme, textPrimary, accent,
-                "3. עורך קוד מתקדם (20+ שפות) וארכיונים מוגני סיסמה",
-                "• פתיחת קובצי קוד, קונפיגורציה ו-Markdown עם מספרי שורות מדויקים בגלישה, Undo/Redo, חיפוש והחלפה וזום באצבעות.\n"
-                        + "• גיבוי אוטומטי (.bak) נשמר לפני שמירה לשחזור מהיר.\n"
-                        + "• צפייה ועריכת קבצים ישירות בתוך ZIP/TAR/TAR.GZ בעץ תיקיות מלא, כולל דחיסה ופתיחה עם סיסמה.");
+                "3. מציג PDF, SVG, גופנים, אייקוני קבצים ועורך קוד",
+                "• מציג ה-PDF נפתח בתצוגה מלאה עם סרגלים צפים שמוסתרים וחוזרים בלחיצה במרכז המסך; בפתיחת מסמכים וקוד כבדים מוצג גלגל טעינה עם כפתור 'ביטול' צף.\n"
+                        + "• קובצי SVG מציגים תצוגה מקדימה ברשימה ותומכים במצב מחוות ובצפייה בקוד המקור; קובצי גופן (.ttf/.otf/.ttc) נפתחים בתצוגת גופנים ייעודית.\n"
+                        + "• אייקונים מותאמים לכל סוגי הקבצים כולל בינאריים (BIN/IMG/ISO, EXE/DLL ומסדי נתונים).\n"
+                        + "• עורך הקוד כולל צביעת תחביר משופרת לכל שפה, מספרי שורות, Undo/Redo, חיפוש והחלפה, זום באצבעות, Markdown וגיבוי אוטומטי (.bak).");
 
         addGuideCard(body, theme, textPrimary, accent,
-                "4. נגנים, מצב מחוות, אקולייזר, חותכים, GIF וטפט",
-                "• בווידאו (מצב מחוות): הקשה כפולה בימין/שמאל לקפיצה של 10 שנ', לחיצה ארוכה בצדדים להרצה ב-2x, והקשה במרכז להסתרה.\n"
-                        + "• בשמע: תור ניגון עריכה, טיימר שינה, אקולייזר מובנה והתרעת מדיה נקייה.\n"
-                        + "• תמיכה ביצירה ופירוק GIF, תצוגת SVG + קוד מקור, והגדרת טפט בחיתוך.\n"
-                        + "• חותך אודיו ווידאו עם פס טווח אחיד ונוח (התחלה+סיום יחד).");
+                "4. נגנים, עריכת תמונה בחיתוך חופשי, בועת שמע ומחוות",
+                "• עורך התמונות כולל כלי חיתוך חופשי ע\"י אחיזה והזזה של קצוות ופינות התמונה.\n"
+                        + "• מציגי התמונות והווידאו פועלים בסגנון צף נקי על כל המסך והותאמו גם למסכים קטנים ולמסכים לרוחב (כולל בקרי רחפן DJI).\n"
+                        + "• ניתן לשלוט בנפרד בכל מחווה בהגדרות, לגרור את בועת המוזיקה התחתונה לפתיחה רציפה, ולסדר תור ניגון בגרירה.");
 
         addGuideCard(body, theme, textPrimary, accent,
-                "5. התאמה אישית, תמונת רקע, נטפרי ודיווח תקלות",
-                "• בהגדרות ניתן לבחור תמונת רקע מטושטשת לדף הבית ולתיקיות, להציג אייקוני קטגוריות בלבד, לסדר בגרירה את כפתורי הבית, ולבחור מ-12 ערכות נושא ו-16 צבעים.\n"
-                        + "• עדכונים מ-GitHub תומכים אוטומטית בתעודת נטפרי (מוגבל מאובטחת לדומייני GitHub בלבד).\n"
-                        + "• במסך 'יומן שגיאות' באודות ניתן לסנן לוגים ולשלוח דיווח ל-GitHub עם הסרה מלאה של פרטים אישיים.");
+                "5. הגדרות מאורגנות, אודות, נטפרי וייצוא לוגים",
+                "• מסך ההגדרות מאורגן באקורדיונים לפי קבוצות נושאיות, עם 12 ערכות נושא, 16 צבעי דגש וסידור קטגוריות הבית בגרירה ידנית.\n"
+                        + "• כלל הטקסטים באפליקציה מותאמים ביישור Smart RTL גם לאנגלית ושמות קבצים משולבים.\n"
+                        + "• עדכונים מ-GitHub תומכים בתעודת נטפרי (מוגבל מאובטחת לדומייני GitHub בלבד), וביומן האבחון ניתן לייצא קובץ לוג מרוכז או לשלוח דיווח נקי מפרטים מזהים.");
 
-        mainScroll.addView(body);
+        mainScroll.addView(bodyOuter);
         root.addView(mainScroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         setContentView(root);
     }
@@ -131,18 +142,20 @@ public class UserGuideActivity extends AppCompatActivity {
         card.setElevation(dp(2));
 
         TextView tvHdr = new TextView(this);
-        tvHdr.setText(title);
+        tvHdr.setText(ThemeHelper.formatBidiRtlText(title));
         tvHdr.setTextColor(accent);
         tvHdr.setTextSize(ThemeHelper.spScaled(this, 15f));
         tvHdr.setTypeface(Typeface.DEFAULT_BOLD);
         tvHdr.setPadding(0, 0, 0, dp(6));
+        ThemeHelper.applySmartRtlText(tvHdr);
         card.addView(tvHdr);
 
         TextView tvBody = new TextView(this);
-        tvBody.setText(content);
+        tvBody.setText(ThemeHelper.formatBidiRtlText(content));
         tvBody.setTextColor(textPrimary);
         tvBody.setTextSize(ThemeHelper.spScaled(this, 13.5f));
         tvBody.setLineSpacing(dp(2), 1.2f);
+        ThemeHelper.applySmartRtlText(tvBody);
         card.addView(tvBody);
 
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
