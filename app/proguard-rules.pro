@@ -12,5 +12,5 @@
 
 -keep class net.sf.sevenzipjbinding.** { *; }
 -keep class com.github.junrar.** { *; }
--keep class org.videolan.libvlc.** { *; }
+-keep class org.videolan.** { *; }
 -dontwarn org.videolan.**

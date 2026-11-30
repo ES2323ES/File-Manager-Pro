@@ -96,6 +96,19 @@ public class ChangelogDialogHelper {
         headerRow.addView(rightTitleGroup, rightLp);
         outer.addView(headerRow);
 
+        // ===================== גירסה 0.3.8.2 =====================
+        SpannableStringBuilder v382 = new SpannableStringBuilder();
+        appendBullet(v382, "תיקון תצוגת תמונת הווידאו במסך הנגן (ללא מסך שחור): ", accent,
+                "הסרת שכבת התמונה השחורה הריקה (ivVideoPreviewThumb) ושמירת שקיפות מלאה של משטח הווידאו בפתיחה ובמעבר בין קבצים, כולל סנכרון חשיפה מיידי על קבלת פריים אמיתי מ-TextureView.", textPrimary);
+        appendBullet(v382, "\n\nייצוב תצוגת LibVLC לקבצי MTS / M2TS / TS: ", accent,
+                "תיקון התנגשות דגלי פענוח חומרה ו-Deinterlace והקפאת פריים ראשון ב-VlcMtsPlayerHelper, המתנה ל-Attach של ה-Surface לפני תחילת ניגון, ומנגנון התאוששות אוטומטי לפענוח תוכנה ול-ExoPlayer אם לא מתקבלים פריימים.", textPrimary);
+        appendBullet(v382, "\n\nחיתוך מדויק מ-Keyframe ראשי של וידאו: ", accent,
+                "יישור נקודת האפס של החיתוך בחותך הווידאו ובעורך Pro על Keyframe הווידאו (ולא פאקט אודיו קודם) למניעת פתיחה שחורה בסרטונים חתוכים.", textPrimary);
+
+        addCollapsibleVersionCard(outer, activity, true,
+                "גירסה 0.3.8.2", "הגירסה הנוכחית • תיקון מסך שחור בווידאו, ייצוב LibVLC וחיתוך Keyframe",
+                accent, textPrimary, textSecondary, subtleBg, divider, v382);
+
         // ===================== גירסה 0.3.8.1 =====================
         SpannableStringBuilder v381 = new SpannableStringBuilder();
         appendBullet(v381, "מנוע LibVLC מלא לנגינת וידאו MTS / M2TS / TS: ", accent,
@@ -105,8 +118,8 @@ public class ChangelogDialogHelper {
         appendBullet(v381, "\n\nשם קובץ מלא במסך האודיו: ", accent,
                 "תצוגת השם המלא של קובץ השמע בכותרת העליונה ללא קיצור או חיתוך, כולל גלישה למספר שורות לפי הצורך.", textPrimary);
 
-        addCollapsibleVersionCard(outer, activity, true,
-                "גירסה 0.3.8.1", "הגירסה הנוכחית • LibVLC ל-MTS, שדרוג עריכת וידאו ושם קובץ מלא באודיו",
+        addCollapsibleVersionCard(outer, activity, false,
+                "גירסה 0.3.8.1", "LibVLC ל-MTS, שדרוג עריכת וידאו ושם קובץ מלא באודיו",
                 accent, textPrimary, textSecondary, subtleBg, divider, v381);
 
         // ===================== גירסה 0.3.8 =====================

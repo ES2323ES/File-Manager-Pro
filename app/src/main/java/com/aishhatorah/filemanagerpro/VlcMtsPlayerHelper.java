@@ -14,8 +14,8 @@ import java.io.File;
 import java.util.ArrayList;
 
 /**
- * מעטפת מנוע LibVLC ייעודית להשמעת קובצי MTS / M2TS / MPEG-TS בצורה חלקה,
- * כולל פענוח חומרתי, הסרת השזירה (Deinterlacing) לווידאו 1080i ממצלמות, דילוג מיידי ותמיכה מלאה בשמע AC-3/MP2/LPCM/AAC.
+ * מעטפת מנוע LibVLC ייעודית להשמעת קובצי MTS / M2TS / TS בצורה חלקה,
+ * עם מנגנון זיהוי פריימים אמיתי, גיבוי אוטומטי מפענוח חומרה לתוכנה ודילוג מהיר.
  */
 public final class VlcMtsPlayerHelper {
 
@@ -42,16 +42,49 @@ public final class VlcMtsPlayerHelper {
     private boolean released = false;
     private boolean prepared = false;
     private boolean hasVout = false;
+    private boolean realFrameRendered = false;
     private boolean firstFrameNotified = false;
     private boolean pendingPausedFirstFrame = false;
+    private boolean pausedAtInitialFrame = false;
     private boolean endReached = false;
     private boolean muted = false;
     private boolean looping = false;
+    private boolean usingHwDecoder = true;
+    private boolean swFallbackAttempted = false;
+    private boolean pendingLoadAfterAttach = false;
+    private boolean pendingAutoPlayAfterAttach = false;
+    private long pendingSeekAfterReloadMs = -1L;
     private float playbackSpeed = 1.0f;
     private int cachedDurationMs = 0;
     private int lastTimeMs = 0;
 
     private final IVLCVout.OnNewVideoLayoutListener layoutListener;
+
+    private final Runnable pausedFirstFrameTimeoutRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (!released && pendingPausedFirstFrame) {
+                finishPausedFirstFrame();
+            }
+        }
+    };
+
+    private final Runnable noFrameWatchdogRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (released || mediaPlayer == null || currentFile == null) return;
+            if (realFrameRendered || pendingPausedFirstFrame || pausedAtInitialFrame) return;
+            if (usingHwDecoder && !swFallbackAttempted) {
+                swFallbackAttempted = true;
+                long resumePos = Math.max(0L, lastTimeMs);
+                loadInternal(currentFile, true, muted, false, resumePos);
+            } else {
+                if (callback != null) {
+                    callback.onError();
+                }
+            }
+        }
+    };
 
     public VlcMtsPlayerHelper(Context context, Callback callback) {
         this.callback = callback;
@@ -65,16 +98,11 @@ public final class VlcMtsPlayerHelper {
                 if (this.callback != null) {
                     this.callback.onVideoSizeChanged(effW, effH, sar);
                 }
-                if (hasVout) {
-                    markFirstFrameRendered();
-                }
             });
         };
         ArrayList<String> options = new ArrayList<>();
         options.add("--file-caching=500");
-        options.add("--avcodec-hw=any");
-        options.add("--deinterlace=1");
-        options.add("--deinterlace-mode=yadif");
+        options.add("--deinterlace=0");
         options.add("--no-video-title-show");
         this.libVLC = new LibVLC(context.getApplicationContext(), options);
         this.mediaPlayer = new MediaPlayer(this.libVLC);
@@ -84,8 +112,8 @@ public final class VlcMtsPlayerHelper {
     public void attachSurface(Surface surface, int width, int height) {
         if (released || mediaPlayer == null) return;
         this.attachedSurface = surface;
-        this.attachedWidth = width;
-        this.attachedHeight = height;
+        if (width > 0) this.attachedWidth = width;
+        if (height > 0) this.attachedHeight = height;
 
         IVLCVout vout = mediaPlayer.getVLCVout();
         if (voutAttached) {
@@ -95,19 +123,27 @@ public final class VlcMtsPlayerHelper {
             }
             voutAttached = false;
         }
-        if (surface != null) {
+        if (surface != null && surface.isValid()) {
             vout.setVideoSurface(surface, null);
-            if (width > 0 && height > 0) {
-                vout.setWindowSize(width, height);
+            if (this.attachedWidth > 0 && this.attachedHeight > 0) {
+                vout.setWindowSize(this.attachedWidth, this.attachedHeight);
             }
             vout.attachViews(layoutListener);
             voutAttached = true;
+            if (pendingLoadAfterAttach && currentFile != null) {
+                File fileToLoad = currentFile;
+                boolean autoStart = pendingAutoPlayAfterAttach;
+                boolean useHw = usingHwDecoder;
+                long resumeMs = Math.max(0L, pendingSeekAfterReloadMs);
+                pendingLoadAfterAttach = false;
+                loadInternal(fileToLoad, autoStart, muted, useHw, resumeMs);
+            }
         }
     }
 
     public void updateWindowSize(int width, int height) {
-        this.attachedWidth = width;
-        this.attachedHeight = height;
+        if (width > 0) this.attachedWidth = width;
+        if (height > 0) this.attachedHeight = height;
         if (!released && mediaPlayer != null && voutAttached && width > 0 && height > 0) {
             try {
                 mediaPlayer.getVLCVout().setWindowSize(width, height);
@@ -131,23 +167,65 @@ public final class VlcMtsPlayerHelper {
         this.looping = looping;
     }
 
+    public void notifyExternalFrameRendered() {
+        if (released) return;
+        realFrameRendered = true;
+        mainHandler.removeCallbacks(noFrameWatchdogRunnable);
+        markFirstFrameRendered();
+        if (pendingPausedFirstFrame) {
+            mainHandler.removeCallbacks(pausedFirstFrameTimeoutRunnable);
+            finishPausedFirstFrame();
+        }
+    }
+
     public void load(File file, boolean autoPlay, boolean startMuted) {
+        this.swFallbackAttempted = false;
+        loadInternal(file, autoPlay, startMuted, true, 0L);
+    }
+
+    private void loadInternal(File file, boolean autoPlay, boolean startMuted, boolean hwDecoder, long resumeAtMs) {
         if (released || mediaPlayer == null || libVLC == null || file == null) return;
+        mainHandler.removeCallbacks(pausedFirstFrameTimeoutRunnable);
+        mainHandler.removeCallbacks(noFrameWatchdogRunnable);
+
         this.currentFile = file;
+        this.usingHwDecoder = hwDecoder;
         this.prepared = false;
         this.hasVout = false;
+        this.realFrameRendered = false;
         this.firstFrameNotified = false;
         this.pendingPausedFirstFrame = !autoPlay;
+        this.pausedAtInitialFrame = false;
         this.endReached = false;
         this.muted = startMuted;
-        this.cachedDurationMs = 0;
-        this.lastTimeMs = 0;
+        this.pendingSeekAfterReloadMs = resumeAtMs > 0L ? resumeAtMs : -1L;
+        if (resumeAtMs <= 0L) {
+            this.lastTimeMs = 0;
+        }
+
+        try {
+            mediaPlayer.stop();
+        } catch (Throwable ignored) {
+        }
+
+        if (attachedSurface == null || !attachedSurface.isValid()) {
+            this.pendingLoadAfterAttach = true;
+            this.pendingAutoPlayAfterAttach = autoPlay;
+            return;
+        }
+
+        this.pendingLoadAfterAttach = false;
+        if (!voutAttached) {
+            attachSurface(attachedSurface, attachedWidth, attachedHeight);
+        }
 
         Media media = new Media(libVLC, file.getAbsolutePath());
-        media.setHWDecoderEnabled(true, false);
+        media.setHWDecoderEnabled(hwDecoder, false);
+        if (!hwDecoder) {
+            media.addOption(":no-hw-dec");
+        }
         media.addOption(":file-caching=500");
-        media.addOption(":deinterlace=1");
-        media.addOption(":deinterlace-mode=yadif");
+        media.addOption(":deinterlace=0");
         mediaPlayer.setMedia(media);
         media.release();
 
@@ -156,30 +234,55 @@ public final class VlcMtsPlayerHelper {
         } catch (Throwable ignored) {
         }
         mediaPlayer.play();
+        if (!pendingPausedFirstFrame) {
+            scheduleNoFrameWatchdog();
+        }
+    }
+
+    private void scheduleNoFrameWatchdog() {
+        mainHandler.removeCallbacks(noFrameWatchdogRunnable);
+        if (!released && !realFrameRendered && !pendingPausedFirstFrame && !pausedAtInitialFrame) {
+            mainHandler.postDelayed(noFrameWatchdogRunnable, 1850L);
+        }
     }
 
     public void play() {
         if (released || mediaPlayer == null) return;
+        if (pendingLoadAfterAttach) {
+            pendingAutoPlayAfterAttach = true;
+            pendingPausedFirstFrame = false;
+            return;
+        }
         if (endReached) {
             restartFromBeginning();
             return;
         }
+        boolean wasPreRolling = pendingPausedFirstFrame;
         pendingPausedFirstFrame = false;
+        pausedAtInitialFrame = false;
+        mainHandler.removeCallbacks(pausedFirstFrameTimeoutRunnable);
         applyVolumeInternal();
         try {
-            if (!mediaPlayer.isPlaying()) {
+            boolean alreadyPlaying = mediaPlayer.isPlaying();
+            if (!alreadyPlaying) {
                 mediaPlayer.play();
+            } else if (wasPreRolling && callback != null) {
+                callback.onPlayingChanged(true);
             }
             if (Math.abs(playbackSpeed - 1.0f) >= 0.02f) {
                 mediaPlayer.setRate(playbackSpeed);
             }
         } catch (Throwable ignored) {
         }
+        scheduleNoFrameWatchdog();
     }
 
     public void pause() {
         if (released || mediaPlayer == null) return;
         pendingPausedFirstFrame = false;
+        pausedAtInitialFrame = false;
+        mainHandler.removeCallbacks(pausedFirstFrameTimeoutRunnable);
+        mainHandler.removeCallbacks(noFrameWatchdogRunnable);
         try {
             if (mediaPlayer.isPlaying()) {
                 mediaPlayer.pause();
@@ -190,29 +293,13 @@ public final class VlcMtsPlayerHelper {
 
     public void restartFromBeginning() {
         if (released || mediaPlayer == null || libVLC == null || currentFile == null) return;
-        pendingPausedFirstFrame = false;
-        endReached = false;
-        applyVolumeInternal();
-        try {
-            mediaPlayer.stop();
-            Media media = new Media(libVLC, currentFile.getAbsolutePath());
-            media.setHWDecoderEnabled(true, false);
-            media.addOption(":file-caching=500");
-            media.addOption(":deinterlace=1");
-            media.addOption(":deinterlace-mode=yadif");
-            mediaPlayer.setMedia(media);
-            media.release();
-            mediaPlayer.play();
-            if (Math.abs(playbackSpeed - 1.0f) >= 0.02f) {
-                mediaPlayer.setRate(playbackSpeed);
-            }
-        } catch (Throwable ignored) {
-        }
+        loadInternal(currentFile, true, muted, usingHwDecoder, 0L);
     }
 
     public void seekTo(long positionMs) {
         if (released || mediaPlayer == null) return;
         endReached = false;
+        pausedAtInitialFrame = false;
         long target = Math.max(0L, positionMs);
         lastTimeMs = (int) Math.min(Integer.MAX_VALUE, target);
         try {
@@ -237,7 +324,7 @@ public final class VlcMtsPlayerHelper {
     }
 
     public boolean isPlaying() {
-        if (released || mediaPlayer == null || pendingPausedFirstFrame) return false;
+        if (released || mediaPlayer == null || pendingPausedFirstFrame || pausedAtInitialFrame) return false;
         try {
             return mediaPlayer.isPlaying();
         } catch (Throwable ignored) {
@@ -264,7 +351,7 @@ public final class VlcMtsPlayerHelper {
 
     public int getCurrentPositionMs() {
         if (released || mediaPlayer == null) return 0;
-        if (pendingPausedFirstFrame) return 0;
+        if (pendingPausedFirstFrame || pausedAtInitialFrame) return 0;
         try {
             long t = mediaPlayer.getTime();
             if (t >= 0L) {
@@ -342,9 +429,15 @@ public final class VlcMtsPlayerHelper {
                         hasVout = true;
                         updateDurationFromPlayer();
                         ensurePreparedNotified();
-                        markFirstFrameRendered();
                         if (pendingPausedFirstFrame) {
-                            finishPausedFirstFrame();
+                            mainHandler.removeCallbacks(pausedFirstFrameTimeoutRunnable);
+                            if (realFrameRendered) {
+                                finishPausedFirstFrame();
+                            } else {
+                                mainHandler.postDelayed(pausedFirstFrameTimeoutRunnable, 550L);
+                            }
+                        } else {
+                            scheduleNoFrameWatchdog();
                         }
                     }
                     break;
@@ -353,15 +446,24 @@ public final class VlcMtsPlayerHelper {
                     endReached = false;
                     updateDurationFromPlayer();
                     ensurePreparedNotified();
+                    if (pendingSeekAfterReloadMs > 0L) {
+                        long target = pendingSeekAfterReloadMs;
+                        pendingSeekAfterReloadMs = -1L;
+                        try {
+                            mediaPlayer.setTime(target);
+                        } catch (Throwable ignored) {
+                        }
+                    }
                     if (pendingPausedFirstFrame) {
                         try {
                             mediaPlayer.setVolume(0);
                         } catch (Throwable ignored) {
                         }
-                        if (hasVout) {
+                        if (realFrameRendered) {
                             finishPausedFirstFrame();
                         }
                     } else {
+                        pausedAtInitialFrame = false;
                         applyVolumeInternal();
                         if (Math.abs(playbackSpeed - 1.0f) >= 0.02f) {
                             try {
@@ -370,21 +472,30 @@ public final class VlcMtsPlayerHelper {
                             }
                         }
                         if (callback != null) callback.onPlayingChanged(true);
+                        scheduleNoFrameWatchdog();
                     }
                     break;
 
                 case MediaPlayer.Event.Paused:
-                    if (callback != null) callback.onPlayingChanged(false);
+                    if (!pendingPausedFirstFrame && callback != null) {
+                        callback.onPlayingChanged(false);
+                    }
                     break;
 
                 case MediaPlayer.Event.TimeChanged:
-                    if (timeChanged >= 0L && !pendingPausedFirstFrame) {
+                    if (pendingPausedFirstFrame) {
+                        if (timeChanged >= 120L || realFrameRendered) {
+                            mainHandler.removeCallbacks(pausedFirstFrameTimeoutRunnable);
+                            finishPausedFirstFrame();
+                        }
+                    } else if (!pausedAtInitialFrame && timeChanged >= 0L) {
                         lastTimeMs = (int) Math.min(Integer.MAX_VALUE, timeChanged);
                     }
                     ensurePreparedNotified();
                     break;
 
                 case MediaPlayer.Event.EndReached:
+                    mainHandler.removeCallbacks(noFrameWatchdogRunnable);
                     if (looping) {
                         restartFromBeginning();
                     } else {
@@ -397,7 +508,12 @@ public final class VlcMtsPlayerHelper {
                     break;
 
                 case MediaPlayer.Event.EncounteredError:
-                    if (callback != null) {
+                    mainHandler.removeCallbacks(noFrameWatchdogRunnable);
+                    mainHandler.removeCallbacks(pausedFirstFrameTimeoutRunnable);
+                    if (usingHwDecoder && !swFallbackAttempted && currentFile != null) {
+                        swFallbackAttempted = true;
+                        loadInternal(currentFile, !pendingPausedFirstFrame, muted, false, Math.max(0L, lastTimeMs));
+                    } else if (callback != null) {
                         callback.onError();
                     }
                     break;
@@ -438,12 +554,16 @@ public final class VlcMtsPlayerHelper {
     private void finishPausedFirstFrame() {
         if (!pendingPausedFirstFrame || released || mediaPlayer == null) return;
         pendingPausedFirstFrame = false;
+        pausedAtInitialFrame = true;
+        mainHandler.removeCallbacks(pausedFirstFrameTimeoutRunnable);
+        mainHandler.removeCallbacks(noFrameWatchdogRunnable);
         try {
-            mediaPlayer.pause();
-            mediaPlayer.setTime(0L);
-            lastTimeMs = 0;
+            if (mediaPlayer.isPlaying()) {
+                mediaPlayer.pause();
+            }
         } catch (Throwable ignored) {
         }
+        lastTimeMs = 0;
         applyVolumeInternal();
         if (callback != null) {
             callback.onPlayingChanged(false);

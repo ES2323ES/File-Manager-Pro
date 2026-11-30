@@ -157,6 +157,16 @@ public class VideoCutterActivity extends AppCompatActivity {
         previewTextureView.setOpaque(true);
         previewBox.addView(previewTextureView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER));
+        previewTextureView.addOnLayoutChangeListener((v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
+            int nw = right - left;
+            int nh = bottom - top;
+            if (nw != (oldRight - oldLeft) || nh != (oldBottom - oldTop)) {
+                if (vlcPreviewPlayer != null && nw > 0 && nh > 0) {
+                    vlcPreviewPlayer.updateWindowSize(nw, nh);
+                }
+                updatePreviewTransform();
+            }
+        });
         previewTextureView.setSurfaceTextureListener(new TextureView.SurfaceTextureListener() {
             @Override
             public void onSurfaceTextureAvailable(@NonNull SurfaceTexture surface, int width, int height) {
@@ -193,10 +203,13 @@ public class VideoCutterActivity extends AppCompatActivity {
 
             @Override
             public void onSurfaceTextureUpdated(@NonNull SurfaceTexture surface) {
+                if (vlcPreviewPlayer != null) {
+                    vlcPreviewPlayer.notifyExternalFrameRendered();
+                }
             }
         });
         LinearLayout.LayoutParams vLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 460);
+                ViewGroup.LayoutParams.MATCH_PARENT, ThemeHelper.dpScaled(this, 220));
         vLp.topMargin = 16;
         card.addView(previewBox, vLp);
 
@@ -894,6 +907,7 @@ public class VideoCutterActivity extends AppCompatActivity {
                 muxer = new MediaMuxer(outFile.getAbsolutePath(), MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
                 SparseIntArray indexMap = new SparseIntArray(trackCount);
                 int maxBufferSize = 1024 * 1024;
+                int srcVideoTrackIdx = -1;
 
                 for (int i = 0; i < trackCount; i++) {
                     MediaFormat format = extractor.getTrackFormat(i);
@@ -901,8 +915,11 @@ public class VideoCutterActivity extends AppCompatActivity {
                     if (mime != null && (mime.startsWith("video/") || mime.startsWith("audio/"))) {
                         try {
                             extractor.selectTrack(i);
-                            if (mime.startsWith("video/") && format.containsKey(MediaFormat.KEY_ROTATION)) {
-                                muxer.setOrientationHint(format.getInteger(MediaFormat.KEY_ROTATION));
+                            if (mime.startsWith("video/")) {
+                                if (srcVideoTrackIdx < 0) srcVideoTrackIdx = i;
+                                if (format.containsKey(MediaFormat.KEY_ROTATION)) {
+                                    muxer.setOrientationHint(format.getInteger(MediaFormat.KEY_ROTATION));
+                                }
                             }
                             int dstIndex = muxer.addTrack(format);
                             indexMap.put(i, dstIndex);
@@ -924,6 +941,7 @@ public class VideoCutterActivity extends AppCompatActivity {
                 long totalSpanUs = Math.max(1L, effectiveEndUs - startUs);
                 int lastPct = -1;
 
+                long cutOriginUs = -1L;
                 while (true) {
                     int sampleSize = extractor.readSampleData(buffer, 0);
                     if (sampleSize < 0) break;
@@ -931,15 +949,25 @@ public class VideoCutterActivity extends AppCompatActivity {
                     if (sampleTime > endUs) break;
 
                     int trackIndex = extractor.getSampleTrackIndex();
-                    if (sampleTime >= startUs && indexMap.indexOfKey(trackIndex) >= 0) {
+                    int flags = extractor.getSampleFlags();
+                    if (cutOriginUs < 0L) {
+                        boolean isSync = (flags & MediaExtractor.SAMPLE_FLAG_SYNC) != 0;
+                        boolean isPrimaryTrack = (srcVideoTrackIdx < 0 || trackIndex == srcVideoTrackIdx);
+                        if (isPrimaryTrack && (isSync || startUs <= 0L || sampleTime >= startUs)) {
+                            cutOriginUs = sampleTime;
+                        } else {
+                            extractor.advance();
+                            continue;
+                        }
+                    }
+                    if (sampleTime >= cutOriginUs && indexMap.indexOfKey(trackIndex) >= 0) {
                         info.offset = 0;
                         info.size = sampleSize;
-                        info.presentationTimeUs = sampleTime - startUs;
-                        int flags = extractor.getSampleFlags();
+                        info.presentationTimeUs = Math.max(0L, sampleTime - cutOriginUs);
                         info.flags = (flags & MediaExtractor.SAMPLE_FLAG_SYNC) != 0
                                 ? MediaCodec.BUFFER_FLAG_KEY_FRAME : 0;
                         muxer.writeSampleData(indexMap.get(trackIndex), buffer, info);
-                        int pct = (int) Math.min(99L, ((sampleTime - startUs) * 100L) / totalSpanUs);
+                        int pct = (int) Math.min(99L, ((sampleTime - cutOriginUs) * 100L) / totalSpanUs);
                         if (pct != lastPct) {
                             lastPct = pct;
                             progress.updatePercent(outFile.getName(), pct, "");

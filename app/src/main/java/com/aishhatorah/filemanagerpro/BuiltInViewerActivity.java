@@ -207,6 +207,7 @@ public class BuiltInViewerActivity extends AppCompatActivity {
     private Surface activeVideoSurface;
     private TextureView videoTextureView;
     private boolean videoPrepared = false;
+    private boolean hasRenderedVideoSurfaceFrame = false;
     private boolean videoTickerActive = false;
     private int currentVideoWidth = 0;
     private int currentVideoHeight = 0;
@@ -2682,14 +2683,14 @@ public class BuiltInViewerActivity extends AppCompatActivity {
 
         videoTextureView = new TextureView(this);
         videoTextureView.setOpaque(true);
-        videoTextureView.setAlpha(0f);
+        videoTextureView.setAlpha(1f);
         videoViewport.addView(videoTextureView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER));
 
         ivVideoPreviewThumb = new ImageView(this);
         ivVideoPreviewThumb.setScaleType(ImageView.ScaleType.MATRIX);
         ivVideoPreviewThumb.setBackgroundColor(Color.BLACK);
-        ivVideoPreviewThumb.setVisibility(View.VISIBLE);
+        ivVideoPreviewThumb.setVisibility(View.GONE);
         ivVideoPreviewThumb.addOnLayoutChangeListener((v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
             if ((right - left) != (oldRight - oldLeft) || (bottom - top) != (oldBottom - oldTop)) {
                 updatePreviewThumbTransform();
@@ -2699,7 +2700,12 @@ public class BuiltInViewerActivity extends AppCompatActivity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER));
 
         videoTextureView.addOnLayoutChangeListener((v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
-            if ((right - left) != (oldRight - oldLeft) || (bottom - top) != (oldBottom - oldTop)) {
+            int newW = right - left;
+            int newH = bottom - top;
+            if (newW != (oldRight - oldLeft) || newH != (oldBottom - oldTop)) {
+                if (vlcPlayer != null && newW > 0 && newH > 0) {
+                    vlcPlayer.updateWindowSize(newW, newH);
+                }
                 hasAppliedVideoMatrix = false;
                 updateVideoAspectRatioMatrix();
             }
@@ -2960,6 +2966,7 @@ public class BuiltInViewerActivity extends AppCompatActivity {
             boolean wasAwaiting = awaitingInitialVideoPlay;
             awaitingInitialVideoPlay = false;
             suppressNextVideoAutoPlay = false;
+            revealVideoSurfaceIfReady();
             if (!hasActiveVideoPlayer()) {
                 loadVideoTrackAtIndex(currentVideoIdx, syncVidButtons);
                 applyMediaImmersiveAndLayoutState();
@@ -3125,7 +3132,14 @@ public class BuiltInViewerActivity extends AppCompatActivity {
                 activeVideoSurface = null;
                 return true;
             }
-            @Override public void onSurfaceTextureUpdated(@NonNull SurfaceTexture surface) {}
+            @Override
+            public void onSurfaceTextureUpdated(@NonNull SurfaceTexture surface) {
+                hasRenderedVideoSurfaceFrame = true;
+                if (vlcPlayer != null) {
+                    vlcPlayer.notifyExternalFrameRendered();
+                }
+                revealVideoSurfaceIfReady();
+            }
         });
 
         final String[] lastTickerPos = new String[]{null};
@@ -3394,16 +3408,25 @@ public class BuiltInViewerActivity extends AppCompatActivity {
 
     private void revealVideoSurfaceIfReady() {
         if (videoTextureView == null) return;
-        boolean hasDims = currentVideoWidth > 0 && currentVideoHeight > 0 && hasAppliedVideoMatrix;
+        boolean hasBitmapPreview = ivVideoPreviewThumb != null && ivVideoPreviewThumb.getDrawable() != null;
         boolean showPreviewInstead = awaitingInitialVideoPlay
                 && !isVideoPlayingSafely()
-                && ivVideoPreviewThumb != null
-                && ivVideoPreviewThumb.getDrawable() != null;
-        if (hasDims && !showPreviewInstead) {
+                && !hasRenderedVideoSurfaceFrame
+                && hasBitmapPreview;
+        if (showPreviewInstead) {
+            ivVideoPreviewThumb.setVisibility(View.VISIBLE);
+            return;
+        }
+        if (ivVideoPreviewThumb != null && ivVideoPreviewThumb.getVisibility() != View.GONE) {
+            ivVideoPreviewThumb.setVisibility(View.GONE);
+        }
+        boolean hasDims = currentVideoWidth > 0 && currentVideoHeight > 0 && hasAppliedVideoMatrix;
+        if (!awaitingInitialVideoPlay
+                || isVideoPlayingSafely()
+                || hasRenderedVideoSurfaceFrame
+                || hasDims
+                || !hasBitmapPreview) {
             videoTextureView.setAlpha(1f);
-            if (ivVideoPreviewThumb != null) {
-                ivVideoPreviewThumb.setVisibility(View.GONE);
-            }
         }
     }
 
@@ -3484,13 +3507,14 @@ public class BuiltInViewerActivity extends AppCompatActivity {
         videoUsedFdFallback = false;
         if (videoFallbackBar != null) videoFallbackBar.setVisibility(View.GONE);
         if (videoRemuxOverlay != null) videoRemuxOverlay.setVisibility(View.GONE);
+        hasRenderedVideoSurfaceFrame = false;
         if (videoTextureView != null) {
-            videoTextureView.setAlpha(0f);
+            videoTextureView.setAlpha(1f);
             videoTextureView.setKeepScreenOn(true);
         }
         if (ivVideoPreviewThumb != null) {
             ivVideoPreviewThumb.setImageDrawable(null);
-            ivVideoPreviewThumb.setVisibility(awaitingInitialVideoPlay ? View.VISIBLE : View.GONE);
+            ivVideoPreviewThumb.setVisibility(View.GONE);
         }
 
         final boolean isMpegTsFile = MpegTsNormalizer.isLikelyMpegTsName(nextFile.getName())
@@ -3571,7 +3595,8 @@ public class BuiltInViewerActivity extends AppCompatActivity {
                     hasAppliedVideoMatrix = false;
                     updateVideoAspectRatioMatrix();
                 }
-                if (finalFrame != null && ivVideoPreviewThumb != null && awaitingInitialVideoPlay && !isVideoPlayingSafely()) {
+                if (finalFrame != null && ivVideoPreviewThumb != null
+                        && awaitingInitialVideoPlay && !isVideoPlayingSafely() && !hasRenderedVideoSurfaceFrame) {
                     ivVideoPreviewThumb.setScaleType(ImageView.ScaleType.MATRIX);
                     ivVideoPreviewThumb.setImageBitmap(finalFrame);
                     ivVideoPreviewThumb.setVisibility(View.VISIBLE);
@@ -3779,10 +3804,8 @@ public class BuiltInViewerActivity extends AppCompatActivity {
 
                 @Override
                 public void onRenderedFirstFrame() {
-                    if (!awaitingInitialVideoPlay || isVideoPlayingSafely()) {
-                        if (videoTextureView != null) videoTextureView.setAlpha(1f);
-                        if (ivVideoPreviewThumb != null) ivVideoPreviewThumb.setVisibility(View.GONE);
-                    }
+                    hasRenderedVideoSurfaceFrame = true;
+                    revealVideoSurfaceIfReady();
                 }
 
                 @Override
@@ -3969,10 +3992,8 @@ public class BuiltInViewerActivity extends AppCompatActivity {
 
                 @Override
                 public void onRenderedFirstFrame() {
-                    if (!awaitingInitialVideoPlay || isVideoPlayingSafely()) {
-                        if (videoTextureView != null) videoTextureView.setAlpha(1f);
-                        if (ivVideoPreviewThumb != null) ivVideoPreviewThumb.setVisibility(View.GONE);
-                    }
+                    hasRenderedVideoSurfaceFrame = true;
+                    revealVideoSurfaceIfReady();
                 }
 
                 @Override
@@ -5173,6 +5194,7 @@ public class BuiltInViewerActivity extends AppCompatActivity {
 
     private void releaseVideoPlayer() {
         videoPrepared = false;
+        hasRenderedVideoSurfaceFrame = false;
         currentVideoWidth = 0;
         currentVideoHeight = 0;
         currentVideoPixelRatio = 1.0f;

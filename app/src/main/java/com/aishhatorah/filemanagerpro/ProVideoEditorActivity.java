@@ -139,7 +139,12 @@ public class ProVideoEditorActivity extends AppCompatActivity {
         previewBox.setBackgroundColor(Color.BLACK);
         textureView = new TextureView(this);
         textureView.addOnLayoutChangeListener((v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
-            if ((right - left) != (oldRight - oldLeft) || (bottom - top) != (oldBottom - oldTop)) {
+            int nw = right - left;
+            int nh = bottom - top;
+            if (nw != (oldRight - oldLeft) || nh != (oldBottom - oldTop)) {
+                if (vlcPreviewPlayer != null && nw > 0 && nh > 0) {
+                    vlcPreviewPlayer.updateWindowSize(nw, nh);
+                }
                 updatePreviewTransform();
             }
         });
@@ -385,7 +390,11 @@ public class ProVideoEditorActivity extends AppCompatActivity {
                 previewSurface = null;
                 return true;
             }
-            @Override public void onSurfaceTextureUpdated(@NonNull SurfaceTexture surface) {}
+            @Override public void onSurfaceTextureUpdated(@NonNull SurfaceTexture surface) {
+                if (vlcPreviewPlayer != null) {
+                    vlcPreviewPlayer.notifyExternalFrameRendered();
+                }
+            }
         });
     }
 
@@ -708,6 +717,7 @@ public class ProVideoEditorActivity extends AppCompatActivity {
                 Map<Integer, Integer> indexMap = new HashMap<>();
                 int maxBufSize = 1024 * 1024;
                 int srcRot = 0;
+                int srcVideoTrackIdx = -1;
 
                 for (int i = 0; i < trackCount; i++) {
                     MediaFormat fmt = extractor.getTrackFormat(i);
@@ -715,8 +725,11 @@ public class ProVideoEditorActivity extends AppCompatActivity {
                     if (mime == null) continue;
                     if (mime.startsWith("video/") || (!dropAudio && mime.startsWith("audio/"))) {
                         extractor.selectTrack(i);
-                        if (mime.startsWith("video/") && fmt.containsKey(MediaFormat.KEY_ROTATION)) {
-                            srcRot = fmt.getInteger(MediaFormat.KEY_ROTATION);
+                        if (mime.startsWith("video/")) {
+                            if (srcVideoTrackIdx < 0) srcVideoTrackIdx = i;
+                            if (fmt.containsKey(MediaFormat.KEY_ROTATION)) {
+                                srcRot = fmt.getInteger(MediaFormat.KEY_ROTATION);
+                            }
                         }
                         int dstIdx = muxer.addTrack(fmt);
                         indexMap.put(i, dstIdx);
@@ -736,6 +749,7 @@ public class ProVideoEditorActivity extends AppCompatActivity {
                         ? Math.max(500_000L, (long) (trimEndMs - trimStartMs) * 1000L)
                         : Math.max(1L, extEndUs - extStartUs);
                 int lastPct = -1;
+                long cutOriginUs = -1L;
                 while (true) {
                     info.offset = 0;
                     info.size = extractor.readSampleData(buf, 0);
@@ -744,14 +758,24 @@ public class ProVideoEditorActivity extends AppCompatActivity {
                     if (pts > extEndUs) break;
 
                     int srcTrack = extractor.getSampleTrackIndex();
+                    int sampleFlags = extractor.getSampleFlags();
+                    if (cutOriginUs < 0L) {
+                        boolean isSync = (sampleFlags & MediaExtractor.SAMPLE_FLAG_SYNC) != 0;
+                        boolean isPrimaryTrack = (srcVideoTrackIdx < 0 || srcTrack == srcVideoTrackIdx);
+                        if (isPrimaryTrack && (isSync || extStartUs <= 0L || pts >= extStartUs)) {
+                            cutOriginUs = pts;
+                        } else {
+                            extractor.advance();
+                            continue;
+                        }
+                    }
                     Integer dstTrack = indexMap.get(srcTrack);
-                    if (dstTrack != null && pts >= extStartUs) {
-                        info.presentationTimeUs = Math.max(0L, (long) ((pts - extStartUs) / speedVal));
-                        int sampleFlags = extractor.getSampleFlags();
+                    if (dstTrack != null && pts >= cutOriginUs) {
+                        info.presentationTimeUs = Math.max(0L, (long) ((pts - cutOriginUs) / speedVal));
                         info.flags = (sampleFlags & MediaExtractor.SAMPLE_FLAG_SYNC) != 0
                                 ? MediaCodec.BUFFER_FLAG_KEY_FRAME : 0;
                         muxer.writeSampleData(dstTrack, buf, info);
-                        int pct = (int) Math.min(99L, ((pts - extStartUs) * 100L) / spanBaseUs);
+                        int pct = (int) Math.min(99L, ((pts - cutOriginUs) * 100L) / spanBaseUs);
                         if (isMtsOrTsSource) pct = 50 + (pct / 2);
                         if (pct != lastPct) {
                             lastPct = pct;
