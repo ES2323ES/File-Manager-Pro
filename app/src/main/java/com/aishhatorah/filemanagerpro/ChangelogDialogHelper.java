@@ -2,7 +2,10 @@ package com.aishhatorah.filemanagerpro;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.Context;
+import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
 import android.text.style.ForegroundColorSpan;
@@ -17,11 +20,40 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import androidx.core.graphics.ColorUtils;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+
 /**
- * יומן שינויים בעיצוב זכוכית צפה מודרני עם חץ חזרה (SVG) בצד שמאל למעלה למסך האודות
- * וכרטיסיות מתרחבות עם אייקוני SVG נקיים.
+ * יומן שינויים דינאמי הנטען מתוך assets/changelog.json (המיוצר אוטומטית מתוך CHANGELOG.md).
+ * במצב מקופל מוצגים מספר הגירסה ותיאור מקוצר; בפתיחה מוצגים התיאור הכללי והתגיות
+ * "תכונות חדשות" ו-"תיקוני באגים" עם אייקון SVG ופירוט מסודר.
  */
 public class ChangelogDialogHelper {
+
+    public static final class ChangelogEntry {
+        public final String version;
+        public final String shortSummary;
+        public final String overview;
+        public final List<String> features;
+        public final List<String> fixes;
+
+        public ChangelogEntry(String version, String shortSummary, String overview,
+                              List<String> features, List<String> fixes) {
+            this.version = version;
+            this.shortSummary = shortSummary;
+            this.overview = overview;
+            this.features = features;
+            this.fixes = fixes;
+        }
+    }
 
     private static int dp(Activity activity, float value) {
         return Math.round(TypedValue.applyDimension(
@@ -31,13 +63,269 @@ public class ChangelogDialogHelper {
         ));
     }
 
+    public static List<ChangelogEntry> loadEntriesFromAssets(Context context) {
+        List<ChangelogEntry> list = new ArrayList<>();
+        if (context == null) return list;
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(
+                context.getAssets().open("changelog.json"), StandardCharsets.UTF_8))) {
+            StringBuilder sb = new StringBuilder();
+            String line;
+            while ((line = reader.readLine()) != null) {
+                sb.append(line).append('\n');
+            }
+            JSONObject root = new JSONObject(sb.toString());
+            JSONArray arr = root.optJSONArray("versions");
+            if (arr != null) {
+                for (int i = 0; i < arr.length(); i++) {
+                    JSONObject obj = arr.optJSONObject(i);
+                    if (obj == null) continue;
+                    String ver = obj.optString("version", "").trim();
+                    if (ver.isEmpty()) continue;
+                    String shortSum = obj.optString("short_summary", "").trim();
+                    String overview = obj.optString("overview", "").trim();
+                    List<String> feats = toStringList(obj.optJSONArray("features"));
+                    List<String> fixes = toStringList(obj.optJSONArray("fixes"));
+                    list.add(new ChangelogEntry(ver, shortSum, overview, feats, fixes));
+                }
+            }
+        } catch (Exception e) {
+            AppLogger.warn(context, "Changelog", "Failed loading changelog.json: " + e.getMessage());
+        }
+        return list;
+    }
+
+    public static ChangelogEntry findEntryByVersion(Context context, String targetVersion) {
+        List<ChangelogEntry> all = loadEntriesFromAssets(context);
+        if (all.isEmpty()) return null;
+        String normTarget = normalizeVersion(targetVersion);
+        if (normTarget.isEmpty()) return all.get(0);
+        for (ChangelogEntry entry : all) {
+            if (normalizeVersion(entry.version).equalsIgnoreCase(normTarget)) {
+                return entry;
+            }
+        }
+        return null;
+    }
+
+    public static String normalizeVersion(String raw) {
+        if (raw == null) return "";
+        String t = raw.trim();
+        while (t.startsWith("v") || t.startsWith("V")) {
+            t = t.substring(1).trim();
+        }
+        return t;
+    }
+
+    public static ChangelogEntry findEntryInChangelogMarkdown(String mdText, String targetVersion) {
+        List<ChangelogEntry> entries = parseChangelogMarkdown(mdText);
+        if (entries.isEmpty()) return null;
+        String norm = normalizeVersion(targetVersion);
+        if (norm.isEmpty()) return entries.get(0);
+        for (ChangelogEntry e : entries) {
+            if (normalizeVersion(e.version).equalsIgnoreCase(norm)) {
+                return e;
+            }
+        }
+        return null;
+    }
+
+    public static List<ChangelogEntry> parseChangelogMarkdown(String mdText) {
+        List<ChangelogEntry> versions = new ArrayList<>();
+        if (mdText == null || mdText.trim().isEmpty()) return versions;
+
+        String curVer = null;
+        StringBuilder shortBuf = new StringBuilder();
+        StringBuilder overviewBuf = new StringBuilder();
+        List<String> curFeatures = new ArrayList<>();
+        List<String> curFixes = new ArrayList<>();
+        String section = null;
+
+        java.util.regex.Pattern verPattern = java.util.regex.Pattern.compile("^##\\s+v?([0-9]+(?:\\.[0-9]+)+)\\s*$");
+        String[] lines = mdText.split("\\r?\\n");
+        for (String rawLine : lines) {
+            String stripped = rawLine.trim();
+            java.util.regex.Matcher mVer = verPattern.matcher(stripped);
+            if (mVer.matches()) {
+                if (curVer != null) {
+                    versions.add(new ChangelogEntry(
+                            curVer,
+                            shortBuf.toString().trim(),
+                            overviewBuf.toString().trim(),
+                            curFeatures,
+                            curFixes
+                    ));
+                }
+                curVer = mVer.group(1);
+                shortBuf = new StringBuilder();
+                overviewBuf = new StringBuilder();
+                curFeatures = new ArrayList<>();
+                curFixes = new ArrayList<>();
+                section = null;
+                continue;
+            }
+            if (curVer == null) continue;
+            if ("---".equals(stripped)) {
+                section = null;
+                continue;
+            }
+            if (stripped.startsWith("### ")) {
+                String heading = stripped.substring(4).trim();
+                if ("תיאור מקוצר".equals(heading)) {
+                    section = "short";
+                } else if ("תיאור כללי".equals(heading)) {
+                    section = "overview";
+                } else if ("תכונות חדשות".equals(heading)) {
+                    section = "features";
+                } else if ("תיקוני באגים".equals(heading)) {
+                    section = "fixes";
+                } else {
+                    section = null;
+                }
+                continue;
+            }
+            if (stripped.isEmpty()) continue;
+
+            if ("short".equals(section)) {
+                if (shortBuf.length() > 0) shortBuf.append(' ');
+                shortBuf.append(stripped);
+            } else if ("overview".equals(section)) {
+                if (overviewBuf.length() > 0) overviewBuf.append(' ');
+                overviewBuf.append(stripped);
+            } else if ("features".equals(section)) {
+                if (stripped.startsWith("- ") || stripped.startsWith("* ")) {
+                    curFeatures.add(stripped.substring(2).trim());
+                } else if (!curFeatures.isEmpty()) {
+                    int last = curFeatures.size() - 1;
+                    curFeatures.set(last, curFeatures.get(last) + " " + stripped);
+                }
+            } else if ("fixes".equals(section)) {
+                if (stripped.startsWith("- ") || stripped.startsWith("* ")) {
+                    curFixes.add(stripped.substring(2).trim());
+                } else if (!curFixes.isEmpty()) {
+                    int last = curFixes.size() - 1;
+                    curFixes.set(last, curFixes.get(last) + " " + stripped);
+                }
+            }
+        }
+        if (curVer != null) {
+            versions.add(new ChangelogEntry(
+                    curVer,
+                    shortBuf.toString().trim(),
+                    overviewBuf.toString().trim(),
+                    curFeatures,
+                    curFixes
+            ));
+        }
+        return versions;
+    }
+
+    /**
+     * מפענח גוף הערות שחרור שמגיע מ-GitHub Release (המיוצר מתוך CHANGELOG.md ע"י changelog_tool.py)
+     * לרשומת ChangelogEntry מלאה עם תיאור כללי, תכונות חדשות ותיקוני באגים.
+     */
+    public static ChangelogEntry parseSingleReleaseMarkdown(String rawMarkdown, String fallbackVersion) {
+        String ver = normalizeVersion(fallbackVersion);
+        if (rawMarkdown == null || rawMarkdown.trim().isEmpty()) {
+            return new ChangelogEntry(ver, "", "", new ArrayList<>(), new ArrayList<>());
+        }
+
+        // אם הטקסט הוא קטע בפורמט CHANGELOG.md המלא עם תיאור מקוצר/כללי
+        List<ChangelogEntry> directFull = parseChangelogMarkdown(rawMarkdown);
+        if (!directFull.isEmpty()) {
+            ChangelogEntry first = directFull.get(0);
+            if (!first.overview.isEmpty() || !first.features.isEmpty() || !first.fixes.isEmpty()) {
+                return first;
+            }
+        }
+
+        StringBuilder overviewBuf = new StringBuilder();
+        List<String> features = new ArrayList<>();
+        List<String> fixes = new ArrayList<>();
+        List<String> fallbackBullets = new ArrayList<>();
+        String section = "overview";
+
+        String[] lines = rawMarkdown.split("\\r?\\n");
+        for (String rawLine : lines) {
+            String stripped = rawLine.trim();
+            if (stripped.isEmpty() || "---".equals(stripped)) continue;
+            if (stripped.contains("SHA-256") || stripped.contains("Source.zip")
+                    || stripped.contains("הורדה ישירה") || stripped.contains("פרטים טכניים")
+                    || stripped.contains("פיתוח והנדסה") || stripped.contains("VersionCode:")) {
+                continue;
+            }
+            if (stripped.startsWith("## ")) {
+                java.util.regex.Matcher m = java.util.regex.Pattern
+                        .compile("v?([0-9]+(?:\\.[0-9]+)+)")
+                        .matcher(stripped);
+                if (m.find() && ver.isEmpty()) {
+                    ver = m.group(1);
+                }
+                section = "overview";
+                continue;
+            }
+            if (stripped.startsWith("### ")) {
+                String heading = stripped.substring(4).trim();
+                if (heading.contains("תכונות")) {
+                    section = "features";
+                } else if (heading.contains("תיקוני") || heading.contains("באגים")) {
+                    section = "fixes";
+                } else if (heading.contains("תיאור מקוצר")) {
+                    section = "ignore";
+                } else if (heading.contains("תיאור")) {
+                    section = "overview";
+                } else {
+                    section = "other";
+                }
+                continue;
+            }
+            if ("ignore".equals(section)) continue;
+
+            boolean isBullet = stripped.startsWith("- ") || stripped.startsWith("* ") || stripped.startsWith("• ");
+            String bulletText = isBullet ? stripped.substring(2).trim() : stripped;
+            if ("features".equals(section)) {
+                if (isBullet) features.add(bulletText);
+                else if (!features.isEmpty()) {
+                    int last = features.size() - 1;
+                    features.set(last, features.get(last) + " " + stripped);
+                }
+            } else if ("fixes".equals(section)) {
+                if (isBullet) fixes.add(bulletText);
+                else if (!fixes.isEmpty()) {
+                    int last = fixes.size() - 1;
+                    fixes.set(last, fixes.get(last) + " " + stripped);
+                }
+            } else if ("overview".equals(section) && !isBullet) {
+                if (overviewBuf.length() > 0) overviewBuf.append(' ');
+                overviewBuf.append(stripped);
+            } else if (isBullet) {
+                fallbackBullets.add(bulletText);
+            }
+        }
+
+        if (features.isEmpty() && fixes.isEmpty() && !fallbackBullets.isEmpty()) {
+            features.addAll(fallbackBullets);
+        }
+        return new ChangelogEntry(ver, "", overviewBuf.toString().trim(), features, fixes);
+    }
+
+    private static List<String> toStringList(JSONArray arr) {
+        List<String> out = new ArrayList<>();
+        if (arr == null) return out;
+        for (int i = 0; i < arr.length(); i++) {
+            String item = arr.optString(i, "").trim();
+            if (!item.isEmpty()) {
+                out.add(item);
+            }
+        }
+        return out;
+    }
+
     public static void show(Activity activity) {
         int theme = PrefsManager.getThemeMode(activity);
         int textPrimary = ThemeHelper.getPrimaryTextColor(activity, theme);
         int textSecondary = ThemeHelper.getSecondaryTextColor(activity, theme);
         int accent = ThemeHelper.getAccentColor(activity, theme);
-        int divider = ThemeHelper.getDividerColor(activity, theme);
-        int subtleBg = ThemeHelper.getBgColor(activity, theme);
+        boolean dark = ThemeHelper.isDarkSurface(activity, theme);
 
         ScrollView scroll = new ScrollView(activity);
         scroll.setFillViewport(true);
@@ -51,7 +339,7 @@ public class ChangelogDialogHelper {
                 .setView(scroll)
                 .create();
 
-        // שורת כותרת: חץ חזרה (SVG, ללא מסגרת) בצד שמאל למעלה לחזרה למסך האודות
+        // שורת כותרת: חץ חזרה (SVG) בצד שמאל למעלה
         LinearLayout headerRow = new LinearLayout(activity);
         headerRow.setOrientation(LinearLayout.HORIZONTAL);
         headerRow.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
@@ -59,7 +347,8 @@ public class ChangelogDialogHelper {
         headerRow.setPadding(dp(activity, 2), 0, dp(activity, 4), dp(activity, 12));
 
         ImageButton btnBackTopLeft = ThemeHelper.createBorderlessSvgButton(
-                activity, R.drawable.ic_arrow_back, accent, "חזרה לאודות", 38, 8, v -> dialog.dismiss());
+                activity, R.drawable.ic_arrow_back, accent,
+                activity.getString(R.string.cd_back_to_about), 38, 8, v -> dialog.dismiss());
         btnBackTopLeft.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
         headerRow.addView(btnBackTopLeft);
 
@@ -78,16 +367,19 @@ public class ChangelogDialogHelper {
         LinearLayout headerText = new LinearLayout(activity);
         headerText.setOrientation(LinearLayout.VERTICAL);
         TextView tvHeader = new TextView(activity);
-        tvHeader.setText("יומן שינויים");
+        tvHeader.setText(activity.getString(R.string.about_changelog));
         tvHeader.setTextSize(ThemeHelper.spScaled(activity, 17.5f));
         tvHeader.setTypeface(Typeface.DEFAULT_BOLD);
         tvHeader.setTextColor(textPrimary);
+        ThemeHelper.applySmartRtlText(tvHeader);
         headerText.addView(tvHeader);
 
         TextView tvSub = new TextView(activity);
-        tvSub.setText("File Manager Pro");
+        tvSub.setText(ThemeHelper.formatBidiRtlText(
+                activity.getString(R.string.app_name) + " " + BuildConfig.VERSION_NAME));
         tvSub.setTextSize(ThemeHelper.spScaled(activity, 12.5f));
         tvSub.setTextColor(textSecondary);
+        ThemeHelper.applySmartRtlText(tvSub);
         headerText.addView(tvSub);
 
         rightTitleGroup.addView(headerText);
@@ -96,297 +388,50 @@ public class ChangelogDialogHelper {
         headerRow.addView(rightTitleGroup, rightLp);
         outer.addView(headerRow);
 
-        // ===================== גירסה 0.3.86 =====================
-        SpannableStringBuilder v386 = new SpannableStringBuilder();
-        appendBullet(v386, "חלון התקדמות אוניברסלי עם ביטול וחזרה מהתראה: ", accent,
-                "חלון התקדמות אחיד לכל פעולות הקבצים, הדחיסה והחילוץ, עריכת/חיתוך וידאו, שמע, תמונות ו-GIF — הכולל כפתור 'ביטול' לצד 'הסתר' ופתיחה מחדש בלחיצה על ההתראה בווילון.", textPrimary);
-        appendBullet(v386, "\n\nזיהוי מיידי ל-USB OTG ואישור חילוץ עם בחירת מיקום: ", accent,
-                "זיהוי חי ומיידי בעת חיבור וניתוק של כונני USB OTG וכרטיסי SD במסך הבית ובסייר הקבצים, וחלון אישור חדש לפני חילוץ ארכיונים המציג כמה קבצים יחולצו עם אפשרויות ביטול, חילוץ כאן או בחירת מיקום.", textPrimary);
-        appendBullet(v386, "\n\nפתיחת קובצי .tok (תוכנת העימוד) ושיפור יסודי של מנוע ה-GIF: ", accent,
-                "תמיכה בפתיחת קובצי .tok (צמד JSON דחוסים של מניפסט, הגדרות וטקסט) מתוך מציג המסמכים, ושדרוג פירוק ויצירת ה-GIF עם דחיסת LZW אמיתית, פלטת צבעים אדפטיבית, תמיכה בשקיפות ודיאלוג הגדרות איכות/מהירות.", textPrimary);
-        appendBullet(v386, "\n\nאייקונים משודרגים, מסך אודות נקי, רשיון שימוש אישי והקטנת APK: ", accent,
-                "אייקוני קטגוריות רב-גוניים ואחידים במסך הבית, עיצוב נקי ומסודר למסך האודות, החלפת המדריך ל'מדריך ורשיון שימוש' (שימוש אישי ולא מסחרי בלבד — לשימוש מסחרי נדרש אישור בכתב), סידור מספרי הגירסאות ביומן והקטנת משקל ה-APK אל מתחת ל-15 מ״ב.", textPrimary);
-
-        addCollapsibleVersionCard(outer, activity, true,
-                "גירסה 0.3.86", "הגירסה הנוכחית • התקדמות וביטול בכל הפעולות, USB מיידי, .tok, חילוץ ו-GIF",
-                accent, textPrimary, textSecondary, subtleBg, divider, v386);
-
-        // ===================== גירסה 0.3.85 =====================
-        SpannableStringBuilder v385 = new SpannableStringBuilder();
-        appendBullet(v385, "מציגים חדשים, תצוגה מקדימה ואייקונים לכל קובץ: ", accent,
-                "תצוגה מקדימה אמיתית לאייקוני SVG עם תיקון מצב המחוות בצפייה, מציג גופנים מובנה (.ttf/.otf/.ttc), צביעת תחביר משודרגת לכל שפה ואייקונים ייעודיים לקובצי BIN/IMG/ISO, EXE/DLL ומסדי נתונים.", textPrimary);
-        appendBullet(v385, "\n\nשדרוג אפליקציות, גיבויים ובדיקת גירסה לחבילות מפוצלות: ", accent,
-                "לשונית אפליקציות עם שתי כרטיסיות קבועות ('קבצי APK במכשיר' ו'אפליקציות מותקנות') ובועת סינון 'הצג גם מערכת', מיון לפי זמן התקנה/עדכון, גיבוי ברירת מחדל ל-backups/apps בכרטיס ה-SD עם תג גיבוי על סמל האפליקציה (ירוק לעדכני ואדום לגיבוי ישן), ובדיקת גירסה גם ל-APK ואפליקציות מפוצלות.", textPrimary);
-        appendBullet(v385, "\n\nחיתוך תמונות חופשי, חיפוש ממוקד, אבחון וממשק RTL ורוחב מושלם: ", accent,
-                "אחיזת קצוות ופינות לחיתוך חופשי בעורך התמונות, חיפוש המוגבל לתיקייה או לקטגוריה הפעילה, ייצוא יומן אבחון ושגיאות לקובץ, מניעת חיתוך כרטיסים בווילון הבחירה המרובה, סידור ועידון ההגדרות, יישור Smart RTL חכם גם לאנגלית והתאמה מלאה למסכים קטנים ולמסכים לרוחב (כולל בקרי רחפן DJI).", textPrimary);
-
-        addCollapsibleVersionCard(outer, activity, false,
-                "גירסה 0.3.85", "תצוגת SVG וגופנים, גיבוי ואפליקציות, Smart RTL ומסכי רוחב",
-                accent, textPrimary, textSecondary, subtleBg, divider, v385);
-
-        // ===================== גירסה 0.3.81 =====================
-        SpannableStringBuilder v381 = new SpannableStringBuilder();
-        appendBullet(v381, "מציגי PDF ותמונות צפים ללא הבהוב וללא פס תחתון: ", accent,
-                "סרגלים צפים על כל המסך עם הסתרה והחזרה בלחיצה במרכז המסך במציג ה-PDF, ביטול חלונית הטעינה במעבר בין עמודים למניעת הבהוב, והיעלמות הפס הלבן בתחתית במציג ה-PDF ובמציג התמונות.", textPrimary);
-        appendBullet(v381, "\n\nשדרוגי הגדרות, גרירה ידנית, SD/USB צף וגיבוי APKS מפוצל: ", accent,
-                "שילוב כל ההגדרות בתוך הקטגוריות המתאימות, החזרת סידור הקטגוריות בגרירה ידנית במקום חיצים בתוך ההגדרות, תפריט הוצאה בטוחה צף לכרטיס SD ו-USB שאינו דוחף אריחים, ותמיכה מלאה בגיבוי ושיתוף של אפליקציות מפוצלות לחבילת .apks.", textPrimary);
-        appendBullet(v381, "\n\nארגון מחדש של הקוד, שילוב תיקוני MTS/תצוגה מקדימה ומדריך מעודכן: ", accent,
-                "פיצול הקוד למודולים מסודרים (viewer, browser, settings), שילוב תיקוני MTS/M2TS ותצוגת מקדימה ללא מריחה, עדכון המדריך ובדיקות יחידה מלאות.", textPrimary);
-
-        addCollapsibleVersionCard(outer, activity, false,
-                "גירסה 0.3.81", "שדרוג PDF/תמונות צף, גיבוי .apks, גרירת הגדרות וסידור הקוד",
-                accent, textPrimary, textSecondary, subtleBg, divider, v381);
-
-        // ===================== גירסה 0.3.8 =====================
-        SpannableStringBuilder v38 = new SpannableStringBuilder();
-        appendBullet(v38, "מסך הגדרות חדש ומקצועי באקורדיונים מתרחבים: ", accent,
-                "חלוקה לכרטיסיות זכוכית מרווחות עם תיאור תמציתי ואייקוני SVG, פירוט והדלקה/כיבוי של כל מחווה בנפרד, בחירת רקע וטשטוש מתוך מראה, סידור קטגוריות מסך הבית ומיון ברירת מחדל מוטמעים במקום.", textPrimary);
-        appendBullet(v38, "\n\nשדרוג ביצועים, טעינה אסינכרונית, PDF ו-APK: ", accent,
-                "האצת סריקה ומיון של כרטיסי זיכרון ותיקיות עמוסות, חלונית טעינה עם כפתור 'ביטול' צף לפתיחת מסמכים/קוד/PDF כבדים, דפדוף אנכי וחיצי ניווט מונפשים ב-PDF, תצוגת פרטי APK נקייה ופתיחה ישירה של קבצי המקור ללא לשוניות.", textPrimary);
-        appendBullet(v38, "\n\nשיפורי מיון, בחירה מרובה ובועת השמע: ", accent,
-                "זכירת מיון עצמאית לכל תיקייה, שליטה בתמונות ממוזערות לתיקיות ובניווט החזרה מבועת המוזיקה, אנימציית משיכה רציפה מהבועה לנגן המלא, ושדרוג וילון הבחירה המרובה בהחלקה.", textPrimary);
-
-        addCollapsibleVersionCard(outer, activity, false,
-                "גירסה 0.3.8", "שדרוג הגדרות, ביצועים, PDF, MTS ותצוגה מקדימה",
-                accent, textPrimary, textSecondary, subtleBg, divider, v38);
-
-        // ===================== גירסה 0.3.71 =====================
-        SpannableStringBuilder v371 = new SpannableStringBuilder();
-        appendBullet(v371, "תיקון מלא של נגן האודיו והשמע: ", accent,
-                "ביטול חסימת הניגון הכפויה במצבי \"נא לא להפריע\"/השתקה ב-AudioPlayerManager ובנגן הווידאו, ותיקון קריאת setPlaybackParams ב-MediaPlayer לפני תחילת הניגון.", textPrimary);
-        appendBullet(v371, "\n\nתיקון תקיעות נגינת וידאו MTS/M2TS: ", accent,
-                "החזרת הדגל FLAG_ALLOW_NON_IDR_KEYFRAMES ב-SeekableTsExtractor, תיקון לחיצת הפעלה בזמן הכנת הווידאו והפעלת מנגנון הגיבוי של MTS, ואיזון חוצץ הקריאה וההשמעה לפתיחה ודילוג חלקים.", textPrimary);
-
-        addCollapsibleVersionCard(outer, activity, false,
-                "גירסה 0.3.71", "תיקון אודיו ווידאו MTS",
-                accent, textPrimary, textSecondary, subtleBg, divider, v371);
-
-        // ===================== גירסה 0.3.7 =====================
-        SpannableStringBuilder v37 = new SpannableStringBuilder();
-        appendBullet(v37, "תיקון יסודי של נגינת וידאו MTS/M2TS (מהשורש): ", accent,
-                "מניעת סימון פריימי P/B כ-Keyframe ב-SeekableTsExtractor, שמירת סדר תצוגה של B-frames עם הזרקת תיבת ctts ומיפוי שמע MP2/AC-3/LPCM בחותך ובמנרמל, הגדלת מאגר ה-TS ל-50 שניות וביטול פיענוח מקבילי שגרם לגמגומים.", textPrimary);
-        appendBullet(v37, "\n\nמיון טבעי (מספרים ואז עברית), ראש תיקייה ופס גלילה 1.5 שניות: ", accent,
-                "תיקיות וקבצים המתחילים במספר ממוינים לפני עברית ואנגלית בסדר מספרי טבעי (2 לפני 10), כניסה לתיקייה נפתחת תמיד מראש הרשימה, וקו ההרצה בצד ימין מופיע בגלילה ונעלם אוטומטית לאחר 1.5 שניות.", textPrimary);
-        appendBullet(v37, "\n\nחזרה מהשורה החכמה לתיקיית האודיו, תמונות רשת וכרטיסיות אחסון: ", accent,
-                "יציאה ממסך האודיו שנפתח דרך השורה החכמה מחזירה ישירות לתיקיית השמע שממנה נוגן הקובץ ומשם אחורה צעד-אחר-צעד, שוחזרו תצוגת הפריט הראשון ועיגול הניגון התכלת בתיקיות תמונות/סירטונים ולשונית ההוצאה הבטוחה בלחיצה על האחסון החיצוני.", textPrimary);
-        appendBullet(v37, "\n\nוילונות צד מזכוכית, עורך קוד ותמונות מחודש ושיפורי ממשק (PR #3): ", accent,
-                "וילונות צד מונפשים לתפריטי המבורגר, בחירה מרובה בהחלקה לצד, תצוגת Markdown כברירת מחדל וחיפוש/החלפה משולב בעורך הקוד, נקודות 5% בפסי התקדמות, סיבוב תור גרירה באודיו, וסידור פורמט הגירסה במסך האודות.", textPrimary);
-
-        addCollapsibleVersionCard(outer, activity, false,
-                "גירסה 0.3.7", "מיון טבעי, שדרוגי PR #3 ושיפורי ממשק",
-                accent, textPrimary, textSecondary, subtleBg, divider, v37);
-
-        // ===================== גירסה 0.3.6 =====================
-        SpannableStringBuilder v36 = new SpannableStringBuilder();
-        appendBullet(v36, "חיפוש מיידי מבוסס SQLite (WAL) בכל האחסון והכוננים: ", accent,
-                "מנוע אינדוקס מקומי FileIndexDatabase לחיפוש מהיר בקובצי המכשיר, כרטיס SD ו-USB OTG.", textPrimary);
-        appendBullet(v36, "\n\nשילוב USB OTG, מצב PiP וייצוב נגן TS/MTS: ", accent,
-                "תמיכה ב-Picture-in-Picture לווידאו, תיקון זיהוי וייצוא MTS/M2TS, כפתור איפוס לטשטוש הרקע והצגת מונה זמן בשורה החכמה.", textPrimary);
-
-        addCollapsibleVersionCard(outer, activity, false,
-                "גירסה 0.3.6", "אינדקס חיפוש SQLite, PiP ושיפורי MTS/OTG",
-                accent, textPrimary, textSecondary, subtleBg, divider, v36);
-
-        // ===================== גירסה 0.3.5 =====================
-        SpannableStringBuilder v35 = new SpannableStringBuilder();
-        appendBullet(v35, "רקע מותאם אישית, ממשק זכוכית שקופה וערכות נושא מאוזנות: ", accent,
-                "בחירת תמונת רקע עם שליטה מדויקת בעוצמת הטשטוש והבהירות, כותרות זכוכית שקופה מעוגלות בכל המסכים, טבלה מאוזנת של 12 ערכות נושא ב-3 שורות אחידות, וכפתור איפוס מהיר לגודל הטקסט תוך שמירה על מיקום הגלילה.", textPrimary);
-        appendBullet(v35, "\n\nשדרוג פסי התקדמות, נגני מדיה ומסכי צפייה: ", accent,
-                "פסי התקדמות עבים ומעוגלים עם סמן עומד מיושר, גלי תנועה חלקים הנעים לאחור בנגני הווידאו והשמע, מציג תמונות על כל המסך עם אייקונים נקיים מעל רקע שקוף למחצה, כותרת וידאו המותאמת לשורת הסטטוס, תצוגות הרצה 2x ו-10 שניות נקיות ללא אימוג'ים, ומציג PDF מוגדל עם חיצי דפדוף.", textPrimary);
-        appendBullet(v35, "\n\nעורך ודחיסת וידאו, חותכי מדיה וניהול קבצים מתקדם: ", accent,
-                "הוספת אפשרויות הפחתת משקל והמרת איכות וידאו בעורך ובחותך הווידאו, בחירת קובצי שמע ווידאו לחיתוך ישירות מתוך קטגוריות האפליקציה, מציג ארכיונים נקי עם בקשת סיסמה אוטומטית ואייקון שיתוף, מנתח מבנה APK, ואייקון דחיסה אחיד ומאוזן בסרגל הבחירה המרובה.", textPrimary);
-        appendBullet(v35, "\n\nתיקוני יציבות, גודל אייקונים ודיוק סורק הקבצים: ", accent,
-                "הגדלת אייקוני הבית והקטגוריות, שיפור ביצועי דחיסת קבצים ומניעת חריגות זיכרון בארכיונים גדולים, הוספת .nomedia לסל המיחזור, דיוק מונה הנפחים בסורק האחסון, ושדרוג הדיאלוגים ומדריך המשתמש.", textPrimary);
-
-        addCollapsibleVersionCard(outer, activity, false,
-                "גירסה 0.3.5", "עיצוב זכוכית, ערכות נושא, דחיסת וידאו ושיפורי ממשק",
-                accent, textPrimary, textSecondary, subtleBg, divider, v35);
-
-        // ===================== גירסה 0.3.4 =====================
-        SpannableStringBuilder v34 = new SpannableStringBuilder();
-        appendBullet(v34, "התאמת צבעים מלאה וצבעים וערכות נושא חדשות: ", accent,
-                "12 ערכות נושא ו-16 צבעים לבחירה בהגדרות; התאמת צבע אייקוני התיקיות, המתגים, הכניסה המהירה ושאר האייקונים הרלוונטיים לצבע שנבחר (תוך שמירה על לוגו האפליקציה המקורי).", textPrimary);
-        appendBullet(v34, "\n\nרשימות ותצוגת תיקיות נקייה וללא ריבועים: ", accent,
-                "הסרת המלבנים סביב התיקיות והחלפתם בפסים דקים להפרדה בכל תצוגות הרשימה והרשת, תיקון מניעת חפיפה של שורות בגלילה מהירה, ואייקוני וידאו/תמונה לתיקיות מקובצות בקטגוריות סירטונים ותמונות.", textPrimary);
-        appendBullet(v34, "\n\nנגני מדיה, מחוות החלקה והתקדמות העתקה: ", accent,
-                "תפריט + ומהירות נקיים ללא ריבועים, עידון הגלים בפס ההתקדמות והפיכתו לפס רציף בעצירה, החלקה אופקית להרצת שניות עם מונה נקי במרכז, החלקה אנכית באודיו למעבר בין רצועות, השורה החכמה מותאמת לעטיפת האודיו, פתיחת וידאו במצב מוכן עם כפתור ההפעלה התכלת במרכז, וחלון התקדמות ברור להעתקה והעברה.", textPrimary);
-        appendBullet(v34, "\n\nחיפוש משופר, התראות וליטושים: ", accent,
-                "חיפוש לפי כל ספרה, אות או מחרוזת מכל מקום בשם הקובץ כולל תת-תיקיות, שמירת חיפושים אחרונים עם אייקון חיפוש חוזר, שימוש באייקון האפליקציה בהתראות, ותיקון נוסח הודעת העדכון.", textPrimary);
-
-        addCollapsibleVersionCard(outer, activity, false,
-                "גירסה 0.3.4", "התאמת צבעים מלאה, רשימות נקיות ונגנים משודרגים",
-                accent, textPrimary, textSecondary, subtleBg, divider, v34);
-
-        // ===================== גירסה 0.3.3 =====================
-        SpannableStringBuilder v33 = new SpannableStringBuilder();
-        appendBullet(v33, "מסך אודיו מחודש ואחיד המותאם לעטיפת השמע: ", accent,
-                "רקע אחיד ונקי ללא מלבנים סביב הכותרת, העטיפה או הכלים; התאמת צבעי המסך והנגן אוטומטית לצבעי עטיפת האלבום (כאשר קיימת); שם קובץ יציב ללא ריצוד; כפתורי חזרה ושיתוף באייקון בלבד ללא מסגרות; זמן נוכחי, קו מפריד ואורך כולל בצבע אחיד.", textPrimary);
-        appendBullet(v33, "\n\nפס התקדמות בצורת גלים (באודיו ובווידאו) וארגון מחדש של כפתורי השמע: ", accent,
-                "סרגל גלי חלק ורספונסיבי בשני הנגנים, הסרת העיגולים סביב פקדי השליטה והחזרה, ושורה תחתונה נקייה עם אייקון + בצד ימין (תור, טיימר שינה, אקולייזר וחותך אודיו), אייקון מהירות בלבד במרכז ואייקון חזרה בצד שמאל.", textPrimary);
-        appendBullet(v33, "\n\nליטוש מדריך למשתמש ומסך הבית: ", accent,
-                "כותרת אחידה במדריך למשתמש בסגנון יומן השינויים, והסרת הריבועים סביב אייקוני ההגדרות והאודות במסך הראשי.", textPrimary);
-
-        addCollapsibleVersionCard(outer, activity, false,
-                "גירסה 0.3.3", "מסך אודיו מותאם לעטיפה, פס גלים ועדכוני ממשק",
-                accent, textPrimary, textSecondary, subtleBg, divider, v33);
-
-        // ===================== גירסה 0.3.2 =====================
-        SpannableStringBuilder v32 = new SpannableStringBuilder();
-        appendBullet(v32, "תמונה צלולה, חלקה וללא ריצודים בכל פורמט כולל MTS: ", accent,
-                "שדרוג תצוגת החומרה (RGBA_8888 + מטריצת GPU אחידה), מאגרי טעינה יציבים ב-ExoPlayer, קריאה מהירה מוגדלת מזרם ה-MTS (384KB), ניטור אוטומטי של דילוג פריימים, וביטול ריענון מיותר של סרגלי הווידאו למניעת הבהובים וריצודים.", textPrimary);
-        appendBullet(v32, "\n\nזום חד מכל נקודה במסך (עד פי 20): ", accent,
-                "צביטה והגדלה חדה מכל פינה וצד בסרטון (ולא רק מהמרכז) תוך שמירה על חדות מקסימלית וללא פגיעה באיכות התמונה.", textPrimary);
-        appendBullet(v32, "\n\nממשק מסך וידאו משודרג ונקי: ", accent,
-                "הסתרת פקדים אוטומטית עם פתיחת הווידאו והחזרה בהקשה; כותרת יציבה ומלאה למעלה ללא ריצוד; עיגול הפעלה תכלת יחיד במרכז; כפתור נעילה מעל פס ההתקדמות ושחרור בתחתית המסך; אייקונים נקיים ללא טקסט ומסגרות (כולל חזרה, אפשרויות ומהירות), וסידור כפתורי ניווט, סיבוב מסך, השמעה אקראית, מתיחה והתאמה למסך, קפיצות 10 שניות וחזרה.", textPrimary);
-
-        addCollapsibleVersionCard(outer, activity, false,
-                "גירסה 0.3.2", "וידאו צלול ללא ריצוד, זום מכל צד וממשק וידאו משופר",
-                accent, textPrimary, textSecondary, subtleBg, divider, v32);
-
-        // ===================== גירסה 0.3.1 =====================
-        SpannableStringBuilder v31 = new SpannableStringBuilder();
-        appendBullet(v31, "חותך הווידאו תומך כעת במלואו בקבצי MTS / M2TS / TS: ", accent,
-                "מנוע המרה וחיתוך מובנה (Pure Java ללא תלויות חיצוניות) המאפשר בחירה, תצוגה מקדימה וחיתוך חלק של קבצי MTS ל-MP4 תקני ישירות מכל טווח זמן, כולל שמירה על אודיו מסונכרן.", textPrimary);
-        appendBullet(v31, "\n\nתיקון יסודי של פס ההתקדמות וקפיצות חוזרות להתחלה ב-MTS: ", accent,
-                "שמירת משך הסרטון ואמידת אורך עמידה גם כשחותמות PCR מתאפסות באמצע הקובץ, הסרת פיצול שדות שפגע בפריימים שזורים, ומנגנון נרמול אוטומטי ל-MP4 זמני חלק בכל מקרה של זרם עם איפוסי PTS חוזרים.", textPrimary);
-
-        addCollapsibleVersionCard(outer, activity, false,
-                "גירסה 0.3.1", "חותך וידאו MTS ותיקון פס ההתקדמות",
-                accent, textPrimary, textSecondary, subtleBg, divider, v31);
-
-        // ===================== גירסה 0.3.0 =====================
-        SpannableStringBuilder v30 = new SpannableStringBuilder();
-        appendBullet(v30, "תיקון מלא לקבצי וידאו MTS / M2TS ולפס ההתקדמות: ", accent,
-                "זיהוי מורחב של זרמי 192-byte BDAV ו-204-byte, תיעדוף ישיר של מחלץ MPEG-TS למניעת שגיאות קריאה או בקשות למפענח חיצוני, חישוב אורך ודילוג חלק מיושר לפאקטים בפס ההתקדמות והתאוששות אוטומטית מקודק שמע לא נתמך.", textPrimary);
-        appendBullet(v30, "\n\nסרגל עליון נקי באייקונים בלבד: ", accent,
-                "כפתורי ההגדרות והאודות בצדדים מוצגים עם אייקון בלבד וללא טקסט מיותר.", textPrimary);
-
-        addCollapsibleVersionCard(outer, activity, false,
-                "גירסה 0.3.0", "זיהוי MTS מתקדם ואייקונים נקיים",
-                accent, textPrimary, textSecondary, subtleBg, divider, v30);
-
-        // ===================== גירסה 0.2.9 =====================
-        SpannableStringBuilder v29 = new SpannableStringBuilder();
-        appendBullet(v29, "מנוע וידאו Media3 ExoPlayer ותמיכה מלאה בקבצי MTS / M2TS (AVCHD): ", accent,
-                "שדרוג נגן הווידאו למנוע Media3 ExoPlayer עם מנרמל זרם 192-byte BDAV ללא קובץ זמני, סריקת PCR מורחבת לדילוג מדויק ומהיר, יחס תצוגה SAR נכון (16:9), תמונות ממוזערות גם ל-MTS, שליטה מלאה בכל הפורמטים (MTS/M2TS/TS/MKV/AVI/MOV/WebM/MP4) ומסך צפייה נקי ללא כפתור עורך מיותר.", textPrimary);
-        appendBullet(v29, "\n\nטעינה מיידית בכל הקטגוריות (פי 50–100 מהר יותר): ", accent,
-                "מנוע אינדוקס מהיר מבוסס MediaStore SQLite עם שמירת מטמון מלא של הקטגוריות, חישוב מטא-דאטה מקדים למיון מהיר וביטול סריקות כפולות בחזרה למסך.", textPrimary);
-        appendBullet(v29, "\n\nתיקון ניסוח הודעת 'האפליקציה מעודכנת': ", accent,
-                "טקסט ברור, מדויק ואחיד בהודעה שהאפליקציה מעודכנת לגרסה האחרונה וטיפול נקי בשגיאות תקשורת זמניות.", textPrimary);
-
-        addCollapsibleVersionCard(outer, activity, false,
-                "גירסה 0.2.9", "נגן Media3, טעינה מהירה ותיקון בדיקת עדכונים",
-                accent, textPrimary, textSecondary, subtleBg, divider, v29);
-
-        // ===================== גירסה 0.2.8 =====================
-        SpannableStringBuilder v28 = new SpannableStringBuilder();
-        appendBullet(v28, "שחזור עיצוב נקי, ערכות נושא מותאמות וגודל תצוגה: ", accent,
-                "ממשק מינימליסטי ורספונסיבי לכל מסך, ערכות נושא (כולל שחור עמוק AMOLED, אוקיינוס, יער ומערכת דינאמית), בחירת צבע מרכזי וסקאלת גודל תצוגה.", textPrimary);
-        appendBullet(v28, "\n\nתפריט המבורגר, בחירה מרובה, Breadcrumbs ושינוי שם אצווה: ", accent,
-                "תפריט המבורגר מרוכז עם מיון (כולל תאריך יצירה), סייר נתיב לחיץ, בחירה מרובה עם פעולות שיתוף/העתקה/העברה/מחיקה/שינוי שם אוטומטי והתראות התקדמות.", textPrimary);
-        appendBullet(v28, "\n\nעורך קוד מתקדם, Markdown, SVG וקבצי גיבוי .bak: ", accent,
-                "מספור שורות, Undo/Redo, חיפוש והחלפה, צביעת תחביר (Java/Kotlin/Python/JSON/XML/JS/TS/SQL/HTML/CSS), עטיפת שורות, תצוגת SVG וקבצי גיבוי אוטומטיים.", textPrimary);
-        appendBullet(v28, "\n\nמנהל ארכיונים מלא (ZIP+סיסמה / TAR / TAR.GZ / GZ): ", accent,
-                "פתיחה ויצירת ארכיונים במספר פורמטים כולל הצפנה בסיסמה, צפייה פנימית בקבצים בתוך ארכיון, הוספה, עריכה ומחיקת פריטים מתוכו.", textPrimary);
-        appendBullet(v28, "\n\nתמיכה מלאה ב-GIF, עורך וידאו Pro, מחוות נגן, אקולייזר, טפט ו-OTG: ", accent,
-                "הפעלת GIF מונפש וכלי יצירת/פירוק GIF, טיימר שינה ואקולייזר בנגן, מצב מחוות אוטומטי (הרצה כפולה בלחיצה ארוכה), קביעת טפט בחיתוך, זיהוי USB OTG ומנתח קוד ה-APK.", textPrimary);
-        appendBullet(v28, "\n\nתמיכה מאובטחת בנטפרי, יומן אבחון ומטמון מהיר: ", accent,
-                "אימות תעודת משתמש מוגבל ל-GitHub בלבד, זיכרון מטמון מהיר לתיקיות, חיבור USB OTG, מדריך למשתמש ודיווח תקלות נקי מפרטים מזהים.", textPrimary);
-
-        addCollapsibleVersionCard(outer, activity, false,
-                "גירסה 0.2.8", "עיצוב נקי, נטפרי, ארכיונים ועורך קוד מתקדם",
-                accent, textPrimary, textSecondary, subtleBg, divider, v28);
-
-        // ===================== גירסה 0.2.7 =====================
-        SpannableStringBuilder v27 = new SpannableStringBuilder();
-        appendBullet(v27, "תצוגת מדיה נקייה ומסך מלא בסיבוב: ", accent,
-                "הצגה נקייה בהקשה, סיבוב מלא לוידאו, דפדוף בין תמונות, זום עמוק ופס הרצה מהיר בצד ימין.", textPrimary);
-        appendBullet(v27, "\n\nהתקנת חבילות APKX / APK+ וזיהוי גירסה חדשה: ", accent,
-                "תמיכה בכל חבילות ההתקנה והתרעה כשמותקנת גירסה חדשה יותר במכשיר.", textPrimary);
-        addCollapsibleVersionCard(outer, activity, false,
-                "גירסה 0.2.7", "תצוגת מדיה, פס גלילה מהיר ומתקין אוניברסלי",
-                accent, textPrimary, textSecondary, subtleBg, divider, v27);
-
-        // ===================== גירסה 0.2.6 =====================
-        SpannableStringBuilder v26 = new SpannableStringBuilder();
-        appendBullet(v26, "תיקיות רשת למדיה ועריכת טקסט בנגיעה: ", accent,
-                "תצוגת רשת לקטגוריות תמונות וסירטונים לפי תיקיות, בחירת רשת/רשימה לכל קטגוריה בהגדרות וניקוי כותרות.", textPrimary);
-        addCollapsibleVersionCard(outer, activity, false,
-                "גירסה 0.2.6", "תיקיות רשת ועורך טקסט מהיר",
-                accent, textPrimary, textSecondary, subtleBg, divider, v26);
-
-        // ===================== גירסה 0.2.5 =====================
-        SpannableStringBuilder v25 = new SpannableStringBuilder();
-        appendBullet(v25, "נגן אודיו משודרג, התראות מדיה ומתקין אוניברסלי: ", accent,
-                "פס התקדמות משמאל לימין, מונה שירים בתיקייה, עדכון עצמאי מאפליקציה ואייקוני ZIP/טקסט.", textPrimary);
-        addCollapsibleVersionCard(outer, activity, false,
-                "גירסה 0.2.5", "נגן אודיו, אייקונים מותאמים ועדכונים",
-                accent, textPrimary, textSecondary, subtleBg, divider, v25);
-
-        // ===================== גירסה 0.2.4 =====================
-        SpannableStringBuilder v24 = new SpannableStringBuilder();
-        appendBullet(v24, "אייקונים אמיתיים ומיני-נגן ברקע: ", accent,
-                "תמונות ממוזערות לקבצים, עורכי תמונות ווידאו, וניגון שמע ברקע.", textPrimary);
-        addCollapsibleVersionCard(outer, activity, false,
-                "גירסה 0.2.4", "עורכי מדיה וניגון ברקע",
-                accent, textPrimary, textSecondary, subtleBg, divider, v24);
-
-        // ===================== גירסה 0.2.3 & 0.2.2 =====================
-        SpannableStringBuilder v22 = new SpannableStringBuilder();
-        appendBullet(v22, "גירסה 0.2.3: ", accent,
-                "מנוע מדיה וארכיוני ZIP מובנים, תיקיות בעברית תחילה וסל מיחזור מוגן.", textPrimary);
-        appendBullet(v22, "\nגירסה 0.2.2: ", accent,
-                "השקת האפליקציה — מסך בית בעברית מלאה, ערכות נושא ומנתח אחסון.", textPrimary);
-        addCollapsibleVersionCard(outer, activity, false,
-                "גירסאות 0.2.2 – 0.2.3", "השקת האפליקציה והתשתית הראשונית",
-                accent, textPrimary, textSecondary, subtleBg, divider, v22);
+        List<ChangelogEntry> entries = loadEntriesFromAssets(activity);
+        if (entries.isEmpty()) {
+            TextView tvEmpty = new TextView(activity);
+            tvEmpty.setText("לא נמצאו רשומות ביומן השינויים.");
+            tvEmpty.setTextColor(textSecondary);
+            tvEmpty.setTextSize(ThemeHelper.spScaled(activity, 13.5f));
+            tvEmpty.setGravity(Gravity.CENTER);
+            tvEmpty.setPadding(dp(activity, 12), dp(activity, 24), dp(activity, 12), dp(activity, 24));
+            outer.addView(tvEmpty);
+        } else {
+            for (int i = 0; i < entries.size(); i++) {
+                addCollapsibleVersionCard(
+                        outer,
+                        activity,
+                        i == 0,
+                        entries.get(i),
+                        accent,
+                        textPrimary,
+                        textSecondary,
+                        dark
+                );
+            }
+        }
 
         scroll.addView(outer);
+        dialog.setCanceledOnTouchOutside(true);
         dialog.show();
         ThemedDialogHelper.applyResponsiveDialogWindow(activity, dialog);
-    }
-
-    private static void appendBullet(
-            SpannableStringBuilder sb,
-            String coloredLead,
-            int leadColor,
-            String bodyText,
-            int bodyColor
-    ) {
-        int startLead = sb.length();
-        sb.append("• ").append(coloredLead.replaceFirst("^\\n+", ""));
-        if (coloredLead.startsWith("\n\n")) {
-            sb.replace(startLead, sb.length(), "\n\n• " + coloredLead.substring(2));
-            startLead += 2;
-        } else if (coloredLead.startsWith("\n")) {
-            sb.replace(startLead, sb.length(), "\n• " + coloredLead.substring(1));
-            startLead += 1;
-        }
-        int endLead = sb.length();
-        sb.setSpan(new StyleSpan(Typeface.BOLD), startLead, endLead, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        sb.setSpan(new ForegroundColorSpan(leadColor), startLead, endLead, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-
-        int startBody = sb.length();
-        sb.append(bodyText);
-        sb.setSpan(new ForegroundColorSpan(bodyColor), startBody, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
     }
 
     private static void addCollapsibleVersionCard(
             LinearLayout parent,
             Activity activity,
             boolean initiallyExpanded,
-            String versionTag,
-            String subtitleBadge,
+            ChangelogEntry entry,
             int accentColor,
             int textPrimary,
             int textSecondary,
-            int cardBg,
-            int dividerColor,
-            CharSequence richContent
+            boolean dark
     ) {
         int theme = PrefsManager.getThemeMode(activity);
         LinearLayout card = new LinearLayout(activity);
         card.setOrientation(LinearLayout.VERTICAL);
+        card.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         card.setPadding(dp(activity, 13), dp(activity, 11), dp(activity, 13), dp(activity, 11));
         card.setBackground(ThemeHelper.createGlassCardBackground(activity, theme, 14f, true, initiallyExpanded));
 
@@ -403,16 +448,19 @@ public class ChangelogDialogHelper {
         titleCol.setOrientation(LinearLayout.VERTICAL);
 
         TextView tvVer = new TextView(activity);
-        tvVer.setText(versionTag);
+        String verLabel = "גירסה v" + entry.version;
+        tvVer.setText(ThemeHelper.formatBidiRtlText(verLabel));
         tvVer.setTextSize(ThemeHelper.spScaled(activity, 14.5f));
         tvVer.setTypeface(Typeface.DEFAULT_BOLD);
         tvVer.setTextColor(initiallyExpanded ? accentColor : textPrimary);
+        ThemeHelper.applySmartRtlText(tvVer);
         titleCol.addView(tvVer);
 
         TextView tvBadge = new TextView(activity);
-        tvBadge.setText(subtitleBadge);
-        tvBadge.setTextSize(ThemeHelper.spScaled(activity, 11.5f));
+        tvBadge.setText(ThemeHelper.formatBidiRtlText(entry.shortSummary));
+        tvBadge.setTextSize(ThemeHelper.spScaled(activity, 11.8f));
         tvBadge.setTextColor(textSecondary);
+        ThemeHelper.applySmartRtlText(tvBadge);
         titleCol.addView(tvBadge);
 
         headerRow.addView(titleCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -427,21 +475,194 @@ public class ChangelogDialogHelper {
 
         card.addView(headerRow);
 
-        TextView tvBody = new TextView(activity);
-        tvBody.setText(richContent);
-        tvBody.setTextSize(ThemeHelper.spScaled(activity, 12.8f));
-        tvBody.setLineSpacing(4f, 1.15f);
-        tvBody.setPadding(0, dp(activity, 8), 0, 0);
-        tvBody.setVisibility(initiallyExpanded ? View.VISIBLE : View.GONE);
-        card.addView(tvBody);
+        // גוף הגירסה בפתיחה: תיאור כללי + תגיות "תכונות חדשות" ו-"תיקוני באגים" עם אייקון SVG
+        LinearLayout bodyContainer = new LinearLayout(activity);
+        bodyContainer.setOrientation(LinearLayout.VERTICAL);
+        bodyContainer.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        bodyContainer.setPadding(0, dp(activity, 10), 0, dp(activity, 2));
+        bodyContainer.setVisibility(initiallyExpanded ? View.VISIBLE : View.GONE);
+
+        populateEntryDetails(activity, bodyContainer, entry, accentColor, textPrimary, dark);
+
+        card.addView(bodyContainer);
 
         headerRow.setOnClickListener(v -> {
-            boolean open = tvBody.getVisibility() != View.VISIBLE;
-            tvBody.setVisibility(open ? View.VISIBLE : View.GONE);
+            boolean open = bodyContainer.getVisibility() != View.VISIBLE;
+            bodyContainer.setVisibility(open ? View.VISIBLE : View.GONE);
+            tvVer.setTextColor(open ? accentColor : textPrimary);
             ivChevron.setImageResource(open ? R.drawable.ic_chevron_up : R.drawable.ic_chevron_down);
             ivChevron.setColorFilter(open ? accentColor : textSecondary);
         });
 
         parent.addView(card);
+    }
+
+    public static void populateEntryDetails(
+            Activity activity,
+            LinearLayout bodyContainer,
+            ChangelogEntry entry,
+            int accentColor,
+            int textPrimary,
+            boolean dark
+    ) {
+        if (activity == null || bodyContainer == null || entry == null) return;
+        if (!entry.overview.isEmpty()) {
+            TextView tvOverview = new TextView(activity);
+            tvOverview.setText(ThemeHelper.formatBidiRtlText(entry.overview));
+            tvOverview.setTextSize(ThemeHelper.spScaled(activity, 12.8f));
+            tvOverview.setTextColor(textPrimary);
+            tvOverview.setLineSpacing(dp(activity, 2), 1.16f);
+            tvOverview.setPadding(0, 0, 0, dp(activity, 8));
+            ThemeHelper.applySmartRtlText(tvOverview);
+            bodyContainer.addView(tvOverview);
+        }
+
+        if (!entry.features.isEmpty()) {
+            addTagSection(
+                    activity, bodyContainer,
+                    activity.getString(R.string.changelog_tag_features),
+                    R.drawable.ic_add,
+                    accentColor,
+                    textPrimary,
+                    dark,
+                    entry.features
+            );
+        }
+
+        if (!entry.fixes.isEmpty()) {
+            int fixBadgeColor = dark ? Color.parseColor("#38BDF8") : Color.parseColor("#0284C7");
+            int subtleFixColor = ColorUtils.blendARGB(accentColor, fixBadgeColor, 0.45f);
+            addTagSection(
+                    activity, bodyContainer,
+                    activity.getString(R.string.changelog_tag_fixes),
+                    R.drawable.ic_tune,
+                    subtleFixColor,
+                    textPrimary,
+                    dark,
+                    entry.fixes
+            );
+        }
+    }
+
+    private static void addTagSection(
+            Activity activity,
+            LinearLayout parent,
+            String tagTitle,
+            int iconRes,
+            int tagColor,
+            int textPrimary,
+            boolean dark,
+            List<String> items
+    ) {
+        LinearLayout tagChip = new LinearLayout(activity);
+        tagChip.setOrientation(LinearLayout.HORIZONTAL);
+        tagChip.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        tagChip.setGravity(Gravity.CENTER_VERTICAL);
+        tagChip.setPadding(dp(activity, 10), dp(activity, 4), dp(activity, 10), dp(activity, 4));
+        GradientDrawable chipBg = new GradientDrawable();
+        chipBg.setCornerRadius(dp(activity, 10));
+        chipBg.setColor(ColorUtils.setAlphaComponent(tagColor, dark ? 34 : 20));
+        chipBg.setStroke(Math.max(1, dp(activity, 0.8f)), ColorUtils.setAlphaComponent(tagColor, 90));
+        tagChip.setBackground(chipBg);
+
+        ImageView ivIcon = new ImageView(activity);
+        ivIcon.setImageResource(iconRes);
+        ivIcon.setColorFilter(tagColor);
+        int icSz = dp(activity, 15);
+        LinearLayout.LayoutParams icLp = new LinearLayout.LayoutParams(icSz, icSz);
+        icLp.setMarginEnd(dp(activity, 6));
+        tagChip.addView(ivIcon, icLp);
+
+        TextView tvTag = new TextView(activity);
+        tvTag.setText(tagTitle);
+        tvTag.setTextSize(ThemeHelper.spScaled(activity, 12.2f));
+        tvTag.setTypeface(Typeface.DEFAULT_BOLD);
+        tvTag.setTextColor(tagColor);
+        tagChip.addView(tvTag);
+
+        LinearLayout.LayoutParams chipLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        chipLp.topMargin = dp(activity, 4);
+        chipLp.bottomMargin = dp(activity, 6);
+        parent.addView(tagChip, chipLp);
+
+        for (String item : items) {
+            TextView tvItem = new TextView(activity);
+            tvItem.setText(formatBulletItem(item, tagColor, textPrimary));
+            tvItem.setTextSize(ThemeHelper.spScaled(activity, 12.5f));
+            tvItem.setLineSpacing(dp(activity, 2), 1.15f);
+            tvItem.setPadding(dp(activity, 4), 0, dp(activity, 4), dp(activity, 6));
+            ThemeHelper.applySmartRtlText(tvItem);
+            parent.addView(tvItem);
+        }
+    }
+
+    private static CharSequence formatBulletItem(String markdownItem, int accentColor, int bodyColor) {
+        SpannableStringBuilder sb = new SpannableStringBuilder();
+        sb.append("• ");
+        sb.setSpan(new StyleSpan(Typeface.BOLD), 0, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        sb.setSpan(new ForegroundColorSpan(accentColor), 0, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+
+        // המרת סימוני **טקסט** להדגשה נקייה
+        int idx = 0;
+        String safe = markdownItem == null ? "" : markdownItem;
+        while (idx < safe.length()) {
+            int open = safe.indexOf("**", idx);
+            if (open < 0) {
+                appendColoredSegment(sb, safe.substring(idx), bodyColor, false);
+                break;
+            }
+            if (open > idx) {
+                appendColoredSegment(sb, safe.substring(idx, open), bodyColor, false);
+            }
+            int close = safe.indexOf("**", open + 2);
+            if (close < 0) {
+                appendColoredSegment(sb, safe.substring(open), bodyColor, false);
+                break;
+            }
+            appendColoredSegment(sb, safe.substring(open + 2, close), accentColor, true);
+            idx = close + 2;
+        }
+        return ThemeHelper.formatBidiRtlText(sb.toString()).equals(sb.toString())
+                ? sb : rebuildSpansWithBidi(safe, accentColor, bodyColor);
+    }
+
+    private static void appendColoredSegment(SpannableStringBuilder sb, String segment, int color, boolean bold) {
+        if (segment.isEmpty()) return;
+        String cleaned = segment.replace("`", "");
+        int start = sb.length();
+        sb.append(cleaned);
+        int end = sb.length();
+        if (bold) {
+            sb.setSpan(new StyleSpan(Typeface.BOLD), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+        sb.setSpan(new ForegroundColorSpan(color), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+    }
+
+    private static CharSequence rebuildSpansWithBidi(String raw, int accentColor, int bodyColor) {
+        SpannableStringBuilder sb = new SpannableStringBuilder();
+        sb.append("• ");
+        sb.setSpan(new StyleSpan(Typeface.BOLD), 0, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        sb.setSpan(new ForegroundColorSpan(accentColor), 0, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+
+        int idx = 0;
+        while (idx < raw.length()) {
+            int open = raw.indexOf("**", idx);
+            if (open < 0) {
+                appendColoredSegment(sb, ThemeHelper.formatBidiRtlText(raw.substring(idx)), bodyColor, false);
+                break;
+            }
+            if (open > idx) {
+                appendColoredSegment(sb, ThemeHelper.formatBidiRtlText(raw.substring(idx, open)), bodyColor, false);
+            }
+            int close = raw.indexOf("**", open + 2);
+            if (close < 0) {
+                appendColoredSegment(sb, ThemeHelper.formatBidiRtlText(raw.substring(open)), bodyColor, false);
+                break;
+            }
+            appendColoredSegment(sb, ThemeHelper.formatBidiRtlText(raw.substring(open + 2, close)), accentColor, true);
+            idx = close + 2;
+        }
+        return sb;
     }
 }

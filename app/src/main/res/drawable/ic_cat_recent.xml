@@ -3,27 +3,25 @@
     android:height="36dp"
     android:viewportWidth="48"
     android:viewportHeight="48">
-    <!-- Outer clock badge -->
     <path
-        android:fillColor="#F59E0B"
-        android:pathData="M24,6 C14.06,6 6,14.06 6,24 C6,33.94 14.06,42 24,42 C33.94,42 42,33.94 42,24 C42,14.06 33.94,6 24,6 Z" />
-    <!-- Inner dial -->
+        android:fillColor="#40FFFFFF"
+        android:pathData="M24,7 C14.6,7 7,14.6 7,24 C7,33.4 14.6,41 24,41 C33.4,41 41,33.4 41,24 C41,14.6 33.4,7 24,7 Z" />
     <path
-        android:fillColor="#FEF3C7"
-        android:pathData="M24,10.5 C16.54,10.5 10.5,16.54 10.5,24 C10.5,31.46 16.54,37.5 24,37.5 C31.46,37.5 37.5,31.46 37.5,24 C37.5,16.54 31.46,10.5 24,10.5 Z" />
-    <!-- Clock hands -->
+        android:fillColor="#99FFFFFF"
+        android:pathData="M24,11.5 C17.1,11.5 11.5,17.1 11.5,24 C11.5,30.9 17.1,36.5 24,36.5 C30.9,36.5 36.5,30.9 36.5,24 C36.5,17.1 30.9,11.5 24,11.5 Z" />
     <path
-        android:pathData="M24,15 V24.2 L30.2,28"
-        android:strokeWidth="3.2"
-        android:strokeColor="#B45309"
+        android:fillColor="#00000000"
+        android:pathData="M24,7 C14.6,7 7,14.6 7,24 C7,33.4 14.6,41 24,41 C33.4,41 41,33.4 41,24 C41,14.6 33.4,7 24,7 Z"
+        android:strokeWidth="2.6"
+        android:strokeColor="#FFFFFFFF" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M24,15 V24.5 L30.5,28.5"
+        android:strokeWidth="2.8"
+        android:strokeColor="#FFFFFFFF"
         android:strokeLineCap="round"
         android:strokeLineJoin="round" />
-    <!-- Center pin -->
     <path
-        android:fillColor="#D97706"
-        android:pathData="M24,21.8 A2.2,2.2 0 1,0 24,26.2 A2.2,2.2 0 1,0 24,21.8 Z" />
-    <!-- Fresh notification dot -->
-    <path
-        android:fillColor="#22C55E"
-        android:pathData="M37,7.5 A4.2,4.2 0 1,0 37,15.9 A4.2,4.2 0 1,0 37,7.5 Z" />
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M24,22.2 A2.3,2.3 0 1,0 24,26.8 A2.3,2.3 0 1,0 24,22.2 Z" />
 </vector>

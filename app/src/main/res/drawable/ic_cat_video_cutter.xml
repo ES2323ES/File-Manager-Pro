@@ -3,23 +3,20 @@
     android:height="36dp"
     android:viewportWidth="48"
     android:viewportHeight="48">
-    <!-- Film frame body -->
     <path
-        android:fillColor="#0284C7"
-        android:pathData="M9,9 H39 C41.2,9 43,10.8 43,13 V35 C43,37.2 41.2,39 39,39 H9 C6.8,39 5,37.2 5,35 V13 C5,10.8 6.8,9 9,9 Z" />
-    <!-- Inner trim region -->
+        android:fillColor="#40FFFFFF"
+        android:pathData="M10,10 H38 C40.2,10 42,11.8 42,14 V34 C42,36.2 40.2,38 38,38 H10 C7.8,38 6,36.2 6,34 V14 C6,11.8 7.8,10 10,10 Z" />
     <path
-        android:fillColor="#BAE6FD"
-        android:pathData="M12,14 H36 V34 H12 Z" />
-    <!-- Play highlight -->
+        android:fillColor="#99FFFFFF"
+        android:pathData="M12,14 H29 V34 H12 Z" />
     <path
-        android:fillColor="#0369A1"
-        android:pathData="M17.5,18.5 L26.5,24 L17.5,29.5 Z" />
-    <!-- Golden trim line with handle brackets -->
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M17,19 L25,24 L17,29 Z" />
     <path
-        android:fillColor="#F43F5E"
-        android:pathData="M28.5,8 H31 V40 H28.5 Z" />
-    <path
-        android:fillColor="#FFE4E6"
-        android:pathData="M27,10 H32.5 V13.5 H27 Z M27,34.5 H32.5 V38 H27 Z" />
+        android:fillColor="#00000000"
+        android:pathData="M10,10 H38 C40.2,10 42,11.8 42,14 V34 C42,36.2 40.2,38 38,38 H10 C7.8,38 6,36.2 6,34 V14 C6,11.8 7.8,10 10,10 Z M29.5,8.5 V39.5 M27,10.5 H32 M27,37.5 H32"
+        android:strokeWidth="2.5"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
 </vector>

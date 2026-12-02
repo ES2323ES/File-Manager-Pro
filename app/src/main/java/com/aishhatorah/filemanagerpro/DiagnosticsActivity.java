@@ -1,9 +1,14 @@
 package com.aishhatorah.filemanagerpro;
 
+import android.annotation.SuppressLint;
 import android.app.AlertDialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
 import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
@@ -11,10 +16,15 @@ import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.ImageButton;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -501,26 +511,24 @@ public class DiagnosticsActivity extends AppCompatActivity {
                     + AppLogger.buildDeviceSummary(this)
                     + (safeLog.length() > 0 ? "\n\n### Redacted Recent Logs\n```\n" + safeLog + "```" : "");
 
-            ThemedDialogHelper.showCustomDialog(
+            ThemedDialogHelper.showThemedMenu(
                     this,
-                    "שליחה דרך GitHub",
-                    "לצורך שליחת הדיווח ב-GitHub ייפתח דף בדפדפן החיצוני במכשיר.",
-                    null,
-                    "המשך",
-                    () -> {
-                        dialog.dismiss();
-                        try {
-                            String url = "https://github.com/" + PrefsManager.FIXED_GITHUB_REPO + "/issues/new?title="
-                                    + URLEncoder.encode(fullTitle, StandardCharsets.UTF_8.name())
-                                    + "&body=" + URLEncoder.encode(issueBody, StandardCharsets.UTF_8.name());
-                            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
-                        } catch (Exception ex) {
-                            Toast.makeText(this, "לא ניתן לפתוח דפדפן: " + ex.getMessage(), Toast.LENGTH_SHORT).show();
+                    btnSend,
+                    "אופן שליחת הדיווח",
+                    "בחר שליחה ישירה באפליקציה או שיתוף/העתקה ללא צורך בחשבון GitHub:",
+                    java.util.Arrays.asList(
+                            getString(R.string.diagnostics_report_inapp),
+                            getString(R.string.diagnostics_report_accountless)
+                    ),
+                    choice -> {
+                        if (choice == 0) {
+                            dialog.dismiss();
+                            openInAppGitHubIssueDialog(fullTitle, issueBody);
+                        } else {
+                            dialog.dismiss();
+                            openAccountlessShareDialog(fullTitle, issueBody);
                         }
-                    },
-                    "חזור",
-                    null,
-                    false
+                    }
             );
         });
         btnRow.addView(btnSend);
@@ -529,5 +537,133 @@ public class DiagnosticsActivity extends AppCompatActivity {
         scroll.addView(outer);
         dialog.show();
         ThemedDialogHelper.applyResponsiveDialogWindow(this, dialog);
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private void openInAppGitHubIssueDialog(String fullTitle, String issueBody) {
+        String issueUrl;
+        try {
+            issueUrl = "https://github.com/" + PrefsManager.FIXED_GITHUB_REPO + "/issues/new?title="
+                    + URLEncoder.encode(fullTitle, StandardCharsets.UTF_8.name())
+                    + "&body=" + URLEncoder.encode(issueBody, StandardCharsets.UTF_8.name());
+        } catch (Exception ex) {
+            Toast.makeText(this, "שגיאה ביצירת כתובת הדיווח", Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        card.setPadding(dp(12), dp(12), dp(12), dp(12));
+        card.setBackground(ThemeHelper.createGlassCardBackground(this, theme, 20f, true, true));
+
+        LinearLayout hdr = new LinearLayout(this);
+        hdr.setOrientation(LinearLayout.HORIZONTAL);
+        hdr.setGravity(Gravity.CENTER_VERTICAL);
+        hdr.setPadding(dp(4), 0, dp(4), dp(8));
+
+        TextView tvHdr = new TextView(this);
+        tvHdr.setText(R.string.diagnostics_report_inapp);
+        tvHdr.setTextColor(textPrimary);
+        tvHdr.setTextSize(ThemeHelper.spScaled(this, 14f));
+        tvHdr.setTypeface(Typeface.DEFAULT_BOLD);
+        hdr.addView(tvHdr, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        ProgressBar pb = new ProgressBar(this);
+        pb.setIndeterminate(true);
+        LinearLayout.LayoutParams pbLp = new LinearLayout.LayoutParams(dp(20), dp(20));
+        pbLp.setMarginEnd(dp(8));
+        hdr.addView(pb, pbLp);
+
+        final AlertDialog[] dlgRef = new AlertDialog[1];
+        ImageButton btnX = ThemeHelper.createBorderlessSvgButton(
+                this, R.drawable.ic_close, textSecondary, getString(R.string.btn_close), 34, 6,
+                v -> {
+                    if (dlgRef[0] != null) dlgRef[0].dismiss();
+                });
+        hdr.addView(btnX);
+        card.addView(hdr);
+
+        WebView web = new WebView(this);
+        WebSettings ws = web.getSettings();
+        ws.setJavaScriptEnabled(true);
+        ws.setDomStorageEnabled(true);
+        ws.setAllowFileAccess(false);
+        ws.setAllowContentAccess(false);
+        ws.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+
+        web.setWebViewClient(new WebViewClient() {
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                pb.setVisibility(View.GONE);
+            }
+
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                Uri uri = request != null ? request.getUrl() : null;
+                if (uri != null && GitHubTrustHelper.isAllowedGitHubHttpsUrl(uri.toString())) {
+                    return false;
+                }
+                Toast.makeText(DiagnosticsActivity.this, "ניווט מחוץ ל-GitHub נחסם מטעמי אבטחה", Toast.LENGTH_SHORT).show();
+                return true;
+            }
+        });
+
+        int h = Math.round(getResources().getDisplayMetrics().heightPixels * 0.70f);
+        card.addView(web, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, h));
+
+        AlertDialog webDlg = new AlertDialog.Builder(this).setView(card).create();
+        dlgRef[0] = webDlg;
+        if (webDlg.getWindow() != null) {
+            webDlg.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        }
+        webDlg.setOnDismissListener(d -> {
+            web.stopLoading();
+            web.destroy();
+        });
+        webDlg.show();
+        ThemedDialogHelper.applyResponsiveDialogWindow(this, webDlg);
+        web.loadUrl(issueUrl);
+    }
+
+    private void openAccountlessShareDialog(String fullTitle, String issueBody) {
+        String formattedReport = "# " + fullTitle + "\n\n" + issueBody;
+
+        TextView tvPreview = new TextView(this);
+        tvPreview.setText(formattedReport);
+        tvPreview.setTextColor(textSecondary);
+        tvPreview.setTextSize(ThemeHelper.spScaled(this, 12f));
+        tvPreview.setTextDirection(View.TEXT_DIRECTION_LTR);
+        tvPreview.setTypeface(Typeface.MONOSPACE);
+        tvPreview.setPadding(dp(10), dp(8), dp(10), dp(8));
+        tvPreview.setBackground(ThemeHelper.createGlassCardBackground(this, theme, 12f, false, false));
+
+        ScrollView sv = new ScrollView(this);
+        sv.addView(tvPreview);
+        sv.setLayoutParams(new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(220)));
+
+        ThemedDialogHelper.showCustomDialog(
+                this,
+                getString(R.string.diagnostics_report_accountless),
+                "הדוח המלא עבר סינון פרטיות. ניתן להעתיק ללוח או לשלוח דרך כל אפליקציית שיתוף / מייל:",
+                sv,
+                getString(R.string.btn_share),
+                () -> {
+                    Intent send = new Intent(Intent.ACTION_SEND);
+                    send.setType("text/plain");
+                    send.putExtra(Intent.EXTRA_SUBJECT, fullTitle);
+                    send.putExtra(Intent.EXTRA_TEXT, formattedReport);
+                    startActivity(Intent.createChooser(send, getString(R.string.diagnostics_report_accountless)));
+                },
+                "העתק ללוח",
+                () -> {
+                    ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                    if (cm != null) {
+                        cm.setPrimaryClip(ClipData.newPlainText("FileManagerProReport", formattedReport));
+                        Toast.makeText(this, "הדוח הועתק ללוח בהצלחה", Toast.LENGTH_SHORT).show();
+                    }
+                },
+                false
+        );
     }
 }

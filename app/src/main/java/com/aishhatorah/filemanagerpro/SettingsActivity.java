@@ -205,7 +205,7 @@ public class SettingsActivity extends AppCompatActivity {
         topBar.addView(btnBack);
 
         TextView tvTitle = new TextView(this);
-        tvTitle.setText("הגדרות");
+        tvTitle.setText(getString(R.string.settings_title));
         tvTitle.setTextSize(ThemeHelper.spScaled(this, compactLand ? 16f : 17.5f));
         tvTitle.setTypeface(Typeface.DEFAULT_BOLD);
         tvTitle.setTextColor(textPrimary);
@@ -262,7 +262,7 @@ public class SettingsActivity extends AppCompatActivity {
                 body,
                 SEC_DISPLAY_SORT,
                 "תצוגה ומיון",
-                "רשת או רשימה, קבצים מוסתרים, גיבוי .bak, קיצור מהיר ומיון",
+                "רשת או רשימה, הצגת קבצים מוסתרים, גיבוי .bak, קיצור מהיר ומיון",
                 R.drawable.ic_sort,
                 theme, textPrimary, textSecondary, accent, divider, dark
         );
@@ -685,18 +685,18 @@ public class SettingsActivity extends AppCompatActivity {
         scaleHeaderRow.addView(tvScaleLabel, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         final SeekBar sbScale = new SeekBar(this);
-        boolean isScaleDefault = Math.abs(currentScale - 1.0f) < 0.015f;
+        boolean isScaleDefault = Math.abs(currentScale - 1.05f) < 0.015f;
         final ImageButton btnResetScale = ThemeHelper.createBorderlessSvgButton(
                 this, R.drawable.ic_reset, isScaleDefault ? textSecondary : accent,
-                "איפוס לברירת המחדל", 32, 6, null);
+                getString(R.string.setting_display_size_reset), 32, 6, null);
         btnResetScale.setAlpha(isScaleDefault ? 0.5f : 1.0f);
         btnResetScale.setOnClickListener(v -> {
-            PrefsManager.setUiScale(this, 1.0f);
-            sbScale.setProgress(15);
-            tvScaleLabel.setText("גודל תצוגה: 100%");
+            PrefsManager.setUiScale(this, 1.05f);
+            sbScale.setProgress(20);
+            tvScaleLabel.setText("גודל תצוגה: 105%");
             btnResetScale.setColorFilter(textSecondary);
             btnResetScale.setAlpha(0.5f);
-            Toast.makeText(this, "גודל התצוגה אופס ל-100%", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, getString(R.string.setting_display_size_reset_toast), Toast.LENGTH_SHORT).show();
         });
         scaleHeaderRow.addView(btnResetScale);
         box.addView(scaleHeaderRow);
@@ -710,7 +710,7 @@ public class SettingsActivity extends AppCompatActivity {
             public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
                 float val = 0.85f + (progress / 100f);
                 tvScaleLabel.setText(String.format(Locale.US, "גודל תצוגה: %.0f%%", val * 100f));
-                boolean defNow = Math.abs(val - 1.0f) < 0.015f;
+                boolean defNow = Math.abs(val - 1.05f) < 0.015f;
                 btnResetScale.setColorFilter(defNow ? textSecondary : accent);
                 btnResetScale.setAlpha(defNow ? 0.5f : 1.0f);
             }
@@ -1056,7 +1056,7 @@ public class SettingsActivity extends AppCompatActivity {
         box.addView(segWrap);
 
         addSwitchRow(box,
-                "קבצים מוסתרים",
+                getString(R.string.setting_show_hidden_files),
                 "",
                 PrefsManager.isShowHidden(this),
                 textPrimary, textSecondary,

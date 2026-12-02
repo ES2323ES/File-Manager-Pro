@@ -14,7 +14,7 @@ import java.util.Map;
 
 public class PrefsManager {
     private static final String PREFS_NAME = "file_manager_pro_prefs";
-    public static final String FIXED_GITHUB_REPO = "ES2323ES/File-Manager-Pro";
+    public static final String FIXED_GITHUB_REPO = "YSmauas/File-Manager-Pro";
 
     // סעיף 8: ערכות נושא מורחבות ומקצועיות
     public static final int THEME_LIGHT = 0;
@@ -62,9 +62,9 @@ public class PrefsManager {
         prefs(context).edit().putInt("custom_accent_color", argbColor).apply();
     }
 
-    // סעיף 6: גודל תצוגה באפליקציה
+    // סעיף 6 + #22: גודל תצוגה באפליקציה (ברירת מחדל 105%)
     public static float getUiScale(Context context) {
-        float val = prefs(context).getFloat("ui_scale_factor", 1.0f);
+        float val = prefs(context).getFloat("ui_scale_factor", 1.05f);
         return Math.max(0.82f, Math.min(1.32f, val));
     }
 
