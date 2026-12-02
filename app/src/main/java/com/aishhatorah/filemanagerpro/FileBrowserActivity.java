@@ -1518,7 +1518,8 @@ public class FileBrowserActivity extends AppCompatActivity {
                     currentDir = targetFolder;
                     baseCategoryTitle = currentMode.equals(MODE_SD_CARD) ? "כרטיס SD"
                             : (currentMode.equals(MODE_USB_OTG) ? "כונן USB חיצוני" : "אחסון ראשי");
-                    tvHeaderTitle.setText(targetFolder.equals(rootBoundary) ? baseCategoryTitle : targetFolder.getName());
+                    tvHeaderTitle.setText(ThemeHelper.formatBidiRtlText(
+                            targetFolder.equals(rootBoundary) ? baseCategoryTitle : targetFolder.getName()));
                     return;
                 }
             }
@@ -1551,7 +1552,8 @@ public class FileBrowserActivity extends AppCompatActivity {
                 baseCategoryTitle = MODE_SD_CARD.equals(currentMode) ? "כרטיס SD"
                         : (MODE_USB_OTG.equals(currentMode) ? "כונן USB חיצוני" : "אחסון ראשי");
                 currentDir = target;
-                tvHeaderTitle.setText(target.equals(rootBoundary) ? baseCategoryTitle : target.getName());
+                tvHeaderTitle.setText(ThemeHelper.formatBidiRtlText(
+                        target.equals(rootBoundary) ? baseCategoryTitle : target.getName()));
                 return;
             }
         }
@@ -2140,7 +2142,7 @@ public class FileBrowserActivity extends AppCompatActivity {
         card.addView(tvTitle);
 
         TextView tvSub = new TextView(this);
-        tvSub.setText("ב-" + currentDir.getName());
+        tvSub.setText(ThemeHelper.formatBidiRtlText("ב-" + currentDir.getName()));
         tvSub.setTextColor(textSecondary);
         tvSub.setTextSize(ThemeHelper.spScaled(this, 12.5f));
         tvSub.setPadding(0, dp(2), 0, dp(10));
@@ -2384,13 +2386,17 @@ public class FileBrowserActivity extends AppCompatActivity {
                 progress.updateCustom(curName, countsLine, weightLine, permille, notifDetail);
             };
 
+            final FileConflictDialogHelper.ConflictState conflictState = new FileConflictDialogHelper.ConflictState();
+            final StorageUtils.ConflictResolver conflictResolver = (existing, isDir) ->
+                    FileConflictDialogHelper.promptSync(this, existing, isDir, true, conflictState);
+
             try (OperationProgressHelper.ThreadScope ignored = progress.bindWorkerThread()) {
                 for (File src : items) {
                     OperationProgressHelper.throwIfCancelled();
                     if (isMove) {
-                        StorageUtils.moveFileOrDir(src, dst, cb, completedCounter, totalFiles);
+                        StorageUtils.moveFileOrDir(src, dst, cb, completedCounter, totalFiles, conflictResolver);
                     } else {
-                        StorageUtils.copyFileOrDir(src, dst, cb, completedCounter, totalFiles);
+                        StorageUtils.copyFileOrDir(src, dst, cb, completedCounter, totalFiles, conflictResolver);
                     }
                 }
                 final int finalDone = completedCounter[0];
@@ -2806,13 +2812,13 @@ public class FileBrowserActivity extends AppCompatActivity {
         if (file.isDirectory()) {
             if (isGroupedMediaCategoryMode()) {
                 selectedCategoryFolder = file;
-                tvHeaderTitle.setText(file.getName());
+                tvHeaderTitle.setText(ThemeHelper.formatBidiRtlText(file.getName()));
                 if (etSearch.getText().length() > 0) etSearch.setText("");
                 loadFilesForCurrentMode(false);
                 return;
             }
             currentDir = file;
-            tvHeaderTitle.setText(file.getName());
+            tvHeaderTitle.setText(ThemeHelper.formatBidiRtlText(file.getName()));
             if (etSearch.getText().length() > 0) etSearch.setText("");
             loadFilesForCurrentMode();
             return;
@@ -2821,6 +2827,23 @@ public class FileBrowserActivity extends AppCompatActivity {
         // סעיף 40: שחזור קובץ גיבוי .bak
         if (MediaFormatHelper.isBackupFile(file.getName())) {
             promptBackupFileAction(file);
+            return;
+        }
+
+        String clickedLower = file.getName().toLowerCase(Locale.ROOT);
+        if (MediaFormatHelper.isImageFile(clickedLower) || MediaFormatHelper.isVideoFile(clickedLower)) {
+            ArrayList<String> mediaPaths = new ArrayList<>();
+            for (File item : displayedFiles) {
+                if (item != null && item.isFile()) {
+                    String nLow = item.getName().toLowerCase(Locale.ROOT);
+                    if (MediaFormatHelper.isImageFile(nLow) || MediaFormatHelper.isVideoFile(nLow)) {
+                        mediaPaths.add(item.getAbsolutePath());
+                    }
+                }
+            }
+            boolean scopedOnly = MODE_RECENT.equals(currentMode)
+                    || (searchBarOpen && etSearch != null && !etSearch.getText().toString().trim().isEmpty());
+            FileOpenWithHelper.tryOpenByDefaultOrBuiltin(this, file, mediaPaths, scopedOnly);
             return;
         }
 
@@ -3043,10 +3066,12 @@ public class FileBrowserActivity extends AppCompatActivity {
         tvCount.setPadding(0, dp(8), 0, dp(4));
         box.addView(tvCount);
 
+        final String extractFolderName = baseName.isEmpty() ? "Archive" : baseName;
+
         TextView tvInfo = new TextView(this);
         tvInfo.setText(ThemeHelper.formatBidiRtlText(
                 archiveFile.getName() + "  •  " + StorageUtils.formatSize(archiveFile.length())
-                        + "\nיעד ברירת מחדל: " + baseName + "_מחולץ"));
+                        + "\nיעד ברירת מחדל: " + extractFolderName));
         tvInfo.setTextColor(textSecondary);
         tvInfo.setTextSize(ThemeHelper.spScaled(this, 13f));
         tvInfo.setLineSpacing(dp(2), 1.15f);
@@ -3082,17 +3107,18 @@ public class FileBrowserActivity extends AppCompatActivity {
         btnCancel.setOnClickListener(v -> confirmDialog.dismiss());
         btnExtractHere.setOnClickListener(v -> {
             confirmDialog.dismiss();
-            File outDir = StorageUtils.uniqueDestinationFile(defaultParent, baseName + "_מחולץ");
-            runArchiveExtractionToDir(archiveFile, effectivePwd, outDir);
+            File candidate = new File(defaultParent, extractFolderName);
+            runArchiveExtractionToDir(archiveFile, effectivePwd, candidate, false);
         });
         btnPickFolder.setOnClickListener(v -> {
             confirmDialog.dismiss();
             FolderPickerDialogHelper.show(this, "בחר תיקיית יעד לחילוץ", defaultParent, chosenDir -> {
                 String[] existing = chosenDir != null ? chosenDir.list() : null;
-                File outDir = (chosenDir != null && (existing == null || existing.length == 0))
+                boolean pickedEmptyDir = chosenDir != null && (existing == null || existing.length == 0);
+                File outDir = pickedEmptyDir
                         ? chosenDir
-                        : StorageUtils.uniqueDestinationFile(chosenDir != null ? chosenDir : defaultParent, baseName + "_מחולץ");
-                runArchiveExtractionToDir(archiveFile, effectivePwd, outDir);
+                        : new File(chosenDir != null ? chosenDir : defaultParent, extractFolderName);
+                runArchiveExtractionToDir(archiveFile, effectivePwd, outDir, pickedEmptyDir);
             });
         });
 
@@ -3113,14 +3139,36 @@ public class FileBrowserActivity extends AppCompatActivity {
         });
     }
 
-    private void runArchiveExtractionToDir(File archiveFile, String password, File outDir) {
+    private void runArchiveExtractionToDir(File archiveFile, String password, File outDir, boolean skipOuterConflict) {
+        if (!skipOuterConflict && outDir.exists()) {
+            FileConflictDialogHelper.showAsync(this, outDir, outDir.isDirectory(), false, decision -> {
+                FileConflictDialogHelper.Resolution res = decision.resolution;
+                if (res == FileConflictDialogHelper.Resolution.CANCEL
+                        || res == FileConflictDialogHelper.Resolution.SKIP) {
+                    Toast.makeText(this, "החילוץ בוטל", Toast.LENGTH_SHORT).show();
+                } else if (res == FileConflictDialogHelper.Resolution.RENAME) {
+                    File parent = outDir.getParentFile() != null
+                            ? outDir.getParentFile()
+                            : Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+                    runArchiveExtractionToDir(archiveFile, password,
+                            StorageUtils.uniqueDestinationFile(parent, outDir.getName()), true);
+                } else {
+                    runArchiveExtractionToDir(archiveFile, password, outDir, true);
+                }
+            });
+            return;
+        }
         final boolean preExisted = outDir.exists();
         final OperationProgressHelper.Handle progress = OperationProgressHelper.show(
                 this, "חילוץ ארכיון", archiveFile.getName(), true);
+        final FileConflictDialogHelper.ConflictState innerState = new FileConflictDialogHelper.ConflictState();
+        final ArchiveUtils.ConflictResolver innerResolver = (existing, isDir) ->
+                FileConflictDialogHelper.promptSync(this, existing, isDir, true, innerState);
         executor.execute(() -> {
             try (OperationProgressHelper.ThreadScope ignored = progress.bindWorkerThread()) {
                 int count = ArchiveUtils.extractArchive(archiveFile, outDir, password == null ? "" : password,
-                        (itemName, done, total) -> progress.updateCounts(itemName, done, total, outDir.getName()));
+                        (itemName, done, total) -> progress.updateCounts(itemName, done, total, outDir.getName()),
+                        innerResolver);
                 FileIndexDatabase.getInstance(this).upsertTree(outDir);
                 FileScanCache.invalidate();
                 runOnUiThread(() -> {
@@ -3378,7 +3426,8 @@ public class FileBrowserActivity extends AppCompatActivity {
                 && !currentDir.getAbsolutePath().equals(rootBoundary.getAbsolutePath())
                 && currentDir.getParentFile() != null) {
             currentDir = currentDir.getParentFile();
-            tvHeaderTitle.setText(currentDir.equals(rootBoundary) ? baseCategoryTitle : currentDir.getName());
+            tvHeaderTitle.setText(ThemeHelper.formatBidiRtlText(
+                    currentDir.equals(rootBoundary) ? baseCategoryTitle : currentDir.getName()));
             loadFilesForCurrentMode();
             return;
         }

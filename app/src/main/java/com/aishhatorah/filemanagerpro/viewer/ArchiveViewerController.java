@@ -26,6 +26,7 @@ import androidx.core.graphics.ColorUtils;
 import com.aishhatorah.filemanagerpro.ArchiveUtils;
 import com.aishhatorah.filemanagerpro.CacheCleanupManager;
 import com.aishhatorah.filemanagerpro.CodeEditorActivity;
+import com.aishhatorah.filemanagerpro.FileConflictDialogHelper;
 import com.aishhatorah.filemanagerpro.FileOpenWithHelper;
 import com.aishhatorah.filemanagerpro.FileThumbnailLoader;
 import com.aishhatorah.filemanagerpro.FolderPickerDialogHelper;
@@ -236,12 +237,13 @@ public class ArchiveViewerController {
                 infoCol.setLayoutParams(nLp);
 
                 TextView tvName = new TextView(activity);
-                tvName.setText(node.displayName);
+                tvName.setText(ThemeHelper.formatBidiRtlText(node.displayName));
                 tvName.setTextColor(textPrimary);
                 tvName.setTextSize(13.5f);
                 tvName.setTypeface(node.directory ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
                 tvName.setMaxLines(1);
                 tvName.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+                ThemeHelper.applySmartRtlText(tvName);
                 infoCol.addView(tvName);
 
                 TextView tvMeta = new TextView(activity);
@@ -355,22 +357,92 @@ public class ArchiveViewerController {
             promptArchivePassword(() -> runSingleNodeExtraction(targetFile, node));
             return;
         }
+        File destDir = targetFile.getParentFile() != null ? targetFile.getParentFile() : activity.getFilesDir();
+        String leaf = new File(node.displayName).getName();
+        if (leaf.isEmpty()) leaf = "extracted_item";
+        final String cleanLeaf = leaf;
+        final File targetLeaf = new File(destDir, cleanLeaf);
+
+        if (targetLeaf.exists()) {
+            FileConflictDialogHelper.showAsync(activity, targetLeaf, node.directory, false, decision -> {
+                FileConflictDialogHelper.Resolution resolution = decision.resolution;
+                if (resolution == FileConflictDialogHelper.Resolution.REPLACE) {
+                    executeSingleNodeExtraction(targetFile, node, destDir, cleanLeaf, false);
+                } else if (resolution == FileConflictDialogHelper.Resolution.RENAME) {
+                    executeSingleNodeExtraction(targetFile, node, destDir, cleanLeaf, true);
+                }
+            });
+            return;
+        }
+        executeSingleNodeExtraction(targetFile, node, destDir, cleanLeaf, false);
+    }
+
+    private void executeSingleNodeExtraction(
+            File targetFile,
+            ArchiveUtils.ArchiveTreeNode node,
+            File destDir,
+            String cleanLeaf,
+            boolean renameOnConflict
+    ) {
         final OperationProgressHelper.Handle progress = OperationProgressHelper.show(
-                activity, node.directory ? "חילוץ תיקייה" : "חילוץ קובץ", node.displayName, true);
+                activity, node.directory ? "חילוץ תיקייה" : "חילוץ קובץ", cleanLeaf, true);
+        final FileConflictDialogHelper.ConflictState innerState = new FileConflictDialogHelper.ConflictState();
         host.getExecutor().execute(() -> {
-            File destDir = targetFile.getParentFile() != null ? targetFile.getParentFile() : activity.getFilesDir();
-            String cleanLeaf = new File(node.displayName).getName();
-            if (cleanLeaf.isEmpty()) cleanLeaf = "extracted_item";
-            final File outDir = StorageUtils.uniqueDestinationFile(destDir, cleanLeaf + "_מחולץ");
+            File stagingDir = null;
+            File createdTarget = null;
             try (OperationProgressHelper.ThreadScope ignored = progress.bindWorkerThread()) {
-                int count = ArchiveUtils.extractSingleOrFolder(
-                        targetFile, node.fullPath, node.directory, outDir, archivePassword,
-                        (itemName, done, total) -> progress.updateCounts(itemName, done, total, outDir.getName()));
+                int count = 0;
+                String outDisplayName = cleanLeaf;
+                if (renameOnConflict) {
+                    File uniqueTarget = StorageUtils.uniqueDestinationFile(destDir, cleanLeaf);
+                    outDisplayName = uniqueTarget.getName();
+                    if (!node.directory) {
+                        createdTarget = uniqueTarget;
+                        ArchiveUtils.extractEntryToFile(targetFile, node.fullPath, archivePassword, uniqueTarget);
+                        count = 1;
+                    } else {
+                        stagingDir = new File(destDir, ".tmp_extract_" + System.currentTimeMillis());
+                        //noinspection ResultOfMethodCallIgnored
+                        stagingDir.mkdirs();
+                        count = ArchiveUtils.extractSingleOrFolder(
+                                targetFile, node.fullPath, true, stagingDir, archivePassword,
+                                (itemName, done, total) -> progress.updateCounts(itemName, done, total, uniqueTarget.getName()));
+                        File stagedChild = new File(stagingDir, cleanLeaf);
+                        if (stagedChild.exists()) {
+                            createdTarget = uniqueTarget;
+                            if (!stagedChild.renameTo(uniqueTarget)) {
+                                StorageUtils.copyFileOrDir(stagedChild, uniqueTarget.getParentFile(), null, null, 0,
+                                        (f, d) -> FileConflictDialogHelper.Resolution.REPLACE);
+                            }
+                        }
+                        StorageUtils.deleteRecursively(stagingDir);
+                        stagingDir = null;
+                    }
+                } else if (!node.directory) {
+                    File directOut = new File(destDir, cleanLeaf);
+                    createdTarget = directOut;
+                    ArchiveUtils.extractEntryToFile(targetFile, node.fullPath, archivePassword, directOut);
+                    count = 1;
+                } else {
+                    createdTarget = new File(destDir, cleanLeaf);
+                    count = ArchiveUtils.extractSingleOrFolder(
+                            targetFile, node.fullPath, true, destDir, archivePassword,
+                            (itemName, done, total) -> progress.updateCounts(itemName, done, total, cleanLeaf),
+                            (existing, isDir) -> FileConflictDialogHelper.promptSync(activity, existing, isDir, true, innerState));
+                }
+                final int finalCount = count;
+                final String finalOutName = outDisplayName;
                 host.getUiHandler().post(() -> Toast.makeText(activity,
-                        "חולצו " + count + " פריטים אל " + outDir.getName(), Toast.LENGTH_LONG).show());
+                        ThemeHelper.formatBidiRtlText("חולצו " + finalCount + " פריטים אל " + finalOutName),
+                        Toast.LENGTH_LONG).show());
             } catch (Throwable e) {
+                if (stagingDir != null && stagingDir.exists()) {
+                    StorageUtils.deleteRecursively(stagingDir);
+                }
                 if (OperationProgressHelper.isCancellationException(e)) {
-                    if (outDir.exists()) StorageUtils.deleteRecursively(outDir);
+                    if (createdTarget != null && renameOnConflict && createdTarget.exists()) {
+                        StorageUtils.deleteRecursively(createdTarget);
+                    }
                     host.getUiHandler().post(() -> Toast.makeText(activity, "החילוץ בוטל", Toast.LENGTH_SHORT).show());
                 } else {
                     String msg = e.getMessage() != null ? e.getMessage() : "";
@@ -446,7 +518,7 @@ public class ArchiveViewerController {
         TextView tvInfo = new TextView(activity);
         tvInfo.setText(ThemeHelper.formatBidiRtlText(
                 targetFile.getName() + "  •  " + StorageUtils.formatSize(targetFile.length())
-                        + "\nיעד ברירת מחדל: " + baseName + "_מחולץ"));
+                        + "\nיעד ברירת מחדל: " + baseName));
         tvInfo.setTextColor(textSecondary);
         tvInfo.setTextSize(ThemeHelper.spScaled(activity, 13f));
         tvInfo.setLineSpacing(dp(2), 1.15f);
@@ -482,17 +554,18 @@ public class ArchiveViewerController {
         btnCancel.setOnClickListener(v -> confirmDialog.dismiss());
         btnExtractHere.setOnClickListener(v -> {
             confirmDialog.dismiss();
-            File outDir = StorageUtils.uniqueDestinationFile(defaultParent, baseName + "_מחולץ");
-            runFullExtraction(targetFile, outDir, btnExtract);
+            File outDir = new File(defaultParent, baseName);
+            prepareAndRunFullExtraction(targetFile, outDir, btnExtract, true);
         });
         btnPickFolder.setOnClickListener(v -> {
             confirmDialog.dismiss();
             FolderPickerDialogHelper.show(activity, "בחר תיקיית יעד לחילוץ", defaultParent, chosenDir -> {
                 String[] existing = chosenDir != null ? chosenDir.list() : null;
-                File outDir = (chosenDir != null && (existing == null || existing.length == 0))
+                boolean pickedEmptyDir = chosenDir != null && (existing == null || existing.length == 0);
+                File outDir = pickedEmptyDir
                         ? chosenDir
-                        : StorageUtils.uniqueDestinationFile(chosenDir != null ? chosenDir : defaultParent, baseName + "_מחולץ");
-                runFullExtraction(targetFile, outDir, btnExtract);
+                        : new File(chosenDir != null ? chosenDir : defaultParent, baseName);
+                prepareAndRunFullExtraction(targetFile, outDir, btnExtract, !pickedEmptyDir);
             });
         });
 
@@ -513,15 +586,34 @@ public class ArchiveViewerController {
         }
     }
 
+    private void prepareAndRunFullExtraction(File targetFile, File outDir, Button btnExtract, boolean promptOnExistingDir) {
+        if (promptOnExistingDir && outDir.exists()) {
+            FileConflictDialogHelper.showAsync(activity, outDir, outDir.isDirectory(), false, decision -> {
+                FileConflictDialogHelper.Resolution resolution = decision.resolution;
+                if (resolution == FileConflictDialogHelper.Resolution.REPLACE) {
+                    runFullExtraction(targetFile, outDir, btnExtract);
+                } else if (resolution == FileConflictDialogHelper.Resolution.RENAME) {
+                    File parent = outDir.getParentFile() != null ? outDir.getParentFile() : targetFile.getParentFile();
+                    File unique = StorageUtils.uniqueDestinationFile(parent, outDir.getName());
+                    runFullExtraction(targetFile, unique, btnExtract);
+                }
+            });
+            return;
+        }
+        runFullExtraction(targetFile, outDir, btnExtract);
+    }
+
     private void runFullExtraction(File targetFile, File outDir, Button btnExtract) {
         btnExtract.setEnabled(false);
         final boolean preExisted = outDir.exists();
+        final FileConflictDialogHelper.ConflictState innerState = new FileConflictDialogHelper.ConflictState();
         final OperationProgressHelper.Handle progress = OperationProgressHelper.show(
                 activity, "חילוץ ארכיון", targetFile.getName(), true);
         host.getExecutor().execute(() -> {
             try (OperationProgressHelper.ThreadScope ignored = progress.bindWorkerThread()) {
                 int count = ArchiveUtils.extractArchive(targetFile, outDir, archivePassword,
-                        (itemName, done, total) -> progress.updateCounts(itemName, done, total, outDir.getName()));
+                        (itemName, done, total) -> progress.updateCounts(itemName, done, total, outDir.getName()),
+                        (existing, isDir) -> FileConflictDialogHelper.promptSync(activity, existing, isDir, true, innerState));
                 host.getUiHandler().post(() -> {
                     btnExtract.setEnabled(true);
                     ThemedDialogHelper.showCustomDialog(activity, "החילוץ הושלם בהצלחה",

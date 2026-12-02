@@ -1,13 +1,19 @@
 package com.aishhatorah.filemanagerpro.viewer;
 
+import android.Manifest;
 import android.content.ClipData;
 import android.content.ClipboardManager;
+import android.content.ContentProviderOperation;
+import android.content.ContentResolver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.database.Cursor;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
+import android.provider.ContactsContract;
 import android.text.Editable;
 import android.text.InputType;
 import android.text.TextWatcher;
@@ -26,12 +32,16 @@ import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.app.ActivityCompat;
+import androidx.core.content.ContextCompat;
 import androidx.core.content.FileProvider;
 import androidx.core.graphics.ColorUtils;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.aishhatorah.filemanagerpro.AppLogger;
+import com.aishhatorah.filemanagerpro.FileConflictDialogHelper;
+import com.aishhatorah.filemanagerpro.OperationProgressHelper;
 import com.aishhatorah.filemanagerpro.PrefsManager;
 import com.aishhatorah.filemanagerpro.R;
 import com.aishhatorah.filemanagerpro.StorageUtils;
@@ -42,9 +52,16 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.nio.charset.StandardCharsets;
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Date;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -56,6 +73,10 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * - ייבוא נוח לאפליקציית אנשי הקשר של המכשיר.
  */
 public class ContactsViewerController {
+
+    private static final int REQ_READ_CONTACTS_SYNC = 4101;
+    private static final int REQ_READ_CONTACTS_BACKUP = 4102;
+    private static final int REQ_WRITE_CONTACTS_IMPORT = 4103;
 
     private final AppCompatActivity activity;
     private final ViewerHost host;
@@ -174,8 +195,13 @@ public class ContactsViewerController {
 
         ImageButton btnImport = ThemeHelper.createBorderlessSvgButton(
                 activity, R.drawable.ic_export, accent, "ייבוא למכשיר", 36, 7,
-                v -> importToDeviceContacts());
+                this::showDeviceContactsMenu);
         actionRow.addView(btnImport);
+
+        ImageButton btnMoreDevice = ThemeHelper.createBorderlessSvgButton(
+                activity, R.drawable.ic_more_dots, textPrimary, "סנכרון וגיבוי מכשיר", 36, 7,
+                this::showDeviceContactsMenu);
+        actionRow.addView(btnMoreDevice);
 
         topCard.addView(actionRow);
 
@@ -283,9 +309,6 @@ public class ContactsViewerController {
     }
 
     private String readVCardText(File file) throws Exception {
-        long len = file.length();
-        int cap = len > 0 && len < 16L * 1024L * 1024L ? (int) len : 65536;
-        byte[] buf = new byte[Math.max(1024, cap)];
         java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
         try (FileInputStream fis = new FileInputStream(file)) {
             int r;
@@ -401,6 +424,386 @@ public class ContactsViewerController {
                 }
             });
         });
+    }
+
+    private void showDeviceContactsMenu(View anchor) {
+        List<String> opts = Arrays.asList(
+                activity.getString(R.string.contacts_import_device),
+                "ייבוא באמצעות אפליקציית אנשי הקשר",
+                activity.getString(R.string.contacts_sync_device),
+                activity.getString(R.string.contacts_backup_new)
+        );
+        ThemedDialogHelper.showThemedMenu(
+                activity,
+                anchor,
+                "סנכרון וגיבוי אנשי קשר",
+                "שמירה ישירה או משיכה מאנשי הקשר במכשיר:",
+                opts,
+                which -> {
+                    if (which == 0) {
+                        requestAndRunWriteContactsImport();
+                    } else if (which == 1) {
+                        importToDeviceContacts();
+                    } else if (which == 2) {
+                        requestAndRunReadContactsSync();
+                    } else if (which == 3) {
+                        requestAndRunBackupDeviceContacts();
+                    }
+                }
+        );
+    }
+
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        boolean granted = grantResults != null && grantResults.length > 0
+                && grantResults[0] == PackageManager.PERMISSION_GRANTED;
+        if (requestCode == REQ_READ_CONTACTS_SYNC) {
+            if (granted) {
+                syncFromDeviceContacts();
+            } else {
+                Toast.makeText(activity, activity.getString(R.string.contacts_perm_read_denied), Toast.LENGTH_LONG).show();
+            }
+        } else if (requestCode == REQ_READ_CONTACTS_BACKUP) {
+            if (granted) {
+                backupDeviceContactsToNewFile();
+            } else {
+                Toast.makeText(activity, activity.getString(R.string.contacts_perm_read_denied), Toast.LENGTH_LONG).show();
+            }
+        } else if (requestCode == REQ_WRITE_CONTACTS_IMPORT) {
+            if (granted) {
+                directImportAllContactsToDevice();
+            } else {
+                Toast.makeText(activity, activity.getString(R.string.contacts_perm_write_denied), Toast.LENGTH_LONG).show();
+            }
+        }
+    }
+
+    private void requestAndRunReadContactsSync() {
+        if (ContextCompat.checkSelfPermission(activity, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED) {
+            syncFromDeviceContacts();
+        } else {
+            ActivityCompat.requestPermissions(activity, new String[]{Manifest.permission.READ_CONTACTS}, REQ_READ_CONTACTS_SYNC);
+        }
+    }
+
+    private void requestAndRunBackupDeviceContacts() {
+        if (ContextCompat.checkSelfPermission(activity, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED) {
+            backupDeviceContactsToNewFile();
+        } else {
+            ActivityCompat.requestPermissions(activity, new String[]{Manifest.permission.READ_CONTACTS}, REQ_READ_CONTACTS_BACKUP);
+        }
+    }
+
+    private void requestAndRunWriteContactsImport() {
+        if (allContacts.isEmpty()) {
+            Toast.makeText(activity, "אין אנשי קשר בקובץ לייבוא", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (ContextCompat.checkSelfPermission(activity, Manifest.permission.WRITE_CONTACTS) == PackageManager.PERMISSION_GRANTED) {
+            directImportAllContactsToDevice();
+        } else {
+            ActivityCompat.requestPermissions(activity, new String[]{Manifest.permission.WRITE_CONTACTS}, REQ_WRITE_CONTACTS_IMPORT);
+        }
+    }
+
+    private void syncFromDeviceContacts() {
+        final OperationProgressHelper.Handle progress = OperationProgressHelper.show(
+                activity, "סנכרון מאנשי הקשר במכשיר", "קורא אנשי קשר...", true);
+        host.getExecutor().execute(() -> {
+            try (OperationProgressHelper.ThreadScope ignored = progress.bindWorkerThread()) {
+                List<VCardCodec.VCardContact> deviceList = readDeviceContacts(progress);
+                OperationProgressHelper.throwIfCancelled();
+                Set<String> existingKeys = new HashSet<>();
+                for (VCardCodec.VCardContact c : allContacts) {
+                    existingKeys.add(contactDedupeKey(c));
+                }
+                List<VCardCodec.VCardContact> added = new ArrayList<>();
+                for (VCardCodec.VCardContact dc : deviceList) {
+                    String k = contactDedupeKey(dc);
+                    if (!existingKeys.contains(k)) {
+                        existingKeys.add(k);
+                        added.add(dc);
+                    }
+                }
+                host.getUiHandler().post(() -> {
+                    if (activity.isFinishing() || activity.isDestroyed()) return;
+                    if (!added.isEmpty()) {
+                        allContacts.addAll(added);
+                        dirty = true;
+                        applyFilterAndRefresh();
+                    }
+                    Toast.makeText(activity,
+                            added.isEmpty()
+                                    ? "כל אנשי הקשר במכשיר כבר קיימים בקובץ (" + deviceList.size() + " נסרקו)"
+                                    : ("סונכרנו " + added.size() + " אנשי קשר חדשים מהמכשיר — לחץ על V לשמירה"),
+                            Toast.LENGTH_LONG).show();
+                });
+            } catch (Throwable t) {
+                boolean cancelled = OperationProgressHelper.isCancellationException(t);
+                if (!cancelled) AppLogger.error(activity, "ContactsViewer", "Device sync failed", t);
+                host.getUiHandler().post(() -> Toast.makeText(activity,
+                        cancelled ? "הסנכרון בוטל" : ("שגיאה בסנכרון: " + t.getMessage()),
+                        Toast.LENGTH_LONG).show());
+            } finally {
+                progress.finish();
+            }
+        });
+    }
+
+    private void backupDeviceContactsToNewFile() {
+        File target = host.getTargetFile();
+        File parentDir = (target != null && target.getParentFile() != null)
+                ? target.getParentFile()
+                : activity.getFilesDir();
+        String dateStamp = new SimpleDateFormat("yyyyMMdd", Locale.US).format(new Date());
+        File candidate = new File(parentDir, "contacts_backup_" + dateStamp + ".vcf");
+
+        Runnable proceed = () -> writeDeviceBackupFile(candidate);
+        if (candidate.exists()) {
+            FileConflictDialogHelper.showAsync(activity, candidate, false, false, decision -> {
+                FileConflictDialogHelper.Resolution res = decision.resolution;
+                if (res == FileConflictDialogHelper.Resolution.CANCEL
+                        || res == FileConflictDialogHelper.Resolution.SKIP) {
+                    return;
+                }
+                if (res == FileConflictDialogHelper.Resolution.RENAME) {
+                    writeDeviceBackupFile(StorageUtils.uniqueDestinationFile(parentDir, candidate.getName()));
+                } else {
+                    writeDeviceBackupFile(candidate);
+                }
+            });
+        } else {
+            proceed.run();
+        }
+    }
+
+    private void writeDeviceBackupFile(File outFile) {
+        final OperationProgressHelper.Handle progress = OperationProgressHelper.show(
+                activity, "גיבוי אנשי קשר לקובץ חדש", outFile.getName(), true);
+        host.getExecutor().execute(() -> {
+            try (OperationProgressHelper.ThreadScope ignored = progress.bindWorkerThread()) {
+                List<VCardCodec.VCardContact> deviceList = readDeviceContacts(progress);
+                OperationProgressHelper.throwIfCancelled();
+                if (deviceList.isEmpty()) {
+                    host.getUiHandler().post(() -> Toast.makeText(activity, "לא נמצאו אנשי קשר במכשיר לגיבוי", Toast.LENGTH_SHORT).show());
+                    return;
+                }
+                String payload = VCardCodec.serialize(deviceList);
+                try (FileOutputStream fos = new FileOutputStream(outFile, false)) {
+                    fos.write(payload.getBytes(StandardCharsets.UTF_8));
+                    fos.getFD().sync();
+                }
+                host.getUiHandler().post(() -> Toast.makeText(activity,
+                        "גובו " + deviceList.size() + " אנשי קשר אל " + outFile.getName(),
+                        Toast.LENGTH_LONG).show());
+            } catch (Throwable t) {
+                if (outFile.exists()) outFile.delete();
+                boolean cancelled = OperationProgressHelper.isCancellationException(t);
+                if (!cancelled) AppLogger.error(activity, "ContactsViewer", "Device backup failed", t);
+                host.getUiHandler().post(() -> Toast.makeText(activity,
+                        cancelled ? "הגיבוי בוטל" : ("שגיאה בגיבוי: " + t.getMessage()),
+                        Toast.LENGTH_LONG).show());
+            } finally {
+                progress.finish();
+            }
+        });
+    }
+
+    private void directImportAllContactsToDevice() {
+        final List<VCardCodec.VCardContact> snapshot = new ArrayList<>(allContacts);
+        final OperationProgressHelper.Handle progress = OperationProgressHelper.show(
+                activity, "שמירה ישירה לאנשי הקשר במכשיר", snapshot.size() + " אנשי קשר", true);
+        host.getExecutor().execute(() -> {
+            int imported = 0;
+            try (OperationProgressHelper.ThreadScope ignored = progress.bindWorkerThread()) {
+                ContentResolver cr = activity.getContentResolver();
+                int total = snapshot.size();
+                for (int i = 0; i < total; i++) {
+                    OperationProgressHelper.throwIfCancelled();
+                    VCardCodec.VCardContact c = snapshot.get(i);
+                    ArrayList<ContentProviderOperation> ops = new ArrayList<>();
+                    ops.add(ContentProviderOperation.newInsert(ContactsContract.RawContacts.CONTENT_URI)
+                            .withValue(ContactsContract.RawContacts.ACCOUNT_TYPE, null)
+                            .withValue(ContactsContract.RawContacts.ACCOUNT_NAME, null)
+                            .build());
+                    String disp = c.getDisplayName();
+                    if (!disp.isEmpty()) {
+                        ops.add(ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI)
+                                .withValueBackReference(ContactsContract.Data.RAW_CONTACT_ID, 0)
+                                .withValue(ContactsContract.Data.MIMETYPE, ContactsContract.CommonDataKinds.StructuredName.CONTENT_ITEM_TYPE)
+                                .withValue(ContactsContract.CommonDataKinds.StructuredName.DISPLAY_NAME, disp)
+                                .withValue(ContactsContract.CommonDataKinds.StructuredName.GIVEN_NAME, c.givenName)
+                                .withValue(ContactsContract.CommonDataKinds.StructuredName.FAMILY_NAME, c.familyName)
+                                .build());
+                    }
+                    for (VCardCodec.LabeledValue ph : c.phones) {
+                        if (ph.value == null || ph.value.trim().isEmpty()) continue;
+                        ops.add(ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI)
+                                .withValueBackReference(ContactsContract.Data.RAW_CONTACT_ID, 0)
+                                .withValue(ContactsContract.Data.MIMETYPE, ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE)
+                                .withValue(ContactsContract.CommonDataKinds.Phone.NUMBER, ph.value.trim())
+                                .withValue(ContactsContract.CommonDataKinds.Phone.TYPE, mapHebrewPhoneLabelToAndroidType(ph.label))
+                                .build());
+                    }
+                    for (VCardCodec.LabeledValue em : c.emails) {
+                        if (em.value == null || em.value.trim().isEmpty()) continue;
+                        ops.add(ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI)
+                                .withValueBackReference(ContactsContract.Data.RAW_CONTACT_ID, 0)
+                                .withValue(ContactsContract.Data.MIMETYPE, ContactsContract.CommonDataKinds.Email.CONTENT_ITEM_TYPE)
+                                .withValue(ContactsContract.CommonDataKinds.Email.ADDRESS, em.value.trim())
+                                .withValue(ContactsContract.CommonDataKinds.Email.TYPE, ContactsContract.CommonDataKinds.Email.TYPE_HOME)
+                                .build());
+                    }
+                    if (!c.organization.isEmpty() || !c.jobTitle.isEmpty()) {
+                        ops.add(ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI)
+                                .withValueBackReference(ContactsContract.Data.RAW_CONTACT_ID, 0)
+                                .withValue(ContactsContract.Data.MIMETYPE, ContactsContract.CommonDataKinds.Organization.CONTENT_ITEM_TYPE)
+                                .withValue(ContactsContract.CommonDataKinds.Organization.COMPANY, c.organization)
+                                .withValue(ContactsContract.CommonDataKinds.Organization.TITLE, c.jobTitle)
+                                .build());
+                    }
+                    if (!c.note.isEmpty()) {
+                        ops.add(ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI)
+                                .withValueBackReference(ContactsContract.Data.RAW_CONTACT_ID, 0)
+                                .withValue(ContactsContract.Data.MIMETYPE, ContactsContract.CommonDataKinds.Note.CONTENT_ITEM_TYPE)
+                                .withValue(ContactsContract.CommonDataKinds.Note.NOTE, c.note)
+                                .build());
+                    }
+                    cr.applyBatch(ContactsContract.AUTHORITY, ops);
+                    imported++;
+                    progress.updateCounts(disp, imported, total, "מייבא למכשיר...");
+                }
+                final int finalImported = imported;
+                host.getUiHandler().post(() -> Toast.makeText(activity,
+                        "נשמרו " + finalImported + " אנשי קשר במכשיר בהצלחה",
+                        Toast.LENGTH_LONG).show());
+            } catch (Throwable t) {
+                boolean cancelled = OperationProgressHelper.isCancellationException(t);
+                if (!cancelled) AppLogger.error(activity, "ContactsViewer", "Direct import failed", t);
+                final int finalImported = imported;
+                host.getUiHandler().post(() -> Toast.makeText(activity,
+                        cancelled ? ("הייבוא בוטל (" + finalImported + " נוספו)") : ("שגיאה בייבוא ישיר: " + t.getMessage()),
+                        Toast.LENGTH_LONG).show());
+            } finally {
+                progress.finish();
+            }
+        });
+    }
+
+    private List<VCardCodec.VCardContact> readDeviceContacts(OperationProgressHelper.Handle progress) throws java.io.IOException {
+        Map<Long, VCardCodec.VCardContact> byId = new LinkedHashMap<>();
+        ContentResolver cr = activity.getContentResolver();
+        String[] dataProj = new String[]{
+                ContactsContract.Data.CONTACT_ID,
+                ContactsContract.Data.DISPLAY_NAME_PRIMARY,
+                ContactsContract.Data.MIMETYPE,
+                ContactsContract.Data.DATA1,
+                ContactsContract.Data.DATA2,
+                ContactsContract.Data.DATA3,
+                ContactsContract.Data.DATA4
+        };
+        int rowCount = 0;
+        try (Cursor c = cr.query(ContactsContract.Data.CONTENT_URI, dataProj, null, null,
+                ContactsContract.Data.DISPLAY_NAME_PRIMARY + " ASC")) {
+            if (c != null) {
+                int idxId = c.getColumnIndex(ContactsContract.Data.CONTACT_ID);
+                int idxDisp = c.getColumnIndex(ContactsContract.Data.DISPLAY_NAME_PRIMARY);
+                int idxMime = c.getColumnIndex(ContactsContract.Data.MIMETYPE);
+                int idxD1 = c.getColumnIndex(ContactsContract.Data.DATA1);
+                int idxD2 = c.getColumnIndex(ContactsContract.Data.DATA2);
+                int idxD3 = c.getColumnIndex(ContactsContract.Data.DATA3);
+                int idxD4 = c.getColumnIndex(ContactsContract.Data.DATA4);
+                while (c.moveToNext()) {
+                    if ((++rowCount & 31) == 0) {
+                        OperationProgressHelper.throwIfCancelled();
+                        if (progress != null) {
+                            progress.updateIndeterminate("נמצאו " + byId.size() + " אנשי קשר", "סורק מכשיר...");
+                        }
+                    }
+                    long cid = idxId >= 0 ? c.getLong(idxId) : 0L;
+                    if (cid <= 0L) continue;
+                    VCardCodec.VCardContact entry = byId.get(cid);
+                    if (entry == null) {
+                        entry = new VCardCodec.VCardContact();
+                        String disp = idxDisp >= 0 ? safeStr(c.getString(idxDisp)) : "";
+                        entry.fullName = disp;
+                        byId.put(cid, entry);
+                    }
+                    String mime = idxMime >= 0 ? safeStr(c.getString(idxMime)) : "";
+                    String d1 = idxD1 >= 0 ? safeStr(c.getString(idxD1)) : "";
+                    String d2 = idxD2 >= 0 ? safeStr(c.getString(idxD2)) : "";
+                    String d3 = idxD3 >= 0 ? safeStr(c.getString(idxD3)) : "";
+                    String d4 = idxD4 >= 0 ? safeStr(c.getString(idxD4)) : "";
+
+                    if (ContactsContract.CommonDataKinds.StructuredName.CONTENT_ITEM_TYPE.equals(mime)) {
+                        if (!d1.isEmpty()) entry.fullName = d1;
+                        if (!d2.isEmpty()) entry.givenName = d2;
+                        if (!d3.isEmpty()) entry.familyName = d3;
+                    } else if (ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE.equals(mime)) {
+                        if (!d1.isEmpty()) {
+                            int pType = parseIntSafe(d2, ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE);
+                            String label = mapAndroidPhoneTypeToHebrew(pType);
+                            entry.phones.add(new VCardCodec.LabeledValue(label, d1, VCardCodec.hebrewLabelToPhoneType(label)));
+                        }
+                    } else if (ContactsContract.CommonDataKinds.Email.CONTENT_ITEM_TYPE.equals(mime)) {
+                        if (!d1.isEmpty()) {
+                            entry.emails.add(new VCardCodec.LabeledValue("אישי", d1, "HOME"));
+                        }
+                    } else if (ContactsContract.CommonDataKinds.Organization.CONTENT_ITEM_TYPE.equals(mime)) {
+                        if (!d1.isEmpty()) entry.organization = d1;
+                        if (!d4.isEmpty()) entry.jobTitle = d4;
+                    } else if (ContactsContract.CommonDataKinds.StructuredPostal.CONTENT_ITEM_TYPE.equals(mime)) {
+                        if (!d1.isEmpty() && entry.address.isEmpty()) entry.address = d1;
+                    } else if (ContactsContract.CommonDataKinds.Note.CONTENT_ITEM_TYPE.equals(mime)) {
+                        if (!d1.isEmpty() && entry.note.isEmpty()) entry.note = d1;
+                    }
+                }
+            }
+        }
+        List<VCardCodec.VCardContact> out = new ArrayList<>();
+        for (VCardCodec.VCardContact item : byId.values()) {
+            if (!item.fullName.isEmpty() || !item.phones.isEmpty() || !item.emails.isEmpty()) {
+                out.add(item);
+            }
+        }
+        return out;
+    }
+
+    private static String safeStr(String s) {
+        return s == null ? "" : s.trim();
+    }
+
+    private static int parseIntSafe(String s, int def) {
+        try {
+            return Integer.parseInt(s);
+        } catch (Throwable ignored) {
+            return def;
+        }
+    }
+
+    private static String contactDedupeKey(VCardCodec.VCardContact c) {
+        String name = c.getDisplayName().trim().toLowerCase(Locale.ROOT);
+        String phone = "";
+        if (!c.phones.isEmpty() && c.phones.get(0).value != null) {
+            phone = c.phones.get(0).value.replaceAll("[^0-9+]", "");
+        }
+        return name + "|" + phone;
+    }
+
+    private static String mapAndroidPhoneTypeToHebrew(int type) {
+        if (type == ContactsContract.CommonDataKinds.Phone.TYPE_HOME) return "בית";
+        if (type == ContactsContract.CommonDataKinds.Phone.TYPE_WORK) return "עבודה";
+        if (type == ContactsContract.CommonDataKinds.Phone.TYPE_FAX_HOME
+                || type == ContactsContract.CommonDataKinds.Phone.TYPE_FAX_WORK) return "פקס";
+        if (type == ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE) return "נייד";
+        return "אחר";
+    }
+
+    private static int mapHebrewPhoneLabelToAndroidType(String lbl) {
+        if ("בית".equals(lbl)) return ContactsContract.CommonDataKinds.Phone.TYPE_HOME;
+        if ("עבודה".equals(lbl)) return ContactsContract.CommonDataKinds.Phone.TYPE_WORK;
+        if ("פקס".equals(lbl)) return ContactsContract.CommonDataKinds.Phone.TYPE_FAX_WORK;
+        if ("נייד".equals(lbl)) return ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE;
+        return ContactsContract.CommonDataKinds.Phone.TYPE_OTHER;
     }
 
     private void importToDeviceContacts() {

@@ -304,16 +304,32 @@ public class AudioPlayerManager {
     }
 
     public short getEqBandLevel(short band) {
-        try { return equalizer != null ? equalizer.getBandLevel(band) : 0; } catch (Throwable t) { return 0; }
+        try {
+            if (customBandLevels != null && band >= 0 && band < customBandLevels.length) {
+                return customBandLevels[band];
+            }
+            return equalizer != null ? equalizer.getBandLevel(band) : 0;
+        } catch (Throwable t) {
+            return 0;
+        }
     }
 
     public void setEqBandLevel(short band, short level) {
         try {
             if (equalizer != null) {
-                equalizer.setBandLevel(band, level);
                 short count = equalizer.getNumberOfBands();
-                customBandLevels = new short[count];
-                for (short i = 0; i < count; i++) customBandLevels[i] = equalizer.getBandLevel(i);
+                if (band < 0 || band >= count) return;
+                short min = getEqMinLevel();
+                short max = getEqMaxLevel();
+                short clamped = (short) Math.max(min, Math.min(max, level));
+                if (customBandLevels == null || customBandLevels.length != count) {
+                    customBandLevels = new short[count];
+                    for (short i = 0; i < count; i++) {
+                        customBandLevels[i] = equalizer.getBandLevel(i);
+                    }
+                }
+                customBandLevels[band] = clamped;
+                equalizer.setBandLevel(band, clamped);
                 selectedPresetIndex = -1;
             }
         } catch (Throwable ignored) {

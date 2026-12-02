@@ -9,6 +9,7 @@ import android.graphics.Typeface;
 import android.graphics.drawable.AnimatedImageDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.media.MediaMetadataRetriever;
 import android.os.Build;
 import android.os.Handler;
 import android.util.Base64;
@@ -33,9 +34,12 @@ import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 
 import com.aishhatorah.filemanagerpro.CodeEditorActivity;
+import com.aishhatorah.filemanagerpro.FileConflictDialogHelper;
+import com.aishhatorah.filemanagerpro.FileOpenWithHelper;
 import com.aishhatorah.filemanagerpro.GifToolsHelper;
 import com.aishhatorah.filemanagerpro.GlassSideDrawerHelper;
 import com.aishhatorah.filemanagerpro.MediaFormatHelper;
+import com.aishhatorah.filemanagerpro.MpegTsNormalizer;
 import com.aishhatorah.filemanagerpro.OperationProgressHelper;
 import com.aishhatorah.filemanagerpro.PrefsManager;
 import com.aishhatorah.filemanagerpro.ProImageEditorActivity;
@@ -46,6 +50,7 @@ import com.aishhatorah.filemanagerpro.ThemedDialogHelper;
 import com.aishhatorah.filemanagerpro.WallpaperCropActivity;
 import com.aishhatorah.filemanagerpro.ZoomableImageView;
 
+import java.io.Closeable;
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -134,6 +139,42 @@ public class ImageViewerController {
         ws.setJavaScriptEnabled(false);
         imageViewport.addView(fallbackSvgWebView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        final LinearLayout videoPreviewOverlay = new LinearLayout(activity);
+        videoPreviewOverlay.setOrientation(LinearLayout.VERTICAL);
+        videoPreviewOverlay.setGravity(Gravity.CENTER);
+        videoPreviewOverlay.setVisibility(View.GONE);
+        int accentColor = ThemeHelper.getAccentColor(activity, theme);
+        ImageButton btnPlayVideoItem = ViewerUiHelper.createResponsiveRoundIconButton(
+                activity, R.drawable.ic_play, dp(64), 0, true, accentColor);
+        btnPlayVideoItem.setColorFilter(ThemeHelper.getOnAccentTextColor(accentColor));
+        btnPlayVideoItem.setContentDescription("נגן וידאו");
+        videoPreviewOverlay.addView(btnPlayVideoItem, new LinearLayout.LayoutParams(dp(64), dp(64)));
+
+        final TextView tvVideoPreviewDur = new TextView(activity);
+        tvVideoPreviewDur.setTextColor(Color.WHITE);
+        tvVideoPreviewDur.setTextSize(12f);
+        tvVideoPreviewDur.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        tvVideoPreviewDur.setPadding(dp(10), dp(4), dp(10), dp(4));
+        GradientDrawable durPillBg = new GradientDrawable();
+        durPillBg.setCornerRadius(dp(999));
+        durPillBg.setColor(Color.argb(170, 8, 12, 22));
+        durPillBg.setStroke(Math.max(1, dp(1)), Color.argb(80, 255, 255, 255));
+        tvVideoPreviewDur.setBackground(durPillBg);
+        tvVideoPreviewDur.setVisibility(View.GONE);
+        LinearLayout.LayoutParams durLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        durLp.topMargin = dp(10);
+        videoPreviewOverlay.addView(tvVideoPreviewDur, durLp);
+
+        btnPlayVideoItem.setOnClickListener(v -> {
+            File tf = host.getTargetFile();
+            if (tf != null && tf.exists() && MediaFormatHelper.isVideoFile(tf.getName())) {
+                host.switchMediaFromPlaylist(tf, FileOpenWithHelper.ACTION_INTERNAL_VIDEO);
+            }
+        });
+        imageViewport.addView(videoPreviewOverlay, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
 
         ImageButton btnFloatPrev = ViewerUiHelper.createCleanBorderlessIconButton(activity, R.drawable.ic_skip_prev, dp(42), Color.WHITE);
         GradientDrawable prevScrim = new GradientDrawable();
@@ -309,7 +350,8 @@ public class ImageViewerController {
                 File neighbor = imagePlaylist.get(nIdx);
                 if (neighbor.length() > 16L * 1024L * 1024L) continue;
                 String nLow = neighbor.getName().toLowerCase(Locale.ROOT);
-                if (MediaFormatHelper.isSvgFile(nLow) || MediaFormatHelper.isGifFile(nLow)) continue;
+                if (MediaFormatHelper.isSvgFile(nLow) || MediaFormatHelper.isGifFile(nLow)
+                        || MediaFormatHelper.isVideoFile(nLow)) continue;
                 String cacheKey = neighbor.getAbsolutePath() + ":" + neighbor.lastModified();
                 if (photoCache.get(cacheKey) != null) continue;
                 host.getExecutor().execute(() -> {
@@ -335,6 +377,66 @@ public class ImageViewerController {
             }
 
             String nameLow = imgFile.getName().toLowerCase(Locale.ROOT);
+            if (MediaFormatHelper.isVideoFile(nameLow)) {
+                fallbackSvgWebView.setVisibility(View.GONE);
+                zoomView.setVisibility(View.VISIBLE);
+                zoomView.setImageBitmap(null);
+                btnProImageEditor.setVisibility(View.GONE);
+                btnWallpaper.setVisibility(View.GONE);
+                videoPreviewOverlay.setVisibility(View.VISIBLE);
+                tvVideoPreviewDur.setVisibility(View.GONE);
+
+                final String vidKey = "vthumb:" + imgFile.getAbsolutePath() + ":" + imgFile.lastModified();
+                ViewerUiHelper.DecodedPhoto cachedThumb = photoCache.get(vidKey);
+                if (cachedThumb != null && cachedThumb.bitmap != null && !cachedThumb.bitmap.isRecycled()) {
+                    zoomView.setImageBitmap(cachedThumb.bitmap);
+                }
+                host.getExecutor().execute(() -> {
+                    Bitmap thumb = (cachedThumb != null && cachedThumb.bitmap != null && !cachedThumb.bitmap.isRecycled())
+                            ? cachedThumb.bitmap : null;
+                    int resolvedDurMs = 0;
+                    MediaMetadataRetriever mmr = new MediaMetadataRetriever();
+                    Closeable tsDs = null;
+                    try {
+                        tsDs = MpegTsNormalizer.setMediaMetadataRetrieverSource(mmr, imgFile);
+                        String dStr = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION);
+                        if (dStr != null) {
+                            resolvedDurMs = Integer.parseInt(dStr.trim());
+                        }
+                        if (thumb == null) {
+                            thumb = mmr.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
+                            if (thumb == null) thumb = mmr.getFrameAtTime(-1);
+                        }
+                    } catch (Throwable ignored) {
+                    } finally {
+                        try { mmr.release(); } catch (Throwable ignored) {}
+                        if (tsDs != null) try { tsDs.close(); } catch (Throwable ignored) {}
+                    }
+                    if (thumb != null && (cachedThumb == null || cachedThumb.bitmap != thumb)) {
+                        ViewerUiHelper.DecodedPhoto vidPhoto = new ViewerUiHelper.DecodedPhoto();
+                        vidPhoto.bitmap = thumb;
+                        vidPhoto.origWidth = thumb.getWidth();
+                        vidPhoto.origHeight = thumb.getHeight();
+                        photoCache.put(vidKey, vidPhoto);
+                    }
+                    final Bitmap finalThumb = thumb;
+                    final int finalDur = resolvedDurMs;
+                    uiHandler.post(() -> {
+                        if (gen != imageLoadGeneration || activity.isFinishing()) return;
+                        if (finalThumb != null && !finalThumb.isRecycled()) {
+                            zoomView.setImageBitmap(finalThumb);
+                        }
+                        if (finalDur > 0) {
+                            tvVideoPreviewDur.setText(ViewerUiHelper.formatClock(finalDur));
+                            tvVideoPreviewDur.setVisibility(View.VISIBLE);
+                        }
+                        preloadNeighbors.run();
+                    });
+                });
+                return;
+            }
+
+            videoPreviewOverlay.setVisibility(View.GONE);
             boolean isSvg = MediaFormatHelper.isSvgFile(nameLow);
             if (isSvg) {
                 zoomView.setVisibility(View.GONE);
@@ -568,17 +670,26 @@ public class ImageViewerController {
         File targetFile = host.getTargetFile();
         if (targetFile == null) return;
         String lower = targetFile.getName().toLowerCase(Locale.ROOT);
+        boolean isVideo = MediaFormatHelper.isVideoFile(lower);
         boolean isSvg = MediaFormatHelper.isSvgFile(lower);
         boolean isGif = MediaFormatHelper.isGifFile(lower);
         boolean autoMode = PrefsManager.isAutoGestureMode(activity);
 
         List<GlassSideDrawerHelper.DrawerItem> drawerItems = new ArrayList<>();
-        drawerItems.add(GlassSideDrawerHelper.DrawerItem.action(
-                "קבע כטפט (מסך בית / נעילה)", R.drawable.ic_wallpaper, () -> {
-                    Intent wi = new Intent(activity, WallpaperCropActivity.class);
-                    wi.putExtra(WallpaperCropActivity.EXTRA_IMAGE_PATH, targetFile.getAbsolutePath());
-                    activity.startActivity(wi);
-                }));
+        if (isVideo) {
+            drawerItems.add(GlassSideDrawerHelper.DrawerItem.action(
+                    "נגן בנגן הווידאו המובנה", R.drawable.ic_play,
+                    () -> host.switchMediaFromPlaylist(targetFile, FileOpenWithHelper.ACTION_INTERNAL_VIDEO)));
+            drawerItems.add(GlassSideDrawerHelper.DrawerItem.action(
+                    "שיתוף", R.drawable.ic_share, host::shareCurrentFile));
+        } else {
+            drawerItems.add(GlassSideDrawerHelper.DrawerItem.action(
+                    "קבע כטפט (מסך בית / נעילה)", R.drawable.ic_wallpaper, () -> {
+                        Intent wi = new Intent(activity, WallpaperCropActivity.class);
+                        wi.putExtra(WallpaperCropActivity.EXTRA_IMAGE_PATH, targetFile.getAbsolutePath());
+                        activity.startActivity(wi);
+                    }));
+        }
         if (isSvg) {
             drawerItems.add(GlassSideDrawerHelper.DrawerItem.action(
                     "הצג קוד מקור SVG", R.drawable.ic_code, () -> {
@@ -588,64 +699,70 @@ public class ImageViewerController {
                     }));
         }
         if (isGif) {
+            final String gifStem = targetFile.getName().replaceAll("(?i)\\.gif$", "");
             drawerItems.add(GlassSideDrawerHelper.DrawerItem.action(
                     "פירוק GIF לתמונות PNG נפרדות", R.drawable.ic_images, () -> {
                         File parent = targetFile.getParentFile() != null ? targetFile.getParentFile() : activity.getFilesDir();
-                        File outDir = StorageUtils.uniqueDestinationFile(parent, targetFile.getName() + "_frames");
-                        final OperationProgressHelper.Handle progress = OperationProgressHelper.show(
-                                activity, "פירוק GIF לתמונות PNG", targetFile.getName(), true);
-                        host.getExecutor().execute(() -> {
-                            try (OperationProgressHelper.ThreadScope ignored = progress.bindWorkerThread()) {
-                                int count = GifToolsHelper.splitGifToPngs(targetFile, outDir,
-                                        (done, total) -> progress.updateCounts("פריים " + done, done, total, outDir.getName()));
-                                host.getUiHandler().post(() -> Toast.makeText(activity,
-                                        "פורקו " + count + " תמונות אל " + outDir.getName(), Toast.LENGTH_LONG).show());
-                            } catch (Throwable e) {
-                                if (OperationProgressHelper.isCancellationException(e)) {
-                                    if (outDir.exists()) StorageUtils.deleteRecursively(outDir);
-                                    host.getUiHandler().post(() -> Toast.makeText(activity, "הפירוק בוטל", Toast.LENGTH_SHORT).show());
-                                } else {
+                        File candidate = new File(parent, (gifStem.isEmpty() ? targetFile.getName() : gifStem) + "_frames");
+                        resolveGifExportTarget(candidate, true, outDir -> {
+                            final OperationProgressHelper.Handle progress = OperationProgressHelper.show(
+                                    activity, "פירוק GIF לתמונות PNG", targetFile.getName(), true);
+                            host.getExecutor().execute(() -> {
+                                try (OperationProgressHelper.ThreadScope ignored = progress.bindWorkerThread()) {
+                                    int count = GifToolsHelper.splitGifToPngs(targetFile, outDir,
+                                            (done, total) -> progress.updateCounts("פריים " + done, done, total, outDir.getName()));
                                     host.getUiHandler().post(() -> Toast.makeText(activity,
-                                            "שגיאה בפירוק GIF: " + e.getMessage(), Toast.LENGTH_LONG).show());
+                                            "פורקו " + count + " תמונות אל " + outDir.getName(), Toast.LENGTH_LONG).show());
+                                } catch (Throwable e) {
+                                    if (OperationProgressHelper.isCancellationException(e)) {
+                                        if (outDir.exists()) StorageUtils.deleteRecursively(outDir);
+                                        host.getUiHandler().post(() -> Toast.makeText(activity, "הפירוק בוטל", Toast.LENGTH_SHORT).show());
+                                    } else {
+                                        host.getUiHandler().post(() -> Toast.makeText(activity,
+                                                "שגיאה בפירוק GIF: " + e.getMessage(), Toast.LENGTH_LONG).show());
+                                    }
+                                } finally {
+                                    progress.finish();
                                 }
-                            } finally {
-                                progress.finish();
-                            }
+                            });
                         });
                     }));
             drawerItems.add(GlassSideDrawerHelper.DrawerItem.action(
                     "המרת GIF לסרטון MP4", R.drawable.ic_video_cutter, () -> {
                         File parent = targetFile.getParentFile() != null ? targetFile.getParentFile() : activity.getFilesDir();
-                        File outMp4 = StorageUtils.uniqueDestinationFile(parent, targetFile.getName() + ".mp4");
-                        final OperationProgressHelper.Handle progress = OperationProgressHelper.show(
-                                activity, "המרת GIF לסרטון MP4", outMp4.getName(), true);
-                        host.getExecutor().execute(() -> {
-                            try (OperationProgressHelper.ThreadScope ignored = progress.bindWorkerThread()) {
-                                GifToolsHelper.convertGifToMp4(targetFile, outMp4,
-                                        (done, total) -> progress.updateCounts("פריים " + done, done, total, outMp4.getName()));
-                                host.getUiHandler().post(() -> Toast.makeText(activity,
-                                        "נשמר סרטון: " + outMp4.getName(), Toast.LENGTH_LONG).show());
-                            } catch (Throwable e) {
-                                if (OperationProgressHelper.isCancellationException(e)) {
-                                    if (outMp4.exists()) StorageUtils.deleteRecursively(outMp4);
-                                    host.getUiHandler().post(() -> Toast.makeText(activity, "ההמרה בוטלה", Toast.LENGTH_SHORT).show());
-                                } else {
+                        File candidate = new File(parent, (gifStem.isEmpty() ? targetFile.getName() : gifStem) + ".mp4");
+                        resolveGifExportTarget(candidate, false, outMp4 -> {
+                            final OperationProgressHelper.Handle progress = OperationProgressHelper.show(
+                                    activity, "המרת GIF לסרטון MP4", outMp4.getName(), true);
+                            host.getExecutor().execute(() -> {
+                                try (OperationProgressHelper.ThreadScope ignored = progress.bindWorkerThread()) {
+                                    GifToolsHelper.convertGifToMp4(targetFile, outMp4,
+                                            (done, total) -> progress.updateCounts("פריים " + done, done, total, outMp4.getName()));
                                     host.getUiHandler().post(() -> Toast.makeText(activity,
-                                            "שגיאה בהמרה: " + e.getMessage(), Toast.LENGTH_LONG).show());
+                                            "נשמר סרטון: " + outMp4.getName(), Toast.LENGTH_LONG).show());
+                                } catch (Throwable e) {
+                                    if (OperationProgressHelper.isCancellationException(e)) {
+                                        if (outMp4.exists()) StorageUtils.deleteRecursively(outMp4);
+                                        host.getUiHandler().post(() -> Toast.makeText(activity, "ההמרה בוטלה", Toast.LENGTH_SHORT).show());
+                                    } else {
+                                        host.getUiHandler().post(() -> Toast.makeText(activity,
+                                                "שגיאה בהמרה: " + e.getMessage(), Toast.LENGTH_LONG).show());
+                                    }
+                                } finally {
+                                    progress.finish();
                                 }
-                            } finally {
-                                progress.finish();
-                            }
+                            });
                         });
                     }));
-        } else if (!isSvg) {
+        } else if (!isSvg && !isVideo) {
             drawerItems.add(GlassSideDrawerHelper.DrawerItem.action(
                     "צור GIF מתמונות התיקייה", R.drawable.ic_images, () -> {
-                        if (imagePlaylist.size() < 2) {
+                        List<File> rasterImages = collectRasterImagesForGif();
+                        if (rasterImages.size() < 2) {
                             Toast.makeText(activity, "נדרשות לפחות 2 תמונות בתיקייה ליצירת GIF", Toast.LENGTH_SHORT).show();
                             return;
                         }
-                        promptCreateGifFromFolder(targetFile);
+                        promptCreateGifFromFolder(targetFile, rasterImages);
                     }));
         }
 
@@ -664,7 +781,45 @@ public class ImageViewerController {
         GlassSideDrawerHelper.show(activity, anchor, targetFile.getName(), drawerItems, true);
     }
 
-    private void promptCreateGifFromFolder(File targetFile) {
+    private List<File> collectRasterImagesForGif() {
+        List<File> out = new ArrayList<>();
+        for (File f : imagePlaylist) {
+            if (f != null && f.isFile()) {
+                String n = f.getName().toLowerCase(Locale.ROOT);
+                if (MediaFormatHelper.isImageFile(n) && !MediaFormatHelper.isSvgFile(n) && !MediaFormatHelper.isVideoFile(n)) {
+                    out.add(f);
+                }
+            }
+        }
+        return out;
+    }
+
+    private interface FileTargetCallback {
+        void onReady(File destFile);
+    }
+
+    private void resolveGifExportTarget(File candidate, boolean isDir, FileTargetCallback onReady) {
+        if (!candidate.exists()) {
+            onReady.onReady(candidate);
+            return;
+        }
+        FileConflictDialogHelper.showAsync(activity, candidate, isDir, false, decision -> {
+            FileConflictDialogHelper.Resolution res = decision.resolution;
+            if (res == FileConflictDialogHelper.Resolution.CANCEL
+                    || res == FileConflictDialogHelper.Resolution.SKIP) {
+                return;
+            }
+            if (res == FileConflictDialogHelper.Resolution.RENAME) {
+                File parent = candidate.getParentFile() != null ? candidate.getParentFile() : activity.getFilesDir();
+                onReady.onReady(StorageUtils.uniqueDestinationFile(parent, candidate.getName()));
+            } else {
+                StorageUtils.deleteRecursively(candidate);
+                onReady.onReady(candidate);
+            }
+        });
+    }
+
+    private void promptCreateGifFromFolder(File targetFile, List<File> rasterImages) {
         int theme = PrefsManager.getThemeMode(activity);
         int textPrimary = ThemeHelper.getPrimaryTextColor(activity, theme);
         int accent = ThemeHelper.getAccentColor(activity, theme);
@@ -674,7 +829,7 @@ public class ImageViewerController {
         final String[] delayLabels = new String[]{"מהיר", "רגיל", "איטי"};
         final int[] widthChoices = new int[]{480, 720, 960};
         final String[] widthLabels = new String[]{"480p", "720p", "HD"};
-        final int[] maxCountChoices = new int[]{12, 24, Math.min(40, imagePlaylist.size())};
+        final int[] maxCountChoices = new int[]{12, 24, Math.min(40, rasterImages.size())};
         final String[] countLabels = new String[]{"12 תמונות", "24 תמונות", "עד 40"};
 
         final int[] selDelay = new int[]{1};
@@ -692,14 +847,15 @@ public class ImageViewerController {
         ThemedDialogHelper.showCustomDialog(
                 activity,
                 "יצירת GIF מתמונות התיקייה",
-                "בתיקייה זו יש " + imagePlaylist.size() + " תמונות:",
+                "ברשימה זו יש " + rasterImages.size() + " תמונות:",
                 form,
                 "צור GIF",
                 () -> startFolderImagesToGif(
                         targetFile,
+                        rasterImages,
                         delayChoices[selDelay[0]],
                         widthChoices[selWidth[0]],
-                        Math.min(maxCountChoices[selCount[0]], imagePlaylist.size())),
+                        Math.min(maxCountChoices[selCount[0]], rasterImages.size())),
                 "ביטול",
                 null,
                 false
@@ -765,49 +921,58 @@ public class ImageViewerController {
         return section;
     }
 
-    private void startFolderImagesToGif(File targetFile, int delayMs, int maxWidth, int limitCount) {
+    private void startFolderImagesToGif(File targetFile, List<File> rasterImages, int delayMs, int maxWidth, int limitCount) {
         File parent = targetFile.getParentFile() != null ? targetFile.getParentFile() : activity.getFilesDir();
-        final File outGif = StorageUtils.uniqueDestinationFile(parent, "animation.gif");
-        final OperationProgressHelper.Handle progress = OperationProgressHelper.show(
-                activity, "יצירת אנימציית GIF", outGif.getName(), true);
-        host.getExecutor().execute(() -> {
-            List<Bitmap> frames = new ArrayList<>();
-            try (OperationProgressHelper.ThreadScope ignored = progress.bindWorkerThread()) {
-                int limit = Math.max(2, Math.min(limitCount, imagePlaylist.size()));
-                int totalSteps = limit * 2;
-                for (int i = 0; i < limit; i++) {
-                    OperationProgressHelper.throwIfCancelled();
-                    int idx = (currentImageIdx + i) % imagePlaylist.size();
-                    File imgFile = imagePlaylist.get(idx);
-                    BitmapFactory.Options bounds = new BitmapFactory.Options();
-                    bounds.inJustDecodeBounds = true;
-                    BitmapFactory.decodeFile(imgFile.getAbsolutePath(), bounds);
-                    int sample = 1;
-                    while (bounds.outWidth > 0 && (bounds.outWidth / sample) > (maxWidth * 2)) {
-                        sample *= 2;
-                    }
-                    BitmapFactory.Options opts = new BitmapFactory.Options();
-                    opts.inSampleSize = sample;
-                    Bitmap b = BitmapFactory.decodeFile(imgFile.getAbsolutePath(), opts);
-                    if (b != null) frames.add(b);
-                    progress.updateCounts(imgFile.getName(), i + 1, totalSteps, "טוען תמונות...");
+        resolveGifExportTarget(new File(parent, "animation.gif"), false, outGif -> {
+            final OperationProgressHelper.Handle progress = OperationProgressHelper.show(
+                    activity, "יצירת אנימציית GIF", outGif.getName(), true);
+            int startPos = 0;
+            for (int i = 0; i < rasterImages.size(); i++) {
+                if (rasterImages.get(i).getAbsolutePath().equals(targetFile.getAbsolutePath())) {
+                    startPos = i;
+                    break;
                 }
-                GifToolsHelper.imagesToGif(frames, delayMs, maxWidth, outGif,
-                        (done, total) -> progress.updateCounts(outGif.getName(), limit + done, limit + total, "מקודד GIF איכותי..."));
-                host.getUiHandler().post(() -> Toast.makeText(activity, "נוצר GIF: " + outGif.getName(), Toast.LENGTH_LONG).show());
-            } catch (Throwable e) {
-                if (OperationProgressHelper.isCancellationException(e)) {
-                    if (outGif.exists()) StorageUtils.deleteRecursively(outGif);
-                    host.getUiHandler().post(() -> Toast.makeText(activity, "יצירת ה-GIF בוטלה", Toast.LENGTH_SHORT).show());
-                } else {
-                    host.getUiHandler().post(() -> Toast.makeText(activity, "שגיאה ביצירת GIF: " + e.getMessage(), Toast.LENGTH_LONG).show());
-                }
-            } finally {
-                for (Bitmap b : frames) {
-                    if (b != null && !b.isRecycled()) b.recycle();
-                }
-                progress.finish();
             }
+            final int startIdx = startPos;
+            host.getExecutor().execute(() -> {
+                List<Bitmap> frames = new ArrayList<>();
+                try (OperationProgressHelper.ThreadScope ignored = progress.bindWorkerThread()) {
+                    int limit = Math.max(2, Math.min(limitCount, rasterImages.size()));
+                    int totalSteps = limit * 2;
+                    for (int i = 0; i < limit; i++) {
+                        OperationProgressHelper.throwIfCancelled();
+                        int idx = (startIdx + i) % rasterImages.size();
+                        File imgFile = rasterImages.get(idx);
+                        BitmapFactory.Options bounds = new BitmapFactory.Options();
+                        bounds.inJustDecodeBounds = true;
+                        BitmapFactory.decodeFile(imgFile.getAbsolutePath(), bounds);
+                        int sample = 1;
+                        while (bounds.outWidth > 0 && (bounds.outWidth / sample) > (maxWidth * 2)) {
+                            sample *= 2;
+                        }
+                        BitmapFactory.Options opts = new BitmapFactory.Options();
+                        opts.inSampleSize = sample;
+                        Bitmap b = BitmapFactory.decodeFile(imgFile.getAbsolutePath(), opts);
+                        if (b != null) frames.add(b);
+                        progress.updateCounts(imgFile.getName(), i + 1, totalSteps, "טוען תמונות...");
+                    }
+                    GifToolsHelper.imagesToGif(frames, delayMs, maxWidth, outGif,
+                            (done, total) -> progress.updateCounts(outGif.getName(), limit + done, limit + total, "מקודד GIF איכותי..."));
+                    host.getUiHandler().post(() -> Toast.makeText(activity, "נוצר GIF: " + outGif.getName(), Toast.LENGTH_LONG).show());
+                } catch (Throwable e) {
+                    if (OperationProgressHelper.isCancellationException(e)) {
+                        if (outGif.exists()) StorageUtils.deleteRecursively(outGif);
+                        host.getUiHandler().post(() -> Toast.makeText(activity, "יצירת ה-GIF בוטלה", Toast.LENGTH_SHORT).show());
+                    } else {
+                        host.getUiHandler().post(() -> Toast.makeText(activity, "שגיאה ביצירת GIF: " + e.getMessage(), Toast.LENGTH_LONG).show());
+                    }
+                } finally {
+                    for (Bitmap b : frames) {
+                        if (b != null && !b.isRecycled()) b.recycle();
+                    }
+                    progress.finish();
+                }
+            });
         });
     }
 
@@ -815,12 +980,40 @@ public class ImageViewerController {
         imagePlaylist.clear();
         currentImageIdx = 0;
         if (initialImage == null) return;
+        List<String> extra = host.getExtraMediaList();
+        if (host.isScopedListOnly() && extra != null && !extra.isEmpty()) {
+            for (String p : extra) {
+                File f = new File(p);
+                if (f.isFile() && (MediaFormatHelper.isImageFile(f.getName())
+                        || MediaFormatHelper.isVideoFile(f.getName()))) {
+                    imagePlaylist.add(f);
+                }
+            }
+            if (imagePlaylist.isEmpty()) {
+                imagePlaylist.add(initialImage);
+            } else {
+                boolean found = false;
+                for (int i = 0; i < imagePlaylist.size(); i++) {
+                    if (imagePlaylist.get(i).getAbsolutePath().equals(initialImage.getAbsolutePath())) {
+                        currentImageIdx = i;
+                        found = true;
+                        break;
+                    }
+                }
+                if (!found) {
+                    imagePlaylist.add(0, initialImage);
+                    currentImageIdx = 0;
+                }
+            }
+            return;
+        }
         File parent = initialImage.getParentFile();
         if (parent != null && parent.exists() && parent.isDirectory()) {
             File[] siblings = parent.listFiles();
             if (siblings != null) {
                 for (File f : siblings) {
-                    if (f.isFile() && MediaFormatHelper.isImageFile(f.getName())) {
+                    if (f.isFile() && (MediaFormatHelper.isImageFile(f.getName())
+                            || MediaFormatHelper.isVideoFile(f.getName()))) {
                         imagePlaylist.add(f);
                     }
                 }

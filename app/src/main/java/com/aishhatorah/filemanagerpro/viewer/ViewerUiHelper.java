@@ -212,7 +212,7 @@ public final class ViewerUiHelper {
                 return true;
             }
         };
-        tv.setText(text == null ? "" : text);
+        tv.setText(ThemeHelper.formatBidiRtlText(text == null ? "" : text));
         tv.setTextSize(textSizeSp);
         tv.setTypeface(Typeface.DEFAULT_BOLD);
         tv.setTextColor(textColor);
@@ -221,6 +221,7 @@ public final class ViewerUiHelper {
         tv.setMarqueeRepeatLimit(-1);
         tv.setHorizontallyScrolling(true);
         tv.setSelected(true);
+        ThemeHelper.applySmartRtlText(tv);
         tv.setGravity(Gravity.CENTER);
         return tv;
     }

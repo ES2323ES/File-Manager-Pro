@@ -40,6 +40,10 @@
         android:name="android.permission.QUERY_ALL_PACKAGES"
         tools:ignore="QueryAllPackagesPermission" />
 
+    <!-- גישה לאנשי קשר עבור מציג וגיבוי קבצי VCF במכשיר -->
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <uses-permission android:name="android.permission.WRITE_CONTACTS" />
+
     <supports-screens
         android:anyDensity="true"
         android:largeScreens="true"

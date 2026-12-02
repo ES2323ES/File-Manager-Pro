@@ -1,9 +1,10 @@
 package com.aishhatorah.filemanagerpro;
 
+import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.database.Cursor;
 import android.graphics.Color;
 import android.graphics.Typeface;
-import android.graphics.drawable.GradientDrawable;
 import android.media.MediaCodec;
 import android.media.MediaExtractor;
 import android.media.MediaFormat;
@@ -13,6 +14,7 @@ import android.media.MediaPlayer;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Environment;
+import android.provider.OpenableColumns;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -32,6 +34,7 @@ import java.nio.ByteBuffer;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
 
 public class AudioCutterActivity extends AppCompatActivity {
 
@@ -39,6 +42,7 @@ public class AudioCutterActivity extends AppCompatActivity {
     private static final int REQ_PICK_AUDIO = 2001;
 
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
+    private final AtomicInteger loadGeneration = new AtomicInteger(0);
     private Uri selectedAudioUri = null;
     private File lastCutOutputFile = null;
     private long durationMs = 0;
@@ -121,12 +125,13 @@ public class AudioCutterActivity extends AppCompatActivity {
         ThemeHelper.applySmartRtlText(tvSelectedFile);
         card.addView(tvSelectedFile);
 
-        Button btnPick = createActionButton("בחירת קובץ שמע לחיתוך מקטגוריית שמע", accent, v ->
+        Button btnPick = createActionButton(getString(R.string.cutter_pick_audio), theme, true, v ->
                 CategoryMediaPickerDialog.show(
                         this,
                         FileBrowserActivity.MODE_AUDIO,
-                        "בחירת קובץ שמע מהמכשיר",
+                        getString(R.string.cutter_pick_audio),
                         file -> {
+                            if (file == null || !file.exists()) return;
                             selectedAudioUri = Uri.fromFile(file);
                             loadAudioMetadata(selectedAudioUri, file.getName());
                         },
@@ -134,7 +139,18 @@ public class AudioCutterActivity extends AppCompatActivity {
                             Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT);
                             pick.addCategory(Intent.CATEGORY_OPENABLE);
                             pick.setType("audio/*");
-                            startActivityForResult(pick, REQ_PICK_AUDIO);
+                            pick.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                            try {
+                                startActivityForResult(pick, REQ_PICK_AUDIO);
+                            } catch (ActivityNotFoundException anf) {
+                                try {
+                                    Intent fb = new Intent(Intent.ACTION_GET_CONTENT);
+                                    fb.setType("audio/*");
+                                    startActivityForResult(fb, REQ_PICK_AUDIO);
+                                } catch (Throwable err) {
+                                    Toast.makeText(this, "לא נמצא בורר קבצי שמע במכשיר", Toast.LENGTH_SHORT).show();
+                                }
+                            }
                         }
                 ));
         card.addView(btnPick);
@@ -158,15 +174,17 @@ public class AudioCutterActivity extends AppCompatActivity {
         });
         card.addView(rangeTrimView);
 
-        btnPlayPreview = createActionButton("נגן תצוגה מקדימה מהקטע שנבחר", Color.parseColor("#0D9488"), v -> togglePreview());
+        btnPlayPreview = createActionButton(getString(R.string.cutter_play_preview), theme, false, v -> togglePreview());
         btnPlayPreview.setEnabled(false);
+        btnPlayPreview.setAlpha(0.55f);
         card.addView(btnPlayPreview);
 
-        btnCutSave = createActionButton("חתוך ושמור קובץ אודיו חדש", Color.parseColor("#6D28D9"), v -> performLosslessAudioCut());
+        btnCutSave = createActionButton(getString(R.string.cutter_cut_audio_btn), theme, true, v -> performLosslessAudioCut());
         btnCutSave.setEnabled(false);
+        btnCutSave.setAlpha(0.55f);
         card.addView(btnCutSave);
 
-        btnShareCut = createActionButton("שיתוף הקובץ שנחתך", Color.parseColor("#0284C7"), v -> {
+        btnShareCut = createActionButton("שיתוף הקובץ שנחתך", theme, false, v -> {
             if (lastCutOutputFile != null && lastCutOutputFile.exists()) {
                 shareAudioFile(lastCutOutputFile);
             } else {
@@ -193,21 +211,12 @@ public class AudioCutterActivity extends AppCompatActivity {
         }
     }
 
-    private Button createActionButton(String text, int bgColor, View.OnClickListener listener) {
-        Button b = new Button(this);
-        b.setText(text);
-        b.setAllCaps(false);
-        b.setTextColor(Color.WHITE);
-        b.setTypeface(Typeface.DEFAULT_BOLD);
-        GradientDrawable shape = new GradientDrawable();
-        shape.setCornerRadius(18f);
-        shape.setColor(bgColor);
-        b.setBackground(shape);
+    private Button createActionButton(String text, int theme, boolean primary, View.OnClickListener listener) {
+        Button b = ThemedDialogHelper.createThemedButton(this, text, theme, primary, false);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.topMargin = 18;
+        lp.topMargin = ThemeHelper.dpScaled(this, 10);
         b.setLayoutParams(lp);
-        b.setPadding(22, 22, 22, 22);
         b.setOnClickListener(listener);
         return b;
     }
@@ -217,31 +226,76 @@ public class AudioCutterActivity extends AppCompatActivity {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode == REQ_PICK_AUDIO && resultCode == RESULT_OK && data != null && data.getData() != null) {
             selectedAudioUri = data.getData();
-            loadAudioMetadata(selectedAudioUri, selectedAudioUri.getLastPathSegment());
+            loadAudioMetadata(selectedAudioUri, queryDisplayName(selectedAudioUri));
         }
     }
 
-    private void loadAudioMetadata(Uri uri, String displayName) {
-        try {
-            MediaMetadataRetriever mmr = new MediaMetadataRetriever();
-            mmr.setDataSource(this, uri);
-            String durStr = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION);
-            durationMs = durStr != null ? Long.parseLong(durStr) : 0;
-            mmr.release();
-
-            startMs = 0;
-            endMs = Math.max(500L, durationMs);
-            rangeTrimView.setEnabled(true);
-            rangeTrimView.setDurationAndRange(durationMs, startMs, endMs);
-            btnPlayPreview.setEnabled(true);
-            btnCutSave.setEnabled(true);
-
-            tvSelectedFile.setText(ThemeHelper.formatBidiRtlText(
-                    "קובץ נבחר: " + (displayName != null ? displayName : uri.toString())));
-            updateRangeLabel();
-        } catch (Exception e) {
-            Toast.makeText(this, "שגיאה בטעינת קובץ האודיו: " + e.getMessage(), Toast.LENGTH_LONG).show();
+    private String queryDisplayName(Uri uri) {
+        if (uri == null) return "audio";
+        if ("file".equalsIgnoreCase(uri.getScheme()) && uri.getPath() != null) {
+            return new File(uri.getPath()).getName();
         }
+        try (Cursor cursor = getContentResolver().query(uri, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (cursor != null && cursor.moveToFirst()) {
+                int idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                if (idx >= 0) {
+                    String n = cursor.getString(idx);
+                    if (n != null && !n.isEmpty()) return n;
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        String last = uri.getLastPathSegment();
+        return last != null ? last : "audio";
+    }
+
+    private void loadAudioMetadata(Uri uri, String displayName) {
+        if (uri == null) return;
+        final int gen = loadGeneration.incrementAndGet();
+        if (mediaPlayer != null) {
+            try { mediaPlayer.stop(); } catch (Throwable ignored) {}
+            try { mediaPlayer.release(); } catch (Throwable ignored) {}
+            mediaPlayer = null;
+        }
+        final String safeName = (displayName != null && !displayName.trim().isEmpty()) ? displayName : "audio";
+        tvSelectedFile.setText(ThemeHelper.formatBidiRtlText("טוען קובץ שמע: " + safeName));
+        rangeTrimView.setEnabled(false);
+        btnPlayPreview.setEnabled(false);
+        btnPlayPreview.setAlpha(0.55f);
+        btnPlayPreview.setText(getString(R.string.cutter_play_preview));
+        btnCutSave.setEnabled(false);
+        btnCutSave.setAlpha(0.55f);
+
+        executor.execute(() -> {
+            MediaMetadataRetriever mmr = new MediaMetadataRetriever();
+            try {
+                mmr.setDataSource(this, uri);
+                String durStr = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION);
+                final long parsedDur = durStr != null ? Long.parseLong(durStr.trim()) : 0L;
+                runOnUiThread(() -> {
+                    if (gen != loadGeneration.get() || isFinishing() || isDestroyed()) return;
+                    durationMs = parsedDur;
+                    startMs = 0L;
+                    endMs = Math.max(500L, durationMs);
+                    rangeTrimView.setEnabled(durationMs > 0L);
+                    rangeTrimView.setDurationAndRange(Math.max(500L, durationMs), startMs, endMs);
+                    btnPlayPreview.setEnabled(true);
+                    btnPlayPreview.setAlpha(1.0f);
+                    btnCutSave.setEnabled(durationMs > 0L);
+                    btnCutSave.setAlpha(durationMs > 0L ? 1.0f : 0.55f);
+                    tvSelectedFile.setText(ThemeHelper.formatBidiRtlText("קובץ נבחר: " + safeName));
+                    updateRangeLabel();
+                });
+            } catch (Throwable e) {
+                runOnUiThread(() -> {
+                    if (gen != loadGeneration.get() || isFinishing() || isDestroyed()) return;
+                    tvSelectedFile.setText("שגיאה בטעינת קובץ האודיו");
+                    Toast.makeText(this, "שגיאה בטעינת קובץ האודיו: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                });
+            } finally {
+                try { mmr.release(); } catch (Throwable ignored) {}
+            }
+        });
     }
 
     private void updateRangeLabel() {
@@ -265,17 +319,21 @@ public class AudioCutterActivity extends AppCompatActivity {
                 mediaPlayer.stop();
                 mediaPlayer.release();
                 mediaPlayer = null;
-                btnPlayPreview.setText("נגן תצוגה מקדימה מהקטע שנבחר");
+                btnPlayPreview.setText(getString(R.string.cutter_play_preview));
                 return;
             }
             if (selectedAudioUri == null) return;
+            if (mediaPlayer != null) {
+                try { mediaPlayer.release(); } catch (Throwable ignored) {}
+                mediaPlayer = null;
+            }
             mediaPlayer = new MediaPlayer();
             mediaPlayer.setDataSource(this, selectedAudioUri);
             mediaPlayer.prepare();
             mediaPlayer.seekTo((int) startMs);
             mediaPlayer.start();
-            btnPlayPreview.setText("עצור השמעה");
-            mediaPlayer.setOnCompletionListener(mp -> btnPlayPreview.setText("נגן תצוגה מקדימה מהקטע שנבחר"));
+            btnPlayPreview.setText(getString(R.string.cutter_stop_preview));
+            mediaPlayer.setOnCompletionListener(mp -> btnPlayPreview.setText(getString(R.string.cutter_play_preview)));
         } catch (Exception e) {
             Toast.makeText(this, "לא ניתן להשמיע קובץ זה: " + e.getMessage(), Toast.LENGTH_SHORT).show();
         }
@@ -403,10 +461,28 @@ public class AudioCutterActivity extends AppCompatActivity {
     }
 
     @Override
+    protected void onPause() {
+        super.onPause();
+        if (mediaPlayer != null) {
+            try {
+                if (mediaPlayer.isPlaying()) {
+                    mediaPlayer.pause();
+                    if (btnPlayPreview != null) {
+                        btnPlayPreview.setText(getString(R.string.cutter_play_preview));
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    @Override
     protected void onDestroy() {
         super.onDestroy();
         if (mediaPlayer != null) {
             try { mediaPlayer.release(); } catch (Exception ignored) {}
+            mediaPlayer = null;
         }
+        executor.shutdownNow();
     }
 }

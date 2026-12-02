@@ -334,6 +334,16 @@ public class FontViewerController {
 
                 wv.setWebViewClient(new WebViewClient() {
                     @Override
+                    public boolean shouldOverrideUrlLoading(WebView view, android.webkit.WebResourceRequest request) {
+                        return true;
+                    }
+
+                    @Override
+                    public boolean shouldOverrideUrlLoading(WebView view, String url) {
+                        return true;
+                    }
+
+                    @Override
                     public void onPageFinished(WebView view, String url) {
                         pageReady[0] = true;
                         pushLiveUpdate.run();

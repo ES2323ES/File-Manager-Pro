@@ -33,6 +33,15 @@ public final class FileOpenWithHelper {
     }
 
     public static boolean tryOpenByDefaultOrBuiltin(Activity activity, File file) {
+        return tryOpenByDefaultOrBuiltin(activity, file, null, false);
+    }
+
+    public static boolean tryOpenByDefaultOrBuiltin(
+            Activity activity,
+            File file,
+            java.util.ArrayList<String> mediaList,
+            boolean scopedOnly
+    ) {
         if (activity == null || file == null || !file.exists()) return false;
         String name = file.getName();
         String ext = MediaFormatHelper.getExtensionNormalized(name);
@@ -41,7 +50,7 @@ public final class FileOpenWithHelper {
         if (!ext.isEmpty()) {
             String savedDefault = PrefsManager.getDefaultOpenAction(activity, ext);
             if (!savedDefault.isEmpty()) {
-                executeOpenAction(activity, file, savedDefault);
+                executeOpenAction(activity, file, savedDefault, mediaList, scopedOnly);
                 return true;
             }
         }
@@ -55,41 +64,44 @@ public final class FileOpenWithHelper {
         // סעיף 6: בחירת מנוע פנימי vs מערכת לוידאו / תמונות / אודיו
         if (MediaFormatHelper.isVideoFile(name)) {
             executeOpenAction(activity, file,
-                    PrefsManager.isUseInternalVideoPlayer(activity) ? ACTION_INTERNAL_VIDEO : ACTION_SYSTEM_APP);
+                    PrefsManager.isUseInternalVideoPlayer(activity) ? ACTION_INTERNAL_VIDEO : ACTION_SYSTEM_APP,
+                    mediaList, scopedOnly);
             return true;
         }
         if (MediaFormatHelper.isImageFile(name)) {
             executeOpenAction(activity, file,
-                    PrefsManager.isUseInternalImageViewer(activity) ? ACTION_INTERNAL_IMAGE : ACTION_SYSTEM_APP);
+                    PrefsManager.isUseInternalImageViewer(activity) ? ACTION_INTERNAL_IMAGE : ACTION_SYSTEM_APP,
+                    mediaList, scopedOnly);
             return true;
         }
         if (MediaFormatHelper.isAudioFile(name)) {
             executeOpenAction(activity, file,
-                    PrefsManager.isUseInternalAudioPlayer(activity) ? ACTION_INTERNAL_AUDIO : ACTION_SYSTEM_APP);
+                    PrefsManager.isUseInternalAudioPlayer(activity) ? ACTION_INTERNAL_AUDIO : ACTION_SYSTEM_APP,
+                    mediaList, scopedOnly);
             return true;
         }
 
         // ארכיונים
         if (MediaFormatHelper.isZipOrArchiveFile(name)) {
-            executeOpenAction(activity, file, ACTION_INTERNAL_ARCHIVE);
+            executeOpenAction(activity, file, ACTION_INTERNAL_ARCHIVE, mediaList, scopedOnly);
             return true;
         }
 
         // גופנים (.ttf / .otf / .ttc / .woff / .woff2)
         if (MediaFormatHelper.isFontFile(name)) {
-            executeOpenAction(activity, file, ACTION_INTERNAL_FONT);
+            executeOpenAction(activity, file, ACTION_INTERNAL_FONT, mediaList, scopedOnly);
             return true;
         }
 
         // קבצי גיבוי אנשי קשר (.vcf / .vcard)
         if (MediaFormatHelper.isContactFile(name)) {
-            executeOpenAction(activity, file, ACTION_INTERNAL_CONTACTS);
+            executeOpenAction(activity, file, ACTION_INTERNAL_CONTACTS, mediaList, scopedOnly);
             return true;
         }
 
         // קבצי קוד וטקסט מתקדמים
         if (MediaFormatHelper.isTextFile(name) || MediaFormatHelper.isCodeOrSyntaxFile(name)) {
-            executeOpenAction(activity, file, ACTION_INTERNAL_CODE);
+            executeOpenAction(activity, file, ACTION_INTERNAL_CODE, mediaList, scopedOnly);
             return true;
         }
 
@@ -272,6 +284,16 @@ public final class FileOpenWithHelper {
     }
 
     public static void executeOpenAction(Activity activity, File file, String action) {
+        executeOpenAction(activity, file, action, null, false);
+    }
+
+    public static void executeOpenAction(
+            Activity activity,
+            File file,
+            String action,
+            java.util.ArrayList<String> mediaList,
+            boolean scopedOnly
+    ) {
         try {
             if (ACTION_INTERNAL_CODE.equals(action)) {
                 Intent i = new Intent(activity, CodeEditorActivity.class);
@@ -286,6 +308,10 @@ public final class FileOpenWithHelper {
             Intent i = new Intent(activity, BuiltInViewerActivity.class);
             i.putExtra(BuiltInViewerActivity.EXTRA_FILE_PATH, file.getAbsolutePath());
             i.putExtra(BuiltInViewerActivity.EXTRA_FORCE_TYPE, action);
+            if (mediaList != null && !mediaList.isEmpty()) {
+                i.putStringArrayListExtra(BuiltInViewerActivity.EXTRA_MEDIA_LIST, mediaList);
+                i.putExtra(BuiltInViewerActivity.EXTRA_SCOPED_LIST_ONLY, scopedOnly);
+            }
             activity.startActivity(i);
         } catch (Throwable t) {
             AppLogger.error(activity, "OpenWith", "Failed opening file", t);

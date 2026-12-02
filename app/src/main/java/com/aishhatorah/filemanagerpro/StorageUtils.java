@@ -971,6 +971,10 @@ public class StorageUtils {
         void onProgress(String currentFileName, long currentFileBytesDone, long currentFileTotalBytes, int completedFiles, int totalFiles);
     }
 
+    public interface ConflictResolver {
+        FileConflictDialogHelper.Resolution resolve(File existingTarget, boolean isDirectory);
+    }
+
     public static int countTotalFileEntries(File root) {
         if (root == null || !root.exists()) return 0;
         if (!root.isDirectory()) return 1;
@@ -984,26 +988,64 @@ public class StorageUtils {
     }
 
     public static boolean copyFileOrDir(File src, File dstDir) throws IOException {
-        return copyFileOrDir(src, dstDir, null, null, 1);
+        return copyFileOrDir(src, dstDir, null, null, 1, null);
     }
 
     public static boolean copyFileOrDir(File src, File dstDir, CopyProgressCallback cb, int[] completedCounter, int totalFiles) throws IOException {
+        return copyFileOrDir(src, dstDir, cb, completedCounter, totalFiles, null);
+    }
+
+    public static boolean copyFileOrDir(File src, File dstDir, CopyProgressCallback cb, int[] completedCounter, int totalFiles, ConflictResolver resolver) throws IOException {
         OperationProgressHelper.throwIfCancelled();
-        if (!src.exists()) return false;
+        if (src == null || !src.exists() || dstDir == null) return false;
         if (!dstDir.exists() && !dstDir.mkdirs()) return false;
 
         File target = new File(dstDir, src.getName());
+        boolean mergeIntoExistingDir = false;
         if (target.exists()) {
-            target = uniqueDestinationFile(dstDir, src.getName());
+            boolean sameCanonical = false;
+            try {
+                sameCanonical = src.getCanonicalFile().equals(target.getCanonicalFile());
+            } catch (IOException ignored) {
+            }
+            if (resolver != null) {
+                FileConflictDialogHelper.Resolution choice = resolver.resolve(target, target.isDirectory());
+                if (choice == FileConflictDialogHelper.Resolution.CANCEL) {
+                    throw new OperationProgressHelper.OperationCancelledException();
+                } else if (choice == FileConflictDialogHelper.Resolution.SKIP) {
+                    if (completedCounter != null) {
+                        completedCounter[0] += countTotalFileEntries(src);
+                    }
+                    return true;
+                } else if (choice == FileConflictDialogHelper.Resolution.RENAME) {
+                    target = uniqueDestinationFile(dstDir, src.getName());
+                } else {
+                    if (sameCanonical) {
+                        if (completedCounter != null) {
+                            completedCounter[0] += countTotalFileEntries(src);
+                        }
+                        return true;
+                    }
+                    if (src.isDirectory() && target.isDirectory()) {
+                        mergeIntoExistingDir = true;
+                    } else if (target.isDirectory()) {
+                        deleteRecursively(target);
+                    } else {
+                        target.delete();
+                    }
+                }
+            } else {
+                target = uniqueDestinationFile(dstDir, src.getName());
+            }
         }
 
         if (src.isDirectory()) {
-            if (!target.mkdirs()) return false;
+            if (!mergeIntoExistingDir && !target.exists() && !target.mkdirs()) return false;
             File[] children = src.listFiles();
             if (children != null && children.length > 0) {
                 for (File child : children) {
                     OperationProgressHelper.throwIfCancelled();
-                    copyFileOrDir(child, target, cb, completedCounter, totalFiles);
+                    copyFileOrDir(child, target, cb, completedCounter, totalFiles, resolver);
                 }
             } else if (completedCounter != null) {
                 completedCounter[0]++;
@@ -1084,11 +1126,16 @@ public class StorageUtils {
     }
 
     public static boolean moveFileOrDir(File src, File dstDir) throws IOException {
-        return moveFileOrDir(src, dstDir, null, null, 1);
+        return moveFileOrDir(src, dstDir, null, null, 1, null);
     }
 
     public static boolean moveFileOrDir(File src, File dstDir, CopyProgressCallback cb, int[] completedCounter, int totalFiles) throws IOException {
-        if (!src.exists()) return false;
+        return moveFileOrDir(src, dstDir, cb, completedCounter, totalFiles, null);
+    }
+
+    public static boolean moveFileOrDir(File src, File dstDir, CopyProgressCallback cb, int[] completedCounter, int totalFiles, ConflictResolver resolver) throws IOException {
+        OperationProgressHelper.throwIfCancelled();
+        if (src == null || !src.exists() || dstDir == null) return false;
         if (!dstDir.exists() && !dstDir.mkdirs()) return false;
 
         int entriesCount = countTotalFileEntries(src);
@@ -1097,8 +1144,49 @@ public class StorageUtils {
             cb.onProgress(src.getName(), 0L, sizeBytes, completedCounter != null ? completedCounter[0] : 0, totalFiles);
         }
 
-        File target = uniqueDestinationFile(dstDir, src.getName());
-        if (src.renameTo(target)) {
+        File target = new File(dstDir, src.getName());
+        boolean mergeDirOnFallback = false;
+        boolean renamedOnConflict = false;
+        if (target.exists()) {
+            boolean sameCanonical = false;
+            try {
+                sameCanonical = src.getCanonicalFile().equals(target.getCanonicalFile());
+            } catch (IOException ignored) {
+            }
+            if (resolver != null) {
+                FileConflictDialogHelper.Resolution choice = resolver.resolve(target, target.isDirectory());
+                if (choice == FileConflictDialogHelper.Resolution.CANCEL) {
+                    throw new OperationProgressHelper.OperationCancelledException();
+                } else if (choice == FileConflictDialogHelper.Resolution.SKIP) {
+                    if (completedCounter != null) {
+                        completedCounter[0] += entriesCount;
+                    }
+                    return true;
+                } else if (choice == FileConflictDialogHelper.Resolution.RENAME) {
+                    renamedOnConflict = true;
+                    target = uniqueDestinationFile(dstDir, src.getName());
+                } else {
+                    if (sameCanonical) {
+                        if (completedCounter != null) {
+                            completedCounter[0] += entriesCount;
+                        }
+                        return true;
+                    }
+                    if (src.isDirectory() && target.isDirectory()) {
+                        mergeDirOnFallback = true;
+                    } else if (target.isDirectory()) {
+                        deleteRecursively(target);
+                    } else {
+                        target.delete();
+                    }
+                }
+            } else {
+                renamedOnConflict = true;
+                target = uniqueDestinationFile(dstDir, src.getName());
+            }
+        }
+
+        if (!mergeDirOnFallback && src.renameTo(target)) {
             if (completedCounter != null) {
                 completedCounter[0] += entriesCount;
             }
@@ -1107,7 +1195,21 @@ public class StorageUtils {
             }
             return true;
         }
-        if (copyFileOrDir(src, dstDir, cb, completedCounter, totalFiles)) {
+        // Fallback when moving across volumes or merging directories: copy children with resolver then delete src
+        if (src.isDirectory() && mergeDirOnFallback) {
+            File[] children = src.listFiles();
+            if (children != null) {
+                for (File child : children) {
+                    OperationProgressHelper.throwIfCancelled();
+                    moveFileOrDir(child, target, cb, completedCounter, totalFiles, resolver);
+                }
+            }
+            return deleteRecursively(src);
+        }
+        ConflictResolver fallbackResolver = renamedOnConflict
+                ? (existing, isDir) -> FileConflictDialogHelper.Resolution.RENAME
+                : (existing, isDir) -> FileConflictDialogHelper.Resolution.REPLACE;
+        if (copyFileOrDir(src, dstDir, cb, completedCounter, totalFiles, fallbackResolver)) {
             return deleteRecursively(src);
         }
         return false;

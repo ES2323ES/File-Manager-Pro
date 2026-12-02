@@ -43,6 +43,7 @@ import com.aishhatorah.filemanagerpro.viewer.ViewerUiHelper;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
@@ -59,6 +60,8 @@ public class BuiltInViewerActivity extends AppCompatActivity implements ViewerHo
     public static final String EXTRA_FROM_NOTIFICATION = "extra_from_notification";
     public static final String EXTRA_FROM_MINI_AUDIO_BAR = "extra_from_mini_audio_bar";
     public static final String EXTRA_FORCE_TYPE = "extra_force_type";
+    public static final String EXTRA_MEDIA_LIST = "extra_media_list";
+    public static final String EXTRA_SCOPED_LIST_ONLY = "extra_scoped_list_only";
 
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private final Handler uiHandler = new Handler(Looper.getMainLooper());
@@ -68,6 +71,8 @@ public class BuiltInViewerActivity extends AppCompatActivity implements ViewerHo
     private boolean openedFromNotification = false;
     private boolean openedFromMiniAudioBar = false;
     private String forceType = null;
+    private ArrayList<String> extraMediaList = null;
+    private boolean scopedListOnly = false;
 
     private TextView tvMarqueeTitle;
     private TextView tvFolderTrackCounter;
@@ -144,6 +149,8 @@ public class BuiltInViewerActivity extends AppCompatActivity implements ViewerHo
         openedFromNotification = intent.getBooleanExtra(EXTRA_FROM_NOTIFICATION, false);
         openedFromMiniAudioBar = intent.getBooleanExtra(EXTRA_FROM_MINI_AUDIO_BAR, false);
         forceType = intent.getStringExtra(EXTRA_FORCE_TYPE);
+        extraMediaList = intent.getStringArrayListExtra(EXTRA_MEDIA_LIST);
+        scopedListOnly = intent.getBooleanExtra(EXTRA_SCOPED_LIST_ONLY, false);
         String path = intent.getStringExtra(EXTRA_FILE_PATH);
         if (path != null && !path.isEmpty()) {
             File f = new File(path);
@@ -154,7 +161,7 @@ public class BuiltInViewerActivity extends AppCompatActivity implements ViewerHo
                 }
                 return;
             }
-            if (isInitialCreate || targetFile == null || !f.getAbsolutePath().equals(targetFile.getAbsolutePath())) {
+            if (isInitialCreate || targetFile == null || !f.getAbsolutePath().equals(targetFile.getAbsolutePath()) || scopedListOnly) {
                 openResolvedTargetFile(f);
             }
             return;
@@ -518,14 +525,14 @@ public class BuiltInViewerActivity extends AppCompatActivity implements ViewerHo
 
         tvMarqueeTitle = new TextView(this);
         lastHeaderTitleName = targetFile.getName();
-        tvMarqueeTitle.setText(lastHeaderTitleName);
+        tvMarqueeTitle.setText(ThemeHelper.formatBidiRtlText(lastHeaderTitleName));
         tvMarqueeTitle.setTextSize(ThemeHelper.spScaled(this, isLandscape ? 13.5f : 14.5f));
         tvMarqueeTitle.setTypeface(Typeface.DEFAULT_BOLD);
         tvMarqueeTitle.setTextColor(effectiveText);
         tvMarqueeTitle.setSingleLine(false);
         tvMarqueeTitle.setMaxLines(2);
         tvMarqueeTitle.setEllipsize(TextUtils.TruncateAt.MIDDLE);
-        tvMarqueeTitle.setTextDirection(View.TEXT_DIRECTION_LOCALE);
+        tvMarqueeTitle.setTextDirection(View.TEXT_DIRECTION_RTL);
         tvMarqueeTitle.setGravity(Gravity.CENTER);
         if (forVideo) {
             tvMarqueeTitle.setShadowLayer(4f, 0f, 1.5f, Color.argb(200, 0, 0, 0));
@@ -601,14 +608,14 @@ public class BuiltInViewerActivity extends AppCompatActivity implements ViewerHo
         lastHeaderTitleName = targetFile.getName();
         if (forAudio) {
             tvMarqueeTitle = new TextView(this);
-            tvMarqueeTitle.setText(lastHeaderTitleName);
+            tvMarqueeTitle.setText(ThemeHelper.formatBidiRtlText(lastHeaderTitleName));
             tvMarqueeTitle.setTextSize(ThemeHelper.spScaled(this, isLandscape ? 13.5f : 14.5f));
             tvMarqueeTitle.setTypeface(Typeface.DEFAULT_BOLD);
             tvMarqueeTitle.setTextColor(textPrimary);
             tvMarqueeTitle.setSingleLine(false);
             tvMarqueeTitle.setMaxLines(2);
             tvMarqueeTitle.setEllipsize(TextUtils.TruncateAt.MIDDLE);
-            tvMarqueeTitle.setTextDirection(View.TEXT_DIRECTION_LOCALE);
+            tvMarqueeTitle.setTextDirection(View.TEXT_DIRECTION_RTL);
             tvMarqueeTitle.setGravity(Gravity.CENTER);
         } else {
             tvMarqueeTitle = new AppCompatTextView(this) {
@@ -617,7 +624,7 @@ public class BuiltInViewerActivity extends AppCompatActivity implements ViewerHo
                     return true;
                 }
             };
-            tvMarqueeTitle.setText(lastHeaderTitleName);
+            tvMarqueeTitle.setText(ThemeHelper.formatBidiRtlText(lastHeaderTitleName));
             tvMarqueeTitle.setTextSize(ThemeHelper.spScaled(this, isLandscape ? 13.5f : 14.5f));
             tvMarqueeTitle.setTypeface(Typeface.DEFAULT_BOLD);
             tvMarqueeTitle.setTextColor(textPrimary);
@@ -626,7 +633,8 @@ public class BuiltInViewerActivity extends AppCompatActivity implements ViewerHo
             tvMarqueeTitle.setMarqueeRepeatLimit(-1);
             tvMarqueeTitle.setHorizontallyScrolling(true);
             tvMarqueeTitle.setSelected(true);
-            tvMarqueeTitle.setGravity(Gravity.CENTER_VERTICAL);
+            tvMarqueeTitle.setTextDirection(View.TEXT_DIRECTION_RTL);
+            tvMarqueeTitle.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
         }
         centerTitleCol.addView(tvMarqueeTitle, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -709,10 +717,37 @@ public class BuiltInViewerActivity extends AppCompatActivity implements ViewerHo
         if (tvMarqueeTitle != null && name != null) {
             if (name.equals(lastHeaderTitleName)) return;
             lastHeaderTitleName = name;
-            tvMarqueeTitle.setText(name);
+            tvMarqueeTitle.setText(ThemeHelper.formatBidiRtlText(name));
             if (!isVideoMode && !isAudioMode) {
                 tvMarqueeTitle.setSelected(true);
             }
+        }
+    }
+
+    @Override
+    public ArrayList<String> getExtraMediaList() {
+        return extraMediaList;
+    }
+
+    @Override
+    public boolean isScopedListOnly() {
+        return scopedListOnly;
+    }
+
+    @Override
+    public void switchMediaFromPlaylist(File nextFile, String forceAction) {
+        if (nextFile == null || !nextFile.exists() || isFinishing() || isDestroyed()) return;
+        this.targetFile = nextFile;
+        this.forceType = forceAction;
+        teardownActiveControllers();
+        buildViewerUiForCurrentFile();
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, @NonNull String[] permissions, @NonNull int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (contactsController != null) {
+            contactsController.onRequestPermissionsResult(requestCode, permissions, grantResults);
         }
     }
 
@@ -807,9 +842,17 @@ public class BuiltInViewerActivity extends AppCompatActivity implements ViewerHo
 
         if (isVideoMode) {
             boolean awaiting = videoController != null && videoController.isAwaitingInitialVideoPlay();
+            int vidCount = videoController != null ? videoController.getPlaylistSize() : 0;
             if (activeVideoCenterOverlay != null) {
                 boolean showCenter = !isInPipMode && !isVideoLocked && (!mediaControlsHidden || awaiting);
                 activeVideoCenterOverlay.setVisibility(showCenter ? View.VISIBLE : View.GONE);
+            }
+            boolean showPreviewArrows = !isInPipMode && !isVideoLocked && awaiting && vidCount > 1;
+            if (activeImagePrevFloat != null) {
+                activeImagePrevFloat.setVisibility(showPreviewArrows ? View.VISIBLE : View.GONE);
+            }
+            if (activeImageNextFloat != null) {
+                activeImageNextFloat.setVisibility(showPreviewArrows ? View.VISIBLE : View.GONE);
             }
             if (activeVideoLockFloatingBtn != null) {
                 activeVideoLockFloatingBtn.setVisibility((isVideoLocked && !isInPipMode) ? View.VISIBLE : View.GONE);
