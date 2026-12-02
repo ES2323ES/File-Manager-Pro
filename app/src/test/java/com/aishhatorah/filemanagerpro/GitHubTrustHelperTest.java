@@ -22,10 +22,10 @@ public class GitHubTrustHelperTest {
 
     @Test
     public void enforcesHttpsAndValidUrls() {
-        assertTrue(GitHubTrustHelper.isAllowedGitHubHttpsUrl("https://api.github.com/repos/ES2323ES/File-Manager-Pro/releases"));
-        assertTrue(GitHubTrustHelper.isAllowedGitHubHttpsUrl("https://github.com/ES2323ES/File-Manager-Pro"));
+        assertTrue(GitHubTrustHelper.isAllowedGitHubHttpsUrl("https://api.github.com/repos/YSmauas/File-Manager-Pro/releases"));
+        assertTrue(GitHubTrustHelper.isAllowedGitHubHttpsUrl("https://github.com/YSmauas/File-Manager-Pro"));
 
-        assertFalse(GitHubTrustHelper.isAllowedGitHubHttpsUrl("http://github.com/ES2323ES/File-Manager-Pro"));
+        assertFalse(GitHubTrustHelper.isAllowedGitHubHttpsUrl("http://github.com/YSmauas/File-Manager-Pro"));
         assertFalse(GitHubTrustHelper.isAllowedGitHubHttpsUrl("https://notgithub.org/release.apk"));
         assertFalse(GitHubTrustHelper.isAllowedGitHubHttpsUrl("javascript:alert(1)"));
     }

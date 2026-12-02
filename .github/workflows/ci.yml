@@ -1,0 +1,67 @@
+name: Android CI Verification
+
+on:
+  push:
+    branches: [ "**" ]
+  pull_request:
+    branches: [ "main" ]
+  workflow_dispatch:
+
+concurrency:
+  group: android-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v6
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v6
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Set up Python 3
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Validate CHANGELOG.md & Assets Sync
+        run: |
+          python3 scripts/changelog_tool.py --validate
+          python3 scripts/changelog_tool.py --generate-assets
+
+      - name: Accept Android SDK Licenses
+        run: |
+          yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+
+      - name: Setup Gradle 8.9
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '8.9'
+
+      - name: Run Debug & Release Unit Tests
+        run: gradle testDebugUnitTest testReleaseUnitTest --no-daemon
+
+      - name: Run Android Lint (Release)
+        run: gradle lintRelease --no-daemon
+
+      - name: Build Signed Release APK & Check Size Limit (<= 15 MB)
+        run: |
+          gradle assembleRelease --no-daemon
+          APK_PATH=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
+          if [ -z "$APK_PATH" ]; then
+            echo "ERROR: Release APK not produced"
+            exit 1
+          fi
+          SIZE_BYTES=$(stat -c%s "$APK_PATH")
+          SIZE_MB=$((SIZE_BYTES / 1024 / 1024))
+          echo "Release APK: $APK_PATH (${SIZE_BYTES} bytes, ~${SIZE_MB} MB)"
+          if [ "$SIZE_BYTES" -gt 15728640 ]; then
+            echo "ERROR: APK exceeds 15 MB limit ($SIZE_BYTES bytes)"
+            exit 1
+          fi

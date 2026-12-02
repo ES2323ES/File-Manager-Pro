@@ -1,0 +1,43 @@
+name: דיווח על תקלה (Bug Report)
+description: דיווח על באג, קריסה או בעיית ממשק ב-File Manager Pro
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        תודה על הדיווח! מומלץ למלא את הפרטים הבאים בצורה ברורה.
+        **אין לך חשבון GitHub?** ניתן גם לייצא לוגים ולשלוח דיווח דרך מסך **אודות -> שגיאות ודיווח** בתוך האפליקציה (בשיתוף קובץ או באימייל ללא צורך בדפדפן או חשבון).
+
+  - type: input
+    id: app_version
+    attributes:
+      label: גרסת האפליקציה
+      placeholder: "לדוגמה: v0.3.87"
+    validations:
+      required: true
+
+  - type: input
+    id: device_info
+    attributes:
+      label: דגם מכשיר וגרסת אנדרואיד
+      placeholder: "לדוגמה: Pixel / Galaxy / DJI Controller, Android 14"
+    validations:
+      required: false
+
+  - type: textarea
+    id: description
+    attributes:
+      label: תיאור התקלה וצעדים לשחזור
+      description: מה עשיתם לפני שהתקלה קרתה, ומה קרה בפועל?
+      placeholder: "1. כניסה לתיקיית...\n2. לחיצה על..."
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: תקציר לוגים (אופציונלי — ללא פרטים מזהים)
+      description: ניתן להעתיק ממסך 'שגיאות ודיווח' באפליקציה (הפרטים המזהים מוסרים אוטומטית).
+    validations:
+      required: false

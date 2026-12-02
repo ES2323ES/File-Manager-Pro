@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       release_slot:
-        description: 'Release tag label (e.g. V1, V2, ..., V9) - leave empty for auto-increment'
+        description: 'Release tag label (e.g. V1, V2, ... - leave empty for auto-increment)'
         required: false
         default: ''
 
@@ -33,6 +33,16 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
+      - name: Set up Python 3
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Validate CHANGELOG.md & Generate Changelog Assets
+        run: |
+          python3 scripts/changelog_tool.py --validate
+          python3 scripts/changelog_tool.py --generate-assets
+
       - name: Accept Android SDK Licenses
         run: |
           yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
@@ -42,31 +52,44 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Read App Version
+      - name: Read App Version Dynamically
         id: app_ver
         run: |
-          VER=$(grep -E 'versionName' app/build.gradle | head -n 1 | sed -E 's/.*"([^"]+)".*/\1/')
+          VER=$(python3 scripts/changelog_tool.py --latest-version)
           CODE=$(grep -E 'versionCode' app/build.gradle | head -n 1 | sed -E 's/[^0-9]*([0-9]+).*/\1/')
           echo "version=$VER" >> "$GITHUB_OUTPUT"
           echo "code=$CODE" >> "$GITHUB_OUTPUT"
 
-      - name: Run Release Unit Tests
-        run: gradle testReleaseUnitTest --no-daemon
+      - name: Run Unit Tests & Lint
+        run: gradle testReleaseUnitTest lintRelease --no-daemon
 
-      - name: Build Signed Release APK (Java Native)
+      - name: Build Signed Release APK
         run: gradle assembleRelease --no-daemon
 
-      - name: Prepare APK & Source ZIP Artifacts
+      - name: Prepare Single Versioned APK Artifact (<= 15 MB)
         env:
           VERSION_NAME: ${{ steps.app_ver.outputs.version }}
         run: |
           mkdir -p dist-artifacts
           APK_PATH=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
-          cp "$APK_PATH" dist-artifacts/File-Manager-Pro.apk
+          if [ -z "$APK_PATH" ]; then
+            echo "ERROR: Release APK not found"
+            exit 1
+          fi
+          SIZE_BYTES=$(stat -c%s "$APK_PATH")
+          if [ "$SIZE_BYTES" -gt 15728640 ]; then
+            echo "ERROR: APK exceeds 15 MB limit ($SIZE_BYTES bytes)"
+            exit 1
+          fi
           cp "$APK_PATH" "dist-artifacts/File-Manager-Pro-v${VERSION_NAME}.apk"
-          zip -r "dist-artifacts/File-Manager-Pro-v${VERSION_NAME}-Source.zip" . -x ".git/*" "app/build/*" ".gradle/*" "dist-artifacts/*"
 
-      - name: Determine Release Tag (V1..V13...)
+      - name: Generate Clean Release Notes from CHANGELOG.md
+        env:
+          VERSION_NAME: ${{ steps.app_ver.outputs.version }}
+        run: |
+          python3 scripts/changelog_tool.py --release-notes "$VERSION_NAME" > release-notes.md
+
+      - name: Determine Release Tag
         id: calc_tag
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -76,19 +99,7 @@ jobs:
           if [ -n "$MANUAL_TAG" ]; then
             NEXT_TAG="$MANUAL_TAG"
           else
-            LATEST_TITLE=$(gh release list --limit 1 --json name --jq '.[0].name' 2>/dev/null || true)
-            LATEST_TAG=$(gh release list --limit 1 --json tagName --jq '.[0].tagName' 2>/dev/null || true)
-            if [ -n "$LATEST_TAG" ] && echo "$LATEST_TITLE" | grep -q "v${VERSION_NAME}"; then
-              NEXT_TAG="$LATEST_TAG"
-            else
-              HIGHEST=$(gh release list --limit 100 --json tagName --jq '.[].tagName' | grep -E '^V[0-9]+$' | sed 's/V//' | sort -nr | head -n 1 || true)
-              if [ -z "$HIGHEST" ]; then
-                NEXT_TAG="V1"
-              else
-                NEXT_NUM=$((HIGHEST + 1))
-                NEXT_TAG="V${NEXT_NUM}"
-              fi
-            fi
+            NEXT_TAG="v${VERSION_NAME}"
           fi
           echo "tag=$NEXT_TAG" >> "$GITHUB_OUTPUT"
 
@@ -97,46 +108,28 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ steps.calc_tag.outputs.tag }}
           VERSION_NAME: ${{ steps.app_ver.outputs.version }}
-          VERSION_CODE: ${{ steps.app_ver.outputs.code }}
         run: |
-          cat <<EOF > release-notes.md
-          ### חידושים ושדרוגים בגירסה ${VERSION_NAME} (${TAG})
-          • **חלון התקדמות אוניברסלי עם ביטול וחזרה מהתראה:** כפתור \`ביטול\` לצד \`הסתר\` בכל פעולות הקבצים, הדחיסה, החילוץ ועריכת/חיתוך הווידאו, האודיו, התמונות וה-GIF, כולל חזרה לחלון ההתקדמות בלחיצה על ההתראה.
-          • **זיהוי USB OTG מיידי, אישור חילוץ ותמיכה בקובצי \`.tok\`:** האזנה בזמן אמת לחיבור/ניתוק USB OTG ו-SD, חלון אישור לפני חילוץ המציג כמה קבצים יחולצו (`חלץ כאן` / `בחירת מיקום` / `ביטול`), ופתיחת קובצי תוכנת העימוד \`.tok\` (JSON דחוסים של מניפסט, הגדרות וטקסט).
-          • **שדרוג מנוע GIF, אייקוני הבית, אודות ורשיון שימוש:** דחיסת LZW אמיתית ופלטת צבעים משופרת ל-GIF, אייקוני קטגוריות מקצועיים במסך הבית, מסך אודות נקי, \`מדריך ורשיון שימוש\` (שימוש אישי ולא מסחרי בלבד) ושמירה על משקל APK מתחת ל-15 מ״ב.
-
-          ### הורדה ישירה
-          - **קובץ התקנה לאנדרואיד (APK חתום במפתח קבוע):** \`File-Manager-Pro.apk\`
-          - **קובץ התקנה מתויג גירסה ${VERSION_NAME}:** \`File-Manager-Pro-v${VERSION_NAME}.apk\`
-          - **קובץ קוד מקור מלא של הפרויקט (ZIP):** \`File-Manager-Pro-v${VERSION_NAME}-Source.zip\`
-
-          ### פרטים טכניים
-          - VersionCode: ${VERSION_CODE}
-
-          ### פיתוח והנדסה
-          - **פיתוח והנדסה:** @אש התורה — [במתמחים טופ](https://mitmachim.top/user/%D7%90%D7%A9-%D7%94%D7%AA%D7%95%D7%A8%D7%94) | [בעוגן פליי](https://ogenplay.com/users/724ec656-a4a7-4d31-8ece-fa9938851704)
-          EOF
-
-          gh repo edit "${GITHUB_REPOSITORY}" --description "File Manager Pro v${VERSION_NAME} רשמית — מנהל קבצים מתקדם לאנדרואיד" || true
+          gh repo edit "${GITHUB_REPOSITORY}" --description "File Manager Pro v${VERSION_NAME} — מנהל קבצים מתקדם לאנדרואיד" || true
 
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh api -X PATCH "repos/${GITHUB_REPOSITORY}/git/refs/tags/${TAG}" -f sha="${GITHUB_SHA}" -F force=true >/dev/null || true
+            # מחיקת קבצי נכסים ישנים מהשחרור כדי שיישאר קובץ APK עדכני יחיד עם מספר הגירסה
+            OLD_ASSETS=$(gh release view "$TAG" --json assets --jq '.[].assets[]?.name // empty' 2>/dev/null || true)
+            for ASSET in $(gh release view "$TAG" --json assets --jq '.assets[].name' 2>/dev/null || true); do
+              gh release delete-asset "$TAG" "$ASSET" --yes || true
+            done
             gh release edit "$TAG" \
-              --title "${TAG} — File Manager Pro v${VERSION_NAME}" \
+              --title "File Manager Pro v${VERSION_NAME}" \
               --notes-file release-notes.md \
               --draft=false \
               --prerelease=false
             gh release upload "$TAG" \
-              dist-artifacts/File-Manager-Pro.apk \
               "dist-artifacts/File-Manager-Pro-v${VERSION_NAME}.apk" \
-              "dist-artifacts/File-Manager-Pro-v${VERSION_NAME}-Source.zip" \
               --clobber
           else
             gh release create "$TAG" \
-              dist-artifacts/File-Manager-Pro.apk \
               "dist-artifacts/File-Manager-Pro-v${VERSION_NAME}.apk" \
-              "dist-artifacts/File-Manager-Pro-v${VERSION_NAME}-Source.zip" \
               --target "$GITHUB_SHA" \
-              --title "${TAG} — File Manager Pro v${VERSION_NAME}" \
+              --title "File Manager Pro v${VERSION_NAME}" \
               --notes-file release-notes.md
           fi
