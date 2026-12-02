@@ -148,25 +148,33 @@ public class StorageUtils {
         }
     }
 
-    // סעיף 34: זיהוי כונני USB OTG מחוברים בזמן אמת
+    // סעיף 34: זיהוי כונני USB OTG מחוברים בזמן אמת (StorageManager + /storage + /mnt/media_rw)
     public static List<StorageStat> getConnectedUsbOtgVolumes(Context context) {
         List<StorageStat> out = new ArrayList<>();
         if (context == null) return out;
         try {
             File internal = Environment.getExternalStorageDirectory();
             StorageStat sd = getExternalSdCardStat(context);
-            String internalPath = internal != null ? internal.getAbsolutePath() : "";
-            String sdPath = (sd.available && sd.root != null) ? sd.root.getAbsolutePath() : "";
+            String internalPath = normalizeMountPath(internal != null ? internal.getAbsolutePath() : "");
+            String sdPath = (sd.available && sd.root != null) ? normalizeMountPath(sd.root.getAbsolutePath()) : "";
+
+            Set<String> seenPaths = new HashSet<>();
+            Set<String> seenNames = new HashSet<>();
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 StorageManager sm = (StorageManager) context.getSystemService(Context.STORAGE_SERVICE);
                 if (sm != null) {
                     for (StorageVolume vol : sm.getStorageVolumes()) {
-                        if (vol.isPrimary() || !vol.isRemovable()) continue;
+                        if (vol == null || vol.isPrimary() || !vol.isRemovable()) continue;
+                        String state = vol.getState();
+                        if (!Environment.MEDIA_MOUNTED.equals(state) && !Environment.MEDIA_MOUNTED_READ_ONLY.equals(state)) {
+                            continue;
+                        }
                         File dir = vol.getDirectory();
                         if (dir == null || !dir.exists() || !dir.canRead()) continue;
-                        String path = dir.getAbsolutePath();
-                        if (path.equals(internalPath) || path.equals(sdPath)) continue;
+                        String path = normalizeMountPath(dir.getAbsolutePath());
+                        if (path.isEmpty() || path.equals(internalPath) || path.equals(sdPath)) continue;
+                        if (seenPaths.contains(path)) continue;
                         try {
                             StatFs stat = new StatFs(path);
                             long total = stat.getTotalBytes();
@@ -174,38 +182,48 @@ public class StorageUtils {
                             long free = stat.getAvailableBytes();
                             long used = Math.max(0, total - free);
                             String desc = vol.getDescription(context);
-                            out.add(new StorageStat(dir, desc != null ? desc : "USB OTG", total, used, free, true));
+                            out.add(new StorageStat(dir, (desc != null && !desc.trim().isEmpty()) ? desc : "USB OTG", total, used, free, true));
+                            seenPaths.add(path);
+                            seenNames.add(dir.getName());
                         } catch (Throwable ignored) {
                         }
                     }
                 }
             }
 
-            if (out.isEmpty()) {
-                File storageDir = new File("/storage");
-                File[] mounts = storageDir.listFiles();
-                if (mounts != null) {
-                    for (File m : mounts) {
-                        if (!m.isDirectory() || !m.canRead()) continue;
-                        String name = m.getName();
-                        if ("emulated".equals(name) || "self".equals(name)) continue;
-                        String path = m.getAbsolutePath();
-                        if (path.equals(internalPath) || path.equals(sdPath)) continue;
-                        try {
-                            StatFs stat = new StatFs(path);
-                            long total = stat.getTotalBytes();
-                            if (total <= 0) continue;
-                            long free = stat.getAvailableBytes();
-                            long used = Math.max(0, total - free);
-                            out.add(new StorageStat(m, "USB (" + name + ")", total, used, free, true));
-                        } catch (Throwable ignored) {
-                        }
+            File[] scanRoots = new File[]{new File("/storage"), new File("/mnt/media_rw")};
+            for (File scanRoot : scanRoots) {
+                File[] mounts = scanRoot.listFiles();
+                if (mounts == null) continue;
+                for (File m : mounts) {
+                    if (m == null || !m.isDirectory() || !m.canRead()) continue;
+                    String name = m.getName();
+                    if ("emulated".equals(name) || "self".equals(name)) continue;
+                    String path = normalizeMountPath(m.getAbsolutePath());
+                    if (path.isEmpty() || path.equals(internalPath) || path.equals(sdPath)) continue;
+                    if (seenPaths.contains(path) || seenNames.contains(name)) continue;
+                    try {
+                        StatFs stat = new StatFs(path);
+                        long total = stat.getTotalBytes();
+                        if (total <= 0) continue;
+                        long free = stat.getAvailableBytes();
+                        long used = Math.max(0, total - free);
+                        out.add(new StorageStat(m, "USB (" + name + ")", total, used, free, true));
+                        seenPaths.add(path);
+                        seenNames.add(name);
+                    } catch (Throwable ignored) {
                     }
                 }
             }
         } catch (Throwable ignored) {
         }
         return out;
+    }
+
+    private static String normalizeMountPath(String p) {
+        if (p == null) return "";
+        String norm = p.replaceAll("/+$", "");
+        return norm.isEmpty() ? "/" : norm;
     }
 
     public static CategoryBytesSummary computeCategorySizes(Context context, boolean includeHidden) {
@@ -307,10 +325,11 @@ public class StorageUtils {
                 if (!seenPaths.add(path)) continue;
 
                 File f = new File(path);
-                if (!f.exists() || f.isDirectory()) continue;
+                long[] stat = readRegularFileSizeAndMtime(f);
+                if (stat == null) continue;
 
-                long len = f.length();
-                if (modMs <= 0L) modMs = f.lastModified();
+                long len = stat[0];
+                if (modMs <= 0L) modMs = stat[1];
 
                 snapshot.sizeByPath.put(path, len);
                 snapshot.modifiedByPath.put(path, modMs);
@@ -435,11 +454,12 @@ public class StorageUtils {
                         if (!seen.add(path)) continue;
 
                         File f = new File(path);
-                        if (!f.exists() || f.isDirectory()) continue;
+                        long[] stat = readRegularFileSizeAndMtime(f);
+                        if (stat == null) continue;
 
-                        long len = f.length();
+                        long len = stat[0];
                         long modSec = colMod >= 0 ? c.getLong(colMod) : 0L;
-                        long modMs = modSec > 0 ? modSec * 1000L : f.lastModified();
+                        long modMs = modSec > 0 ? modSec * 1000L : stat[1];
                         if (FileBrowserActivity.MODE_RECENT.equals(mode) && modMs < recentCutoff) {
                             continue;
                         }
@@ -551,27 +571,57 @@ public class StorageUtils {
         return path.contains("/.");
     }
 
+    private static long[] readRegularFileSizeAndMtime(File file) {
+        try {
+            BasicFileAttributes attr = Files.readAttributes(file.toPath(), BasicFileAttributes.class);
+            if (!attr.isRegularFile() || attr.isDirectory()) {
+                return null;
+            }
+            return new long[]{Math.max(0L, attr.size()), Math.max(0L, attr.lastModifiedTime().toMillis())};
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
     public static long computeDirectoryBytes(File dir, boolean includeHidden, int depth) {
         return computeDirectoryBytesAndCount(dir, includeHidden, depth)[0];
     }
 
     public static long[] computeDirectoryBytesAndCount(File dir, boolean includeHidden, int depth) {
-        if (dir == null || !dir.exists() || depth > 5) return new long[]{0L, 0L};
-        if (!dir.isDirectory()) return new long[]{dir.length(), 1L};
-        File[] children = dir.listFiles();
-        if (children == null) return new long[]{0L, 0L};
+        if (dir == null || depth > 5) return new long[]{0L, 0L};
+        java.nio.file.Path dirPath = dir.toPath();
+        try {
+            BasicFileAttributes rootAttr = Files.readAttributes(dirPath, BasicFileAttributes.class,
+                    java.nio.file.LinkOption.NOFOLLOW_LINKS);
+            if (rootAttr.isSymbolicLink()) return new long[]{0L, 0L};
+            if (!rootAttr.isDirectory()) return new long[]{Math.max(0L, rootAttr.size()), 1L};
+        } catch (Throwable ignored) {
+            return new long[]{0L, 0L};
+        }
         long totalBytes = 0L;
         long totalCount = 0L;
-        for (File f : children) {
-            if (!includeHidden && f.getName().startsWith(".")) continue;
-            if (f.isDirectory()) {
-                long[] sub = computeDirectoryBytesAndCount(f, includeHidden, depth + 1);
-                totalBytes += sub[0];
-                totalCount += sub[1];
-            } else {
-                totalBytes += f.length();
-                totalCount += 1L;
+        try (java.nio.file.DirectoryStream<java.nio.file.Path> stream = Files.newDirectoryStream(dirPath)) {
+            for (java.nio.file.Path childPath : stream) {
+                java.nio.file.Path namePath = childPath.getFileName();
+                if (namePath == null) continue;
+                String name = namePath.toString();
+                if (!includeHidden && name.startsWith(".")) continue;
+                try {
+                    BasicFileAttributes attr = Files.readAttributes(childPath, BasicFileAttributes.class,
+                            java.nio.file.LinkOption.NOFOLLOW_LINKS);
+                    if (attr.isSymbolicLink()) continue;
+                    if (attr.isDirectory()) {
+                        long[] sub = computeDirectoryBytesAndCount(childPath.toFile(), includeHidden, depth + 1);
+                        totalBytes += sub[0];
+                        totalCount += sub[1];
+                    } else {
+                        totalBytes += Math.max(0L, attr.size());
+                        totalCount += 1L;
+                    }
+                } catch (Throwable ignored) {
+                }
             }
+        } catch (Throwable ignored) {
         }
         return new long[]{totalBytes, totalCount};
     }
@@ -635,31 +685,112 @@ public class StorageUtils {
         }
     }
 
-    // השוואת שמות כך שתיקיות ושמות בעברית יופיעו תמיד לפני שמות באנגלית
+    // השוואת שמות כך שמספרים יופיעו ראשונים, אחריהם עברית, ואז אנגלית/אחר — עם השוואה טבעית של מספרים (2 לפני 10)
     public static int compareHebrewFirst(String a, String b) {
         if (a == null) a = "";
         if (b == null) b = "";
-        boolean aHeb = startsWithHebrew(a);
-        boolean bHeb = startsWithHebrew(b);
-        if (aHeb != bHeb) {
-            return aHeb ? -1 : 1;
+        int rankA = nameLeadingScriptRank(a);
+        int rankB = nameLeadingScriptRank(b);
+        if (rankA != rankB) {
+            return Integer.compare(rankA, rankB);
         }
-        if (aHeb) {
-            Collator heCollator = HE_COLLATOR.get();
-            return heCollator != null ? heCollator.compare(a, b) : a.compareToIgnoreCase(b);
+        return compareNaturalText(a, b);
+    }
+
+    private static int nameLeadingScriptRank(String s) {
+        if (s == null) return 2;
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c >= '0' && c <= '9') {
+                return 0;
+            }
+            if (Character.isLetter(c)) {
+                return (c >= '\u0590' && c <= '\u05FF') ? 1 : 2;
+            }
         }
-        return a.compareToIgnoreCase(b);
+        return 2;
+    }
+
+    public static boolean startsWithDigit(String s) {
+        return nameLeadingScriptRank(s) == 0;
     }
 
     public static boolean startsWithHebrew(String s) {
-        if (s == null) return false;
-        for (int i = 0; i < s.length(); i++) {
-            char c = s.charAt(i);
-            if (Character.isLetterOrDigit(c)) {
-                return c >= '\u0590' && c <= '\u05FF';
+        return nameLeadingScriptRank(s) == 1;
+    }
+
+    private static int compareNaturalText(String a, String b) {
+        int ia = 0;
+        int ib = 0;
+        int na = a.length();
+        int nb = b.length();
+        Collator heCollator = HE_COLLATOR.get();
+        while (ia < na && ib < nb) {
+            char ca = a.charAt(ia);
+            char cb = b.charAt(ib);
+            boolean da = isAsciiDigit(ca);
+            boolean db = isAsciiDigit(cb);
+            if (da && db) {
+                int ea = ia;
+                while (ea < na && isAsciiDigit(a.charAt(ea))) ea++;
+                int eb = ib;
+                while (eb < nb && isAsciiDigit(b.charAt(eb))) eb++;
+                int numCmp = compareDigitRuns(a, ia, ea, b, ib, eb);
+                if (numCmp != 0) return numCmp;
+                ia = ea;
+                ib = eb;
+                continue;
+            }
+            if (da != db) {
+                return da ? -1 : 1;
+            }
+            int ea = ia;
+            while (ea < na && !isAsciiDigit(a.charAt(ea))) ea++;
+            int eb = ib;
+            while (eb < nb && !isAsciiDigit(b.charAt(eb))) eb++;
+            String sa = a.substring(ia, ea);
+            String sb = b.substring(ib, eb);
+            int saRank = nameLeadingScriptRank(sa);
+            int sbRank = nameLeadingScriptRank(sb);
+            if (saRank != sbRank) {
+                return Integer.compare(saRank, sbRank);
+            }
+            int textCmp = (heCollator != null)
+                    ? heCollator.compare(sa, sb)
+                    : sa.compareToIgnoreCase(sb);
+            if (textCmp == 0) {
+                textCmp = sa.compareToIgnoreCase(sb);
+            }
+            if (textCmp != 0) return textCmp;
+            ia = ea;
+            ib = eb;
+        }
+        return Integer.compare(na - ia, nb - ib);
+    }
+
+    private static boolean isAsciiDigit(char c) {
+        return c >= '0' && c <= '9';
+    }
+
+    private static int compareDigitRuns(String a, int sa, int ea, String b, int sb, int eb) {
+        int za = sa;
+        while (za < ea && a.charAt(za) == '0') za++;
+        int zb = sb;
+        while (zb < eb && b.charAt(zb) == '0') zb++;
+        int lenA = ea - za;
+        int lenB = eb - zb;
+        if (lenA != lenB) {
+            return Integer.compare(lenA, lenB);
+        }
+        for (int i = 0; i < lenA; i++) {
+            char ca = a.charAt(za + i);
+            char cb = b.charAt(zb + i);
+            if (ca != cb) {
+                return Character.compare(ca, cb);
             }
         }
-        return false;
+        // בשוויון ערך מספרי (למשל 01 לעומת 1), קצר יותר מופיע קודם
+        return Integer.compare(ea - sa, eb - sb);
     }
 
     public static StorageStat getInternalStorageStat() {
@@ -677,6 +808,32 @@ public class StorageUtils {
 
     public static StorageStat getExternalSdCardStat(Context context) {
         try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && context != null) {
+                StorageManager sm = (StorageManager) context.getSystemService(Context.STORAGE_SERVICE);
+                if (sm != null) {
+                    File sdCandidate = null;
+                    for (StorageVolume vol : sm.getStorageVolumes()) {
+                        if (vol == null || vol.isPrimary() || !vol.isRemovable()) continue;
+                        String state = vol.getState();
+                        if (!Environment.MEDIA_MOUNTED.equals(state) && !Environment.MEDIA_MOUNTED_READ_ONLY.equals(state)) {
+                            continue;
+                        }
+                        File dir = vol.getDirectory();
+                        if (dir == null || !dir.exists() || !dir.canRead()) continue;
+                        if (isProbablyUsbVolume(context, vol)) continue;
+                        sdCandidate = dir;
+                        break;
+                    }
+                    if (sdCandidate != null) {
+                        StatFs stat = new StatFs(sdCandidate.getAbsolutePath());
+                        long total = stat.getTotalBytes();
+                        long free = stat.getAvailableBytes();
+                        long used = Math.max(0, total - free);
+                        return new StorageStat(sdCandidate, "כרטיס SD", total, used, free, total > 0);
+                    }
+                }
+            }
+
             File[] dirs = context.getExternalFilesDirs(null);
             if (dirs != null && dirs.length > 1 && dirs[1] != null) {
                 File sdAppDir = dirs[1];
@@ -684,7 +841,7 @@ public class StorageUtils {
                 for (int i = 0; i < 4 && sdRoot.getParentFile() != null; i++) {
                     sdRoot = sdRoot.getParentFile();
                 }
-                if (sdRoot.exists()) {
+                if (sdRoot.exists() && !isPathUsbVolume(context, sdRoot.getAbsolutePath())) {
                     StatFs stat = new StatFs(sdRoot.getAbsolutePath());
                     long total = stat.getTotalBytes();
                     long free = stat.getAvailableBytes();
@@ -695,6 +852,45 @@ public class StorageUtils {
         } catch (Exception ignored) {
         }
         return new StorageStat(null, 0, 0, 0, false);
+    }
+
+    private static boolean isProbablyUsbVolume(Context context, StorageVolume vol) {
+        try {
+            String desc = vol.getDescription(context);
+            String descLow = desc != null ? desc.toLowerCase(Locale.ROOT) : "";
+            if (descLow.contains("usb") || descLow.contains("otg") || descLow.contains("flash")) {
+                return true;
+            }
+            java.lang.reflect.Method getId = StorageVolume.class.getMethod("getId");
+            Object idObj = getId.invoke(vol);
+            if (idObj instanceof String) {
+                String id = ((String) idObj).toLowerCase(Locale.ROOT);
+                // בלינוקס/אנדרואיד major 8 הוא התקן דיסק USB (sdX), בעוד major 179 הוא MMC/SD
+                if (id.startsWith("public:8,") || id.startsWith("public:8:") || id.contains("usb")) {
+                    return true;
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return false;
+    }
+
+    private static boolean isPathUsbVolume(Context context, String path) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || context == null || path == null) return false;
+        try {
+            StorageManager sm = (StorageManager) context.getSystemService(Context.STORAGE_SERVICE);
+            if (sm == null) return false;
+            String norm = normalizeMountPath(path);
+            for (StorageVolume vol : sm.getStorageVolumes()) {
+                if (vol == null || vol.isPrimary() || !vol.isRemovable()) continue;
+                File d = vol.getDirectory();
+                if (d != null && norm.equals(normalizeMountPath(d.getAbsolutePath()))) {
+                    return isProbablyUsbVolume(context, vol);
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return false;
     }
 
     public static String checkAndNotify96Threshold(Context context) {
@@ -775,6 +971,10 @@ public class StorageUtils {
         void onProgress(String currentFileName, long currentFileBytesDone, long currentFileTotalBytes, int completedFiles, int totalFiles);
     }
 
+    public interface ConflictResolver {
+        FileConflictDialogHelper.Resolution resolve(File existingTarget, boolean isDirectory);
+    }
+
     public static int countTotalFileEntries(File root) {
         if (root == null || !root.exists()) return 0;
         if (!root.isDirectory()) return 1;
@@ -788,24 +988,64 @@ public class StorageUtils {
     }
 
     public static boolean copyFileOrDir(File src, File dstDir) throws IOException {
-        return copyFileOrDir(src, dstDir, null, null, 1);
+        return copyFileOrDir(src, dstDir, null, null, 1, null);
     }
 
     public static boolean copyFileOrDir(File src, File dstDir, CopyProgressCallback cb, int[] completedCounter, int totalFiles) throws IOException {
-        if (!src.exists()) return false;
+        return copyFileOrDir(src, dstDir, cb, completedCounter, totalFiles, null);
+    }
+
+    public static boolean copyFileOrDir(File src, File dstDir, CopyProgressCallback cb, int[] completedCounter, int totalFiles, ConflictResolver resolver) throws IOException {
+        OperationProgressHelper.throwIfCancelled();
+        if (src == null || !src.exists() || dstDir == null) return false;
         if (!dstDir.exists() && !dstDir.mkdirs()) return false;
 
         File target = new File(dstDir, src.getName());
+        boolean mergeIntoExistingDir = false;
         if (target.exists()) {
-            target = uniqueDestinationFile(dstDir, src.getName());
+            boolean sameCanonical = false;
+            try {
+                sameCanonical = src.getCanonicalFile().equals(target.getCanonicalFile());
+            } catch (IOException ignored) {
+            }
+            if (resolver != null) {
+                FileConflictDialogHelper.Resolution choice = resolver.resolve(target, target.isDirectory());
+                if (choice == FileConflictDialogHelper.Resolution.CANCEL) {
+                    throw new OperationProgressHelper.OperationCancelledException();
+                } else if (choice == FileConflictDialogHelper.Resolution.SKIP) {
+                    if (completedCounter != null) {
+                        completedCounter[0] += countTotalFileEntries(src);
+                    }
+                    return true;
+                } else if (choice == FileConflictDialogHelper.Resolution.RENAME) {
+                    target = uniqueDestinationFile(dstDir, src.getName());
+                } else {
+                    if (sameCanonical) {
+                        if (completedCounter != null) {
+                            completedCounter[0] += countTotalFileEntries(src);
+                        }
+                        return true;
+                    }
+                    if (src.isDirectory() && target.isDirectory()) {
+                        mergeIntoExistingDir = true;
+                    } else if (target.isDirectory()) {
+                        deleteRecursively(target);
+                    } else {
+                        target.delete();
+                    }
+                }
+            } else {
+                target = uniqueDestinationFile(dstDir, src.getName());
+            }
         }
 
         if (src.isDirectory()) {
-            if (!target.mkdirs()) return false;
+            if (!mergeIntoExistingDir && !target.exists() && !target.mkdirs()) return false;
             File[] children = src.listFiles();
             if (children != null && children.length > 0) {
                 for (File child : children) {
-                    copyFileOrDir(child, target, cb, completedCounter, totalFiles);
+                    OperationProgressHelper.throwIfCancelled();
+                    copyFileOrDir(child, target, cb, completedCounter, totalFiles, resolver);
                 }
             } else if (completedCounter != null) {
                 completedCounter[0]++;
@@ -823,14 +1063,16 @@ public class StorageUtils {
             long copiedBytes = 0L;
             long lastReportMs = 0L;
             boolean usedFallbackStream = false;
+            boolean success = false;
 
             try (FileInputStream fis = new FileInputStream(src);
                  FileOutputStream fos = new FileOutputStream(target);
                  FileChannel inCh = fis.getChannel();
                  FileChannel outCh = fos.getChannel()) {
 
-                final long chunk = 2L * 1024L * 1024L;
+                final long chunk = 512L * 1024L;
                 while (copiedBytes < totalBytes) {
+                    OperationProgressHelper.throwIfCancelled();
                     long count = Math.min(chunk, totalBytes - copiedBytes);
                     long transferred = inCh.transferTo(copiedBytes, count, outCh);
                     if (transferred <= 0L) {
@@ -853,6 +1095,7 @@ public class StorageUtils {
                     byte[] buf = new byte[512 * 1024];
                     int r;
                     while ((r = fis.read(buf)) != -1) {
+                        OperationProgressHelper.throwIfCancelled();
                         fos.write(buf, 0, r);
                         copiedBytes += r;
                         if (cb != null) {
@@ -865,6 +1108,11 @@ public class StorageUtils {
                     }
                 }
                 fos.flush();
+                success = true;
+            } finally {
+                if (!success && target.exists()) {
+                    target.delete();
+                }
             }
             if (completedCounter != null) {
                 completedCounter[0]++;
@@ -878,11 +1126,16 @@ public class StorageUtils {
     }
 
     public static boolean moveFileOrDir(File src, File dstDir) throws IOException {
-        return moveFileOrDir(src, dstDir, null, null, 1);
+        return moveFileOrDir(src, dstDir, null, null, 1, null);
     }
 
     public static boolean moveFileOrDir(File src, File dstDir, CopyProgressCallback cb, int[] completedCounter, int totalFiles) throws IOException {
-        if (!src.exists()) return false;
+        return moveFileOrDir(src, dstDir, cb, completedCounter, totalFiles, null);
+    }
+
+    public static boolean moveFileOrDir(File src, File dstDir, CopyProgressCallback cb, int[] completedCounter, int totalFiles, ConflictResolver resolver) throws IOException {
+        OperationProgressHelper.throwIfCancelled();
+        if (src == null || !src.exists() || dstDir == null) return false;
         if (!dstDir.exists() && !dstDir.mkdirs()) return false;
 
         int entriesCount = countTotalFileEntries(src);
@@ -891,8 +1144,49 @@ public class StorageUtils {
             cb.onProgress(src.getName(), 0L, sizeBytes, completedCounter != null ? completedCounter[0] : 0, totalFiles);
         }
 
-        File target = uniqueDestinationFile(dstDir, src.getName());
-        if (src.renameTo(target)) {
+        File target = new File(dstDir, src.getName());
+        boolean mergeDirOnFallback = false;
+        boolean renamedOnConflict = false;
+        if (target.exists()) {
+            boolean sameCanonical = false;
+            try {
+                sameCanonical = src.getCanonicalFile().equals(target.getCanonicalFile());
+            } catch (IOException ignored) {
+            }
+            if (resolver != null) {
+                FileConflictDialogHelper.Resolution choice = resolver.resolve(target, target.isDirectory());
+                if (choice == FileConflictDialogHelper.Resolution.CANCEL) {
+                    throw new OperationProgressHelper.OperationCancelledException();
+                } else if (choice == FileConflictDialogHelper.Resolution.SKIP) {
+                    if (completedCounter != null) {
+                        completedCounter[0] += entriesCount;
+                    }
+                    return true;
+                } else if (choice == FileConflictDialogHelper.Resolution.RENAME) {
+                    renamedOnConflict = true;
+                    target = uniqueDestinationFile(dstDir, src.getName());
+                } else {
+                    if (sameCanonical) {
+                        if (completedCounter != null) {
+                            completedCounter[0] += entriesCount;
+                        }
+                        return true;
+                    }
+                    if (src.isDirectory() && target.isDirectory()) {
+                        mergeDirOnFallback = true;
+                    } else if (target.isDirectory()) {
+                        deleteRecursively(target);
+                    } else {
+                        target.delete();
+                    }
+                }
+            } else {
+                renamedOnConflict = true;
+                target = uniqueDestinationFile(dstDir, src.getName());
+            }
+        }
+
+        if (!mergeDirOnFallback && src.renameTo(target)) {
             if (completedCounter != null) {
                 completedCounter[0] += entriesCount;
             }
@@ -901,7 +1195,21 @@ public class StorageUtils {
             }
             return true;
         }
-        if (copyFileOrDir(src, dstDir, cb, completedCounter, totalFiles)) {
+        // Fallback when moving across volumes or merging directories: copy children with resolver then delete src
+        if (src.isDirectory() && mergeDirOnFallback) {
+            File[] children = src.listFiles();
+            if (children != null) {
+                for (File child : children) {
+                    OperationProgressHelper.throwIfCancelled();
+                    moveFileOrDir(child, target, cb, completedCounter, totalFiles, resolver);
+                }
+            }
+            return deleteRecursively(src);
+        }
+        ConflictResolver fallbackResolver = renamedOnConflict
+                ? (existing, isDir) -> FileConflictDialogHelper.Resolution.RENAME
+                : (existing, isDir) -> FileConflictDialogHelper.Resolution.REPLACE;
+        if (copyFileOrDir(src, dstDir, cb, completedCounter, totalFiles, fallbackResolver)) {
             return deleteRecursively(src);
         }
         return false;
@@ -1043,6 +1351,48 @@ public class StorageUtils {
                 return;
             } catch (Throwable ignored) {
             }
+        }
+    }
+
+    /**
+     * מחזיר תיקיית גיבוי מועדפת (SD Card אם זמין לכתיבה, ואחרת באחסון הפנימי)
+     * תחת backups/<subDirName>.
+     */
+    public static File resolvePreferredBackupsDir(Context context, String subDirName) {
+        File sdRoot = null;
+        if (context != null) {
+            StorageStat sd = getExternalSdCardStat(context);
+            if (sd.available && sd.root != null && sd.root.exists()) {
+                sdRoot = sd.root;
+            }
+        }
+        File internalRoot = Environment.getExternalStorageDirectory();
+        return resolvePreferredBackupsDir(sdRoot, internalRoot, subDirName);
+    }
+
+    public static File resolvePreferredBackupsDir(File sdRoot, File internalRoot, String subDirName) {
+        String cleanSub = (subDirName == null || subDirName.trim().isEmpty()) ? "apps" : subDirName.trim();
+        if (sdRoot != null && sdRoot.exists() && sdRoot.isDirectory()) {
+            File sdBackups = new File(new File(sdRoot, "backups"), cleanSub);
+            if (ensureDirectoryWritable(sdBackups)) {
+                return sdBackups;
+            }
+        }
+        File base = internalRoot != null ? internalRoot : new File("/storage/emulated/0");
+        File internalBackups = new File(new File(base, "backups"), cleanSub);
+        ensureDirectoryWritable(internalBackups);
+        return internalBackups;
+    }
+
+    private static boolean ensureDirectoryWritable(File dir) {
+        if (dir == null) return false;
+        try {
+            if (!dir.exists() && !dir.mkdirs()) {
+                return false;
+            }
+            return dir.isDirectory() && dir.canWrite();
+        } catch (Throwable ignored) {
+            return false;
         }
     }
 }

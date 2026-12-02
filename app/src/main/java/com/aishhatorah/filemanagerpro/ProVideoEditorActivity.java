@@ -2,6 +2,7 @@ package com.aishhatorah.filemanagerpro;
 
 import android.content.Intent;
 import android.graphics.Color;
+import android.graphics.Matrix;
 import android.graphics.SurfaceTexture;
 import android.graphics.Typeface;
 import android.media.MediaCodec;
@@ -57,6 +58,8 @@ public class ProVideoEditorActivity extends AppCompatActivity {
     private int trimStartMs = 0;
     private int trimEndMs = 1000;
     private int rotationDegrees = 0;
+    private int previewVideoWidth = 0;
+    private int previewVideoHeight = 0;
     private boolean muteAudio = false;
     private float previewSpeed = 1.0f;
     private VideoCompressor.QualityPreset selectedPreset = VideoCompressor.QualityPreset.ORIGINAL;
@@ -97,53 +100,75 @@ public class ProVideoEditorActivity extends AppCompatActivity {
         root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         root.setBackgroundColor(bgColor);
 
+        boolean compactLand = ThemeHelper.isCompactLandscape(this);
+        boolean smallScr = ThemeHelper.isSmallScreen(this);
+        float d = Math.max(1f, getResources().getDisplayMetrics().density);
+
         LinearLayout topBar = new LinearLayout(this);
         topBar.setOrientation(LinearLayout.HORIZONTAL);
         topBar.setGravity(Gravity.CENTER_VERTICAL);
         ThemeHelper.applyCurvedHeaderStyle(this, topBar, theme);
-        topBar.setPadding(ThemeHelper.dpScaled(this, 10), ThemeHelper.dpScaled(this, 8),
-                ThemeHelper.dpScaled(this, 12), ThemeHelper.dpScaled(this, 10));
+        topBar.setPadding(ThemeHelper.dpScaled(this, 10), ThemeHelper.dpScaled(this, compactLand ? 5 : 8),
+                ThemeHelper.dpScaled(this, 12), ThemeHelper.dpScaled(this, compactLand ? 6 : 10));
 
         ImageButton btnClose = ThemeHelper.createBorderlessSvgButton(
-                this, R.drawable.ic_arrow_back, accent, "חזרה", 40, 8, v -> finish());
+                this, R.drawable.ic_arrow_back, accent, "חזרה", compactLand ? 36 : 40, 8, v -> finish());
         topBar.addView(btnClose);
 
         TextView tvTitle = new TextView(this);
         tvTitle.setText("עורך וידאו מקצועי");
-        tvTitle.setTextSize(16.5f);
+        tvTitle.setTextSize(ThemeHelper.spScaled(this, compactLand ? 15f : 16.5f));
         tvTitle.setTypeface(Typeface.DEFAULT_BOLD);
         tvTitle.setTextColor(textPrimary);
         tvTitle.setGravity(Gravity.CENTER);
+        tvTitle.setSingleLine(true);
+        tvTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        tLp.setMarginStart(14);
-        tLp.setMarginEnd(14);
+        tLp.setMarginStart(Math.round(8 * d));
+        tLp.setMarginEnd(Math.round(8 * d));
         topBar.addView(tvTitle, tLp);
 
         btnExport = ThemedDialogHelper.createThemedButton(this, "ייצא ושמור", theme, true, false);
+        if (smallScr || compactLand) {
+            btnExport.setTextSize(12f);
+            btnExport.setPadding(Math.round(10 * d), Math.round(6 * d), Math.round(10 * d), Math.round(6 * d));
+        }
         btnExport.setOnClickListener(v -> exportEditedVideo());
         topBar.addView(btnExport);
 
         root.addView(topBar);
 
+        LinearLayout workspace = new LinearLayout(this);
+        workspace.setOrientation(compactLand ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+        workspace.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+
         FrameLayout previewBox = new FrameLayout(this);
         previewBox.setBackgroundColor(Color.BLACK);
         textureView = new TextureView(this);
+        textureView.addOnLayoutChangeListener((v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
+            if ((right - left) != (oldRight - oldLeft) || (bottom - top) != (oldBottom - oldTop)) {
+                updatePreviewTransform();
+            }
+        });
         previewBox.addView(textureView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER));
-        root.addView(previewBox, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        workspace.addView(previewBox, compactLand
+                ? new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.46f)
+                : new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         ScrollView toolsScroll = new ScrollView(this);
         LinearLayout tools = new LinearLayout(this);
         tools.setOrientation(LinearLayout.VERTICAL);
-        tools.setPadding(30, 24, 30, 34);
+        int tPadH = Math.round((smallScr ? 12 : 16) * d);
+        tools.setPadding(tPadH, Math.round(12 * d), tPadH, Math.round(18 * d));
         tools.setBackgroundColor(cardColor);
 
         tvRangeSummary = new TextView(this);
         tvRangeSummary.setTextColor(textPrimary);
-        tvRangeSummary.setTextSize(13.5f);
+        tvRangeSummary.setTextSize(ThemeHelper.spScaled(this, 13.5f));
         tvRangeSummary.setTypeface(Typeface.DEFAULT_BOLD);
-        tvRangeSummary.setPadding(0, 0, 0, 12);
+        ThemeHelper.applySmartRtlText(tvRangeSummary);
+        tvRangeSummary.setPadding(0, 0, 0, Math.round(6 * d));
         tools.addView(tvRangeSummary);
 
         rangeTrimView = new RangeWaveformTrimView(this);
@@ -193,8 +218,9 @@ public class ProVideoEditorActivity extends AppCompatActivity {
 
         tvCompressionEstimate = new TextView(this);
         tvCompressionEstimate.setTextColor(accent);
-        tvCompressionEstimate.setTextSize(12.5f);
+        tvCompressionEstimate.setTextSize(ThemeHelper.spScaled(this, 12.5f));
         tvCompressionEstimate.setTypeface(Typeface.DEFAULT_BOLD);
+        ThemeHelper.applySmartRtlText(tvCompressionEstimate);
         tvCompressionEstimate.setPadding(0, 8, 0, 4);
         tools.addView(tvCompressionEstimate);
 
@@ -217,7 +243,7 @@ public class ProVideoEditorActivity extends AppCompatActivity {
 
         addChip(chipsRow, "סובב כיוון 90°", theme, () -> {
             rotationDegrees = (rotationDegrees + 90) % 360;
-            textureView.setRotation(rotationDegrees);
+            updatePreviewTransform();
             updateSummaryLabel();
         });
 
@@ -291,8 +317,11 @@ public class ProVideoEditorActivity extends AppCompatActivity {
         tools.addView(btnShareOutput);
 
         toolsScroll.addView(tools);
-        root.addView(toolsScroll, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1.35f));
+        workspace.addView(toolsScroll, compactLand
+                ? new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.54f)
+                : new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1.35f));
+        root.addView(workspace, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         setContentView(root);
         setupTexturePreview();
@@ -331,7 +360,17 @@ public class ProVideoEditorActivity extends AppCompatActivity {
                     previewPlayer.setDataSource(sourceVideo.getAbsolutePath());
                     previewPlayer.setSurface(new Surface(surface));
                     previewPlayer.setLooping(true);
+                    previewPlayer.setOnVideoSizeChangedListener((mp, w, h) -> {
+                        if (w > 0 && h > 0) {
+                            previewVideoWidth = w;
+                            previewVideoHeight = h;
+                            updatePreviewTransform();
+                        }
+                    });
                     previewPlayer.prepare();
+                    previewVideoWidth = previewPlayer.getVideoWidth();
+                    previewVideoHeight = previewPlayer.getVideoHeight();
+                    updatePreviewTransform();
                     durationMs = Math.max(1000, previewPlayer.getDuration());
                     trimStartMs = 0;
                     trimEndMs = durationMs;
@@ -342,7 +381,9 @@ public class ProVideoEditorActivity extends AppCompatActivity {
                     Toast.makeText(ProVideoEditorActivity.this, "שגיאה בטעינת תצוגה מקדימה: " + e.getMessage(), Toast.LENGTH_LONG).show();
                 }
             }
-            @Override public void onSurfaceTextureSizeChanged(@NonNull SurfaceTexture surface, int width, int height) {}
+            @Override public void onSurfaceTextureSizeChanged(@NonNull SurfaceTexture surface, int width, int height) {
+                updatePreviewTransform();
+            }
             @Override public boolean onSurfaceTextureDestroyed(@NonNull SurfaceTexture surface) {
                 releasePreview();
                 return true;
@@ -351,11 +392,34 @@ public class ProVideoEditorActivity extends AppCompatActivity {
         });
     }
 
+    private void updatePreviewTransform() {
+        if (textureView == null) return;
+        int vw = textureView.getWidth();
+        int vh = textureView.getHeight();
+        if (vw <= 0 || vh <= 0 || previewVideoWidth <= 0 || previewVideoHeight <= 0) return;
+
+        float cx = vw * 0.5f;
+        float cy = vh * 0.5f;
+        int rot = ((rotationDegrees % 360) + 360) % 360;
+        float effW = (rot == 90 || rot == 270) ? (float) previewVideoHeight : (float) previewVideoWidth;
+        float effH = (rot == 90 || rot == 270) ? (float) previewVideoWidth : (float) previewVideoHeight;
+        float fitScale = Math.min((float) vw / effW, (float) vh / effH);
+
+        Matrix m = new Matrix();
+        m.setScale((float) previewVideoWidth / (float) vw, (float) previewVideoHeight / (float) vh, cx, cy);
+        if (rot != 0) {
+            m.postRotate(rot, cx, cy);
+        }
+        m.postScale(fitScale, fitScale, cx, cy);
+        textureView.setRotation(0f);
+        textureView.setTransform(m);
+    }
+
     private void updateSummaryLabel() {
         String soundTxt = muteAudio ? "ללא קול" : "עם שמע";
-        tvRangeSummary.setText(String.format(Locale.US,
+        tvRangeSummary.setText(ThemeHelper.formatBidiRtlText(String.format(Locale.US,
                 "טווח: %s – %s  •  סיבוב: %d°  •  %s  •  %.1fx",
-                formatClock(trimStartMs), formatClock(trimEndMs), rotationDegrees, soundTxt, previewSpeed));
+                formatClock(trimStartMs), formatClock(trimEndMs), rotationDegrees, soundTxt, previewSpeed)));
         if (tvCompressionEstimate != null && sourceVideo != null) {
             long origBytes = sourceVideo.length();
             long clipMs = Math.max(500L, (long) trimEndMs - (long) trimStartMs);
@@ -366,9 +430,10 @@ public class ProVideoEditorActivity extends AppCompatActivity {
                     : 0;
             String origStr = StorageUtils.formatSize(origBytes);
             String estStr = StorageUtils.formatSize(estBytes);
-            tvCompressionEstimate.setText(selectedPreset == VideoCompressor.QualityPreset.ORIGINAL
-                    ? ("משקל מקורי: " + origStr + "  •  ייצוא מהיר ללא דחיסה (~" + estStr + ")")
-                    : ("משקל מקורי: " + origStr + "  •  אחרי הפחתה: ~" + estStr + " (חיסכון " + savedPct + "%)"));
+            tvCompressionEstimate.setText(ThemeHelper.formatBidiRtlText(
+                    selectedPreset == VideoCompressor.QualityPreset.ORIGINAL
+                            ? ("משקל מקורי: " + origStr + "  •  ייצוא מהיר ללא דחיסה (~" + estStr + ")")
+                            : ("משקל מקורי: " + origStr + "  •  אחרי הפחתה: ~" + estStr + " (חיסכון " + savedPct + "%)")));
         }
     }
 
@@ -381,24 +446,30 @@ public class ProVideoEditorActivity extends AppCompatActivity {
         final OperationProgressHelper.Handle progress = OperationProgressHelper.show(
                 this, "ייצוא GIF מונפש", sourceVideo.getName(), false);
         executor.execute(() -> {
-            try {
+            File outGif = null;
+            try (OperationProgressHelper.ThreadScope ignored = progress.bindWorkerThread()) {
                 File outDir = sourceVideo.getParentFile();
                 if (outDir == null || !outDir.canWrite()) {
                     outDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES);
                 }
                 String base = sourceVideo.getName().replaceAll("\\.[^.]+$", "");
-                File outGif = StorageUtils.uniqueDestinationFile(outDir, base + ".gif");
-                progress.updateIndeterminate(outGif.getName(), "מעבד פריימים ל-GIF...");
-                GifToolsHelper.videoToGif(this, sourceVideo, outGif, 420, 10);
+                outGif = StorageUtils.uniqueDestinationFile(outDir, base + ".gif");
+                final File finalOutGif = outGif;
+                progress.updatePercent(outGif.getName(), 0, "GIF");
+                GifToolsHelper.videoToGif(this, sourceVideo, outGif, 420, 10, (done, total) ->
+                        progress.updateCounts(finalOutGif.getName(), done, Math.max(1, total), "פריימים"));
                 progress.finish();
                 runOnUiThread(() -> {
-                    lastExportedFile = outGif;
+                    lastExportedFile = finalOutGif;
                     btnShareOutput.setVisibility(View.VISIBLE);
-                    Toast.makeText(this, "ה-GIF נשמר: " + outGif.getName(), Toast.LENGTH_LONG).show();
+                    Toast.makeText(this, "ה-GIF נשמר: " + finalOutGif.getName(), Toast.LENGTH_LONG).show();
                 });
             } catch (Exception e) {
                 progress.finish();
-                runOnUiThread(() -> Toast.makeText(this, "שגיאה ביצירת GIF: " + e.getMessage(), Toast.LENGTH_LONG).show());
+                if (outGif != null && outGif.exists()) outGif.delete();
+                final boolean cancelled = OperationProgressHelper.isCancellationException(e);
+                runOnUiThread(() -> Toast.makeText(this,
+                        cancelled ? "ייצוא ה-GIF בוטל" : ("שגיאה ביצירת GIF: " + e.getMessage()), Toast.LENGTH_LONG).show());
             }
         });
     }
@@ -431,7 +502,7 @@ public class ProVideoEditorActivity extends AppCompatActivity {
             File outFile = StorageUtils.uniqueDestinationFile(outDir, base + suffix);
 
             if (compress) {
-                try {
+                try (OperationProgressHelper.ThreadScope ignored = progress.bindWorkerThread()) {
                     VideoCompressor.compressVideo(
                             sourceVideo,
                             outFile,
@@ -463,10 +534,11 @@ public class ProVideoEditorActivity extends AppCompatActivity {
                 } catch (Exception e) {
                     progress.finish();
                     if (outFile.exists()) outFile.delete();
+                    final boolean cancelled = OperationProgressHelper.isCancellationException(e);
                     runOnUiThread(() -> {
                         btnExport.setText("ייצא ושמור");
                         btnExport.setEnabled(true);
-                        Toast.makeText(this, "שגיאה בדחיסה: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                        Toast.makeText(this, cancelled ? "ייצוא הווידאו בוטל" : ("שגיאה בדחיסה: " + e.getMessage()), Toast.LENGTH_LONG).show();
                     });
                 }
                 return;
@@ -474,7 +546,7 @@ public class ProVideoEditorActivity extends AppCompatActivity {
 
             MediaExtractor extractor = new MediaExtractor();
             MediaMuxer muxer = null;
-            try {
+            try (OperationProgressHelper.ThreadScope ignored = progress.bindWorkerThread()) {
                 extractor.setDataSource(sourceVideo.getAbsolutePath());
                 int trackCount = extractor.getTrackCount();
                 muxer = new MediaMuxer(outFile.getAbsolutePath(), MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
@@ -505,6 +577,7 @@ public class ProVideoEditorActivity extends AppCompatActivity {
                 long totalSpanUs = Math.max(1L, endUs - startUs);
                 int lastPct = -1;
                 while (true) {
+                    OperationProgressHelper.throwIfCancelled();
                     info.offset = 0;
                     info.size = extractor.readSampleData(buf, 0);
                     if (info.size < 0) break;
@@ -541,9 +614,10 @@ public class ProVideoEditorActivity extends AppCompatActivity {
             } catch (Exception e) {
                 progress.finish();
                 if (outFile.exists()) outFile.delete();
+                final boolean cancelled = OperationProgressHelper.isCancellationException(e);
                 runOnUiThread(() -> {
                     btnExport.setEnabled(true);
-                    Toast.makeText(this, "שגיאה בייצוא הסרטון: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                    Toast.makeText(this, cancelled ? "ייצוא הווידאו בוטל" : ("שגיאה בייצוא הסרטון: " + e.getMessage()), Toast.LENGTH_LONG).show();
                 });
             } finally {
                 try { extractor.release(); } catch (Exception ignored) {}

@@ -51,34 +51,110 @@ public final class CodeSyntaxHighlighter {
 
     private static final int MAX_HIGHLIGHT_CHARS = 85_000;
 
-    private static final Pattern NUMBER_PATTERN = Pattern.compile("\\b(0x[0-9a-fA-F]+|\\d+(?:\\.\\d+)?[fFlLuU]?)\\b");
-    private static final Pattern STRING_PATTERN = Pattern.compile("\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'|`(?:\\\\.|[^`\\\\])*`");
-    private static final Pattern C_COMMENT_PATTERN = Pattern.compile("//[^\\n]*|/\\*.*?\\*/", Pattern.DOTALL);
-    private static final Pattern HASH_COMMENT_PATTERN = Pattern.compile("#[^\\n]*");
-    private static final Pattern XML_COMMENT_PATTERN = Pattern.compile("<!--.*?-->", Pattern.DOTALL);
-    private static final Pattern XML_TAG_PATTERN = Pattern.compile("</?([a-zA-Z0-9_:\\-]+)");
-    private static final Pattern XML_ATTR_PATTERN = Pattern.compile("\\s([a-zA-Z0-9_:\\-]+)=");
-    private static final Pattern ANNOTATION_PATTERN = Pattern.compile("@[A-Za-z_][A-Za-z0-9_]*");
-    private static final Pattern SMALI_DIRECTIVE = Pattern.compile("(^|\\s)\\.[a-zA-Z\\-]+");
-    private static final Pattern SMALI_REG = Pattern.compile("\\b[vp]\\d+\\b");
-    private static final Pattern YAML_KEY = Pattern.compile("(?m)^\\s*[A-Za-z0-9_.\\-]+(?=:)");
-    private static final Pattern JSON_KEY = Pattern.compile("\"([^\"]+)\"\\s*:");
     private static final Pattern MD_HEADING = Pattern.compile("(?m)^#{1,6}\\s+.*$");
     private static final Pattern MD_CODE = Pattern.compile("```.*?```|`[^`]+`", Pattern.DOTALL);
 
-    private static final Set<String> KEYWORDS_COMMON = new HashSet<>(Arrays.asList(
-            "abstract", "as", "async", "await", "break", "case", "catch", "class", "const",
-            "continue", "data", "def", "default", "do", "elif", "else", "enum", "export",
-            "extends", "false", "final", "finally", "fn", "for", "from", "fun", "function",
-            "if", "impl", "implements", "import", "in", "interface", "internal", "is", "lambda",
-            "let", "loop", "match", "mut", "namespace", "new", "null", "None", "object",
-            "override", "package", "private", "protected", "pub", "public", "raise", "return",
-            "select", "self", "static", "struct", "super", "switch", "this", "throw", "trait",
-            "true", "True", "False", "try", "type", "typeof", "use", "val", "var", "void",
-            "while", "with", "yield", "echo", "fi", "then", "done", "esac", "local",
-            "SELECT", "FROM", "WHERE", "INSERT", "INTO", "VALUES", "UPDATE", "SET", "DELETE",
-            "CREATE", "TABLE", "JOIN", "ON", "ORDER", "BY", "GROUP", "LIMIT", "AND", "OR", "NOT"
-    ));
+    private enum TokenKind {
+        KEYWORD, STRING, NUMBER, COMMENT, TAG, ATTR, ANNO
+    }
+
+    private interface TokenConsumer {
+        void onToken(TokenKind kind, int start, int end);
+    }
+
+    private static final Set<String> KW_JAVA = setOf(
+            "abstract", "assert", "boolean", "break", "byte", "case", "catch", "char", "class", "const",
+            "continue", "default", "do", "double", "else", "enum", "extends", "final", "finally", "float",
+            "for", "if", "implements", "import", "instanceof", "int", "interface", "long", "native", "new",
+            "package", "private", "protected", "public", "return", "short", "static", "strictfp", "super",
+            "switch", "synchronized", "this", "throw", "throws", "transient", "try", "var", "void",
+            "volatile", "while", "true", "false", "null", "record", "sealed", "permits", "yield"
+    );
+
+    private static final Set<String> KW_KOTLIN = setOf(
+            "abstract", "actual", "annotation", "as", "break", "by", "catch", "class", "companion", "const",
+            "constructor", "continue", "crossinline", "data", "do", "else", "enum", "expect", "external",
+            "false", "final", "finally", "for", "fun", "if", "import", "in", "infix", "init", "inline",
+            "inner", "interface", "internal", "is", "lateinit", "noinline", "null", "object", "open",
+            "operator", "out", "override", "package", "private", "protected", "public", "reified",
+            "return", "sealed", "super", "suspend", "tailrec", "this", "throw", "true", "try",
+            "typealias", "val", "var", "vararg", "when", "where", "while"
+    );
+
+    private static final Set<String> KW_JS_TS = setOf(
+            "abstract", "any", "as", "async", "await", "bigint", "boolean", "break", "case", "catch",
+            "class", "const", "continue", "debugger", "declare", "default", "delete", "do", "else",
+            "enum", "export", "extends", "false", "finally", "for", "from", "function", "if", "implements",
+            "import", "in", "infer", "instanceof", "interface", "keyof", "let", "module", "namespace",
+            "never", "new", "null", "number", "object", "of", "override", "private", "protected",
+            "public", "readonly", "return", "static", "string", "super", "switch", "symbol", "this",
+            "throw", "true", "try", "type", "typeof", "undefined", "unknown", "var", "void", "while", "with", "yield"
+    );
+
+    private static final Set<String> KW_PYTHON = setOf(
+            "False", "None", "True", "and", "as", "assert", "async", "await", "break", "class",
+            "continue", "def", "del", "elif", "else", "except", "finally", "for", "from", "global",
+            "if", "import", "in", "is", "lambda", "nonlocal", "not", "or", "pass", "raise", "return",
+            "self", "cls", "try", "while", "with", "yield", "match", "case"
+    );
+
+    private static final Set<String> KW_C_CPP = setOf(
+            "alignas", "alignof", "auto", "bool", "break", "case", "catch", "char", "class", "const",
+            "constexpr", "continue", "default", "delete", "do", "double", "else", "enum", "explicit",
+            "export", "extern", "false", "float", "for", "friend", "goto", "if", "inline", "int", "long",
+            "mutable", "namespace", "new", "noexcept", "nullptr", "operator", "override", "private",
+            "protected", "public", "register", "return", "short", "signed", "sizeof", "static",
+            "static_cast", "struct", "switch", "template", "this", "throw", "true", "try", "typedef",
+            "typename", "union", "unsigned", "using", "virtual", "void", "volatile", "while", "NULL"
+    );
+
+    private static final Set<String> KW_RUST = setOf(
+            "as", "async", "await", "break", "const", "continue", "crate", "dyn", "else", "enum",
+            "extern", "false", "fn", "for", "if", "impl", "in", "let", "loop", "match", "mod", "move",
+            "mut", "pub", "ref", "return", "self", "Self", "static", "struct", "super", "trait", "true",
+            "type", "unsafe", "use", "where", "while", "String", "Vec", "Option", "Result", "Some", "None", "Ok", "Err"
+    );
+
+    private static final Set<String> KW_PHP = setOf(
+            "abstract", "and", "array", "as", "break", "callable", "case", "catch", "class", "clone",
+            "const", "continue", "declare", "default", "do", "echo", "else", "elseif", "empty", "endfor",
+            "endforeach", "endif", "endswitch", "endwhile", "enum", "extends", "false", "final", "finally",
+            "fn", "for", "foreach", "function", "global", "if", "implements", "include", "include_once",
+            "instanceof", "interface", "isset", "list", "match", "namespace", "new", "null", "or",
+            "print", "private", "protected", "public", "readonly", "require", "require_once", "return",
+            "static", "switch", "this", "throw", "trait", "true", "try", "unset", "use", "var", "while", "xor"
+    );
+
+    private static final Set<String> KW_SQL = setOf(
+            "ADD", "ALL", "ALTER", "AND", "AS", "ASC", "AVG", "BETWEEN", "BY", "CASE", "CAST", "CHECK",
+            "COLUMN", "CONSTRAINT", "COUNT", "CREATE", "CROSS", "DATABASE", "DEFAULT", "DELETE", "DESC",
+            "DISTINCT", "DROP", "ELSE", "END", "EXISTS", "FALSE", "FOREIGN", "FROM", "FULL", "GROUP",
+            "HAVING", "IF", "IN", "INDEX", "INNER", "INSERT", "INTEGER", "INTO", "IS", "JOIN", "KEY",
+            "LEFT", "LIKE", "LIMIT", "MAX", "MIN", "NOT", "NULL", "OFFSET", "ON", "OR", "ORDER", "OUTER",
+            "PRIMARY", "REAL", "REFERENCES", "REPLACE", "RIGHT", "SELECT", "SET", "SUM", "TABLE", "TEXT",
+            "THEN", "TRUE", "UNION", "UNIQUE", "UPDATE", "VALUES", "VIEW", "WHEN", "WHERE", "PRAGMA"
+    );
+
+    private static final Set<String> KW_SHELL = setOf(
+            "case", "do", "done", "elif", "else", "esac", "export", "fi", "for", "function", "if",
+            "in", "local", "readonly", "return", "select", "shift", "source", "then", "until", "while",
+            "echo", "exit", "true", "false", "set", "unset"
+    );
+
+    private static final Set<String> KW_BAT = setOf(
+            "call", "cd", "cls", "copy", "del", "dir", "do", "echo", "else", "endlocal", "equ",
+            "errorlevel", "exist", "exit", "for", "goto", "if", "in", "md", "mkdir", "move", "neq",
+            "not", "off", "on", "pause", "rd", "rmdir", "set", "setlocal", "shift", "start", "title"
+    );
+
+    private static final Set<String> KW_CSS_IMPORTANT = setOf(
+            "important", "inherit", "initial", "unset", "none", "auto", "flex", "grid", "block",
+            "inline", "relative", "absolute", "fixed", "sticky", "solid", "dashed", "hidden", "center"
+    );
+
+    private static Set<String> setOf(String... items) {
+        return new HashSet<>(Arrays.asList(items));
+    }
 
     private CodeSyntaxHighlighter() {
     }
@@ -108,6 +184,31 @@ public final class CodeSyntaxHighlighter {
         return Language.PLAIN;
     }
 
+    private static Language languageFromHint(String hint) {
+        if (hint == null) return Language.PLAIN;
+        String h = hint.trim().toLowerCase(Locale.ROOT);
+        if (h.equals("ts") || h.equals("tsx") || h.equals("typescript")) return Language.TYPESCRIPT;
+        if (h.equals("js") || h.equals("jsx") || h.equals("javascript") || h.equals("mjs")) return Language.JAVASCRIPT;
+        if (h.equals("py") || h.equals("python")) return Language.PYTHON;
+        if (h.equals("sh") || h.equals("bash") || h.equals("zsh") || h.equals("shell")) return Language.SHELL;
+        if (h.equals("java")) return Language.JAVA;
+        if (h.equals("kt") || h.equals("kts") || h.equals("kotlin")) return Language.KOTLIN;
+        if (h.equals("c") || h.equals("h") || h.equals("cpp") || h.equals("c++") || h.equals("hpp")) return Language.C_CPP;
+        if (h.equals("html") || h.equals("htm")) return Language.HTML;
+        if (h.equals("css") || h.equals("scss")) return Language.CSS;
+        if (h.equals("rs") || h.equals("rust")) return Language.RUST;
+        if (h.equals("bat") || h.equals("cmd") || h.equals("batch")) return Language.BAT;
+        if (h.equals("properties") || h.equals("ini") || h.equals("toml")) return Language.PROPERTIES;
+        if (h.equals("smali")) return Language.SMALI;
+        if (h.equals("php")) return Language.PHP;
+        if (h.equals("yaml") || h.equals("yml")) return Language.YAML;
+        if (h.equals("json")) return Language.JSON;
+        if (h.equals("xml") || h.equals("svg")) return Language.XML;
+        if (h.equals("sql")) return Language.SQL;
+        if (h.equals("md") || h.equals("markdown")) return Language.MARKDOWN;
+        return Language.JAVA;
+    }
+
     public static void highlight(Spannable editable, Language lang, boolean darkBg) {
         if (editable == null || lang == null || lang == Language.PLAIN) return;
         int len = Math.min(editable.length(), MAX_HIGHLIGHT_CHARS);
@@ -116,14 +217,13 @@ public final class CodeSyntaxHighlighter {
         if (len == 0) return;
 
         CharSequence text = editable.subSequence(0, len);
-
-        int colKeyword = darkBg ? Color.parseColor("#C084FC") : Color.parseColor("#7C3AED");
-        int colString = darkBg ? Color.parseColor("#4ADE80") : Color.parseColor("#15803D");
-        int colNumber = darkBg ? Color.parseColor("#FB923C") : Color.parseColor("#C2410C");
-        int colComment = darkBg ? Color.parseColor("#64748B") : Color.parseColor("#6B7280");
-        int colTag = darkBg ? Color.parseColor("#60A5FA") : Color.parseColor("#1D4ED8");
-        int colAttr = darkBg ? Color.parseColor("#38BDF8") : Color.parseColor("#0284C7");
-        int colAnno = darkBg ? Color.parseColor("#FBBF24") : Color.parseColor("#B45309");
+        final int colKeyword = darkBg ? Color.parseColor("#C084FC") : Color.parseColor("#7C3AED");
+        final int colString = darkBg ? Color.parseColor("#4ADE80") : Color.parseColor("#15803D");
+        final int colNumber = darkBg ? Color.parseColor("#FB923C") : Color.parseColor("#C2410C");
+        final int colComment = darkBg ? Color.parseColor("#64748B") : Color.parseColor("#6B7280");
+        final int colTag = darkBg ? Color.parseColor("#60A5FA") : Color.parseColor("#1D4ED8");
+        final int colAttr = darkBg ? Color.parseColor("#38BDF8") : Color.parseColor("#0284C7");
+        final int colAnno = darkBg ? Color.parseColor("#FBBF24") : Color.parseColor("#B45309");
 
         if (lang == Language.MARKDOWN) {
             applySpan(editable, MD_HEADING.matcher(text), colTag, 0);
@@ -131,79 +231,571 @@ public final class CodeSyntaxHighlighter {
             return;
         }
 
-        // מספרים ומחרוזות
-        applySpan(editable, NUMBER_PATTERN.matcher(text), colNumber, 0);
-
-        if (lang == Language.XML || lang == Language.HTML) {
-            applySpan(editable, XML_TAG_PATTERN.matcher(text), colTag, 1);
-            applySpan(editable, XML_ATTR_PATTERN.matcher(text), colAttr, 1);
-            applySpan(editable, STRING_PATTERN.matcher(text), colString, 0);
-            if (lang == Language.HTML) {
-                highlightWords(editable, text, colKeyword);
-                applySpan(editable, C_COMMENT_PATTERN.matcher(text), colComment, 0);
+        scanLanguageTokens(text.toString(), lang, (kind, start, end) -> {
+            if (start < 0 || end <= start || end > len) return;
+            int color;
+            switch (kind) {
+                case KEYWORD: color = colKeyword; break;
+                case STRING: color = colString; break;
+                case NUMBER: color = colNumber; break;
+                case COMMENT: color = colComment; break;
+                case TAG: color = colTag; break;
+                case ATTR: color = colAttr; break;
+                case ANNO: color = colAnno; break;
+                default: return;
             }
-            applySpan(editable, XML_COMMENT_PATTERN.matcher(text), colComment, 0);
+            editable.setSpan(new ForegroundColorSpan(color), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        });
+    }
+
+    private static void scanLanguageTokens(String s, Language lang, TokenConsumer consumer) {
+        if (lang == Language.XML || lang == Language.HTML) {
+            scanXmlOrHtml(s, lang == Language.HTML, consumer);
             return;
         }
-
+        if (lang == Language.CSS) {
+            scanCss(s, consumer);
+            return;
+        }
         if (lang == Language.JSON) {
-            applySpan(editable, STRING_PATTERN.matcher(text), colString, 0);
-            applySpan(editable, JSON_KEY.matcher(text), colTag, 1);
+            scanJson(s, consumer);
             return;
         }
-
         if (lang == Language.YAML || lang == Language.PROPERTIES) {
-            applySpan(editable, YAML_KEY.matcher(text), colTag, 0);
-            applySpan(editable, STRING_PATTERN.matcher(text), colString, 0);
-            applySpan(editable, HASH_COMMENT_PATTERN.matcher(text), colComment, 0);
+            scanYamlOrProperties(s, lang == Language.YAML, consumer);
             return;
         }
-
         if (lang == Language.SMALI) {
-            applySpan(editable, SMALI_DIRECTIVE.matcher(text), colKeyword, 0);
-            applySpan(editable, SMALI_REG.matcher(text), colAttr, 0);
-            applySpan(editable, STRING_PATTERN.matcher(text), colString, 0);
-            applySpan(editable, HASH_COMMENT_PATTERN.matcher(text), colComment, 0);
+            scanSmali(s, consumer);
             return;
         }
+        scanImperativeLanguage(s, lang, consumer);
+    }
 
-        // שפות C-style / Python / Shell / SQL / PHP
-        highlightWords(editable, text, colKeyword);
-        applySpan(editable, ANNOTATION_PATTERN.matcher(text), colAnno, 0);
-        applySpan(editable, STRING_PATTERN.matcher(text), colString, 0);
-
-        if (lang == Language.PYTHON || lang == Language.SHELL || lang == Language.PHP) {
-            applySpan(editable, HASH_COMMENT_PATTERN.matcher(text), colComment, 0);
-        }
-        if (lang != Language.PYTHON && lang != Language.SHELL) {
-            applySpan(editable, C_COMMENT_PATTERN.matcher(text), colComment, 0);
-        }
-        if (lang == Language.SQL) {
-            applySpan(editable, Pattern.compile("--[^\\n]*").matcher(text), colComment, 0);
-        }
-        if (lang == Language.BAT) {
-            applySpan(editable, Pattern.compile("(?im)^\\s*(?:REM|::).*$").matcher(text), colComment, 0);
+    private static void scanJson(String s, TokenConsumer out) {
+        int n = s.length();
+        int i = 0;
+        while (i < n) {
+            char c = s.charAt(i);
+            if (c == '"') {
+                int j = scanQuotedString(s, i, '"', false);
+                int k = j;
+                while (k < n && (s.charAt(k) == ' ' || s.charAt(k) == '\t')) k++;
+                boolean isKey = k < n && s.charAt(k) == ':';
+                out.onToken(isKey ? TokenKind.TAG : TokenKind.STRING, i, j);
+                i = j;
+                continue;
+            }
+            if ((c == '-' && i + 1 < n && Character.isDigit(s.charAt(i + 1))) || Character.isDigit(c)) {
+                int j = scanNumber(s, c == '-' ? i + 1 : i);
+                out.onToken(TokenKind.NUMBER, i, j);
+                i = j;
+                continue;
+            }
+            if (Character.isLetter(c)) {
+                int j = i + 1;
+                while (j < n && Character.isLetterOrDigit(s.charAt(j))) j++;
+                String w = s.substring(i, j);
+                if ("true".equals(w) || "false".equals(w) || "null".equals(w)) {
+                    out.onToken(TokenKind.KEYWORD, i, j);
+                }
+                i = j;
+                continue;
+            }
+            i++;
         }
     }
 
-    private static void highlightWords(Spannable editable, CharSequence text, int color) {
-        String s = text.toString();
-        int i = 0;
+    private static void scanCss(String s, TokenConsumer out) {
         int n = s.length();
+        int i = 0;
+        int braceDepth = 0;
         while (i < n) {
             char c = s.charAt(i);
-            if (Character.isJavaIdentifierStart(c)) {
-                int start = i;
-                i++;
-                while (i < n && Character.isJavaIdentifierPart(s.charAt(i))) i++;
-                String word = s.substring(start, i);
-                if (KEYWORDS_COMMON.contains(word) || KEYWORDS_COMMON.contains(word.toUpperCase(Locale.ROOT))) {
-                    editable.setSpan(new ForegroundColorSpan(color), start, i, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                }
-            } else {
-                i++;
+            if (c == '/' && i + 1 < n && s.charAt(i + 1) == '*') {
+                int end = s.indexOf("*/", i + 2);
+                end = end < 0 ? n : end + 2;
+                out.onToken(TokenKind.COMMENT, i, end);
+                i = end;
+                continue;
             }
+            if (c == '/' && i + 1 < n && s.charAt(i + 1) == '/') {
+                int end = lineEnd(s, i);
+                out.onToken(TokenKind.COMMENT, i, end);
+                i = end;
+                continue;
+            }
+            if (c == '"' || c == '\'') {
+                int j = scanQuotedString(s, i, c, false);
+                out.onToken(TokenKind.STRING, i, j);
+                i = j;
+                continue;
+            }
+            if (c == '{') { braceDepth++; i++; continue; }
+            if (c == '}') { braceDepth = Math.max(0, braceDepth - 1); i++; continue; }
+            if (c == '@') {
+                int j = i + 1;
+                while (j < n && (Character.isLetterOrDigit(s.charAt(j)) || s.charAt(j) == '-' || s.charAt(j) == '_')) j++;
+                out.onToken(TokenKind.ANNO, i, j);
+                i = j;
+                continue;
+            }
+            if (c == '#') {
+                int j = i + 1;
+                while (j < n && (Character.isLetterOrDigit(s.charAt(j)) || s.charAt(j) == '-' || s.charAt(j) == '_')) j++;
+                if (braceDepth > 0) out.onToken(TokenKind.NUMBER, i, j); // hex color
+                else out.onToken(TokenKind.TAG, i, j); // id selector
+                i = j;
+                continue;
+            }
+            if (braceDepth == 0 && c == '.') {
+                int j = i + 1;
+                while (j < n && (Character.isLetterOrDigit(s.charAt(j)) || s.charAt(j) == '-' || s.charAt(j) == '_')) j++;
+                if (j > i + 1) {
+                    out.onToken(TokenKind.TAG, i, j);
+                    i = j;
+                    continue;
+                }
+            }
+            if (Character.isDigit(c) || (c == '-' && i + 1 < n && Character.isDigit(s.charAt(i + 1)))) {
+                int j = scanNumber(s, c == '-' ? i + 1 : i);
+                while (j < n && (Character.isLetter(s.charAt(j)) || s.charAt(j) == '%')) j++;
+                out.onToken(TokenKind.NUMBER, i, j);
+                i = j;
+                continue;
+            }
+            if (Character.isLetter(c) || c == '-') {
+                int j = i + 1;
+                while (j < n && (Character.isLetterOrDigit(s.charAt(j)) || s.charAt(j) == '-' || s.charAt(j) == '_')) j++;
+                int k = j;
+                while (k < n && (s.charAt(k) == ' ' || s.charAt(k) == '\t')) k++;
+                if (braceDepth > 0 && k < n && s.charAt(k) == ':') {
+                    out.onToken(TokenKind.ATTR, i, j);
+                } else if (braceDepth == 0) {
+                    out.onToken(TokenKind.TAG, i, j);
+                } else {
+                    String w = s.substring(i, j).toLowerCase(Locale.ROOT);
+                    if (KW_CSS_IMPORTANT.contains(w)) {
+                        out.onToken(TokenKind.KEYWORD, i, j);
+                    }
+                }
+                i = j;
+                continue;
+            }
+            i++;
         }
+    }
+
+    private static void scanYamlOrProperties(String s, boolean isYaml, TokenConsumer out) {
+        int n = s.length();
+        int i = 0;
+        boolean atLineStart = true;
+        while (i < n) {
+            char c = s.charAt(i);
+            if (c == '\n') {
+                atLineStart = true;
+                i++;
+                continue;
+            }
+            if (c == '#' || (!isYaml && c == '!' && atLineStart)) {
+                int end = lineEnd(s, i);
+                out.onToken(TokenKind.COMMENT, i, end);
+                i = end;
+                continue;
+            }
+            if (c == '"' || c == '\'') {
+                int j = scanQuotedString(s, i, c, false);
+                out.onToken(TokenKind.STRING, i, j);
+                atLineStart = false;
+                i = j;
+                continue;
+            }
+            if (atLineStart && !Character.isWhitespace(c)) {
+                if (isYaml && c == '-' && i + 1 < n && s.charAt(i + 1) == ' ') {
+                    out.onToken(TokenKind.KEYWORD, i, i + 1);
+                    i += 2;
+                    continue;
+                }
+                int j = i;
+                while (j < n && s.charAt(j) != '\n' && s.charAt(j) != ':' && (isYaml || s.charAt(j) != '=')) j++;
+                if (j < n && (s.charAt(j) == ':' || (!isYaml && s.charAt(j) == '='))) {
+                    out.onToken(TokenKind.TAG, i, j);
+                    atLineStart = false;
+                    i = j + 1;
+                    continue;
+                }
+            }
+            if (Character.isDigit(c)) {
+                int j = scanNumber(s, i);
+                out.onToken(TokenKind.NUMBER, i, j);
+                atLineStart = false;
+                i = j;
+                continue;
+            }
+            if (isYaml && Character.isLetter(c)) {
+                int j = i + 1;
+                while (j < n && Character.isLetterOrDigit(s.charAt(j))) j++;
+                String w = s.substring(i, j).toLowerCase(Locale.ROOT);
+                if ("true".equals(w) || "false".equals(w) || "null".equals(w) || "yes".equals(w) || "no".equals(w)) {
+                    out.onToken(TokenKind.KEYWORD, i, j);
+                }
+                atLineStart = false;
+                i = j;
+                continue;
+            }
+            if (!Character.isWhitespace(c)) atLineStart = false;
+            i++;
+        }
+    }
+
+    private static void scanSmali(String s, TokenConsumer out) {
+        int n = s.length();
+        int i = 0;
+        while (i < n) {
+            char c = s.charAt(i);
+            if (c == '#') {
+                int end = lineEnd(s, i);
+                out.onToken(TokenKind.COMMENT, i, end);
+                i = end;
+                continue;
+            }
+            if (c == '"') {
+                int j = scanQuotedString(s, i, '"', false);
+                out.onToken(TokenKind.STRING, i, j);
+                i = j;
+                continue;
+            }
+            if (c == '.') {
+                int j = i + 1;
+                while (j < n && (Character.isLetterOrDigit(s.charAt(j)) || s.charAt(j) == '-')) j++;
+                if (j > i + 1) {
+                    out.onToken(TokenKind.KEYWORD, i, j);
+                    i = j;
+                    continue;
+                }
+            }
+            if (c == 'L' && i + 1 < n && Character.isLetter(s.charAt(i + 1))) {
+                int semi = s.indexOf(';', i + 1);
+                int nl = lineEnd(s, i);
+                if (semi > i && semi < nl && s.substring(i, semi).contains("/")) {
+                    out.onToken(TokenKind.TAG, i, semi + 1);
+                    i = semi + 1;
+                    continue;
+                }
+            }
+            if ((c == 'v' || c == 'p') && i + 1 < n && Character.isDigit(s.charAt(i + 1))
+                    && (i == 0 || !Character.isJavaIdentifierPart(s.charAt(i - 1)))) {
+                int j = i + 1;
+                while (j < n && Character.isDigit(s.charAt(j))) j++;
+                if (j == n || !Character.isJavaIdentifierPart(s.charAt(j))) {
+                    out.onToken(TokenKind.ATTR, i, j);
+                    i = j;
+                    continue;
+                }
+            }
+            if (Character.isDigit(c) || (c == '-' && i + 1 < n && Character.isDigit(s.charAt(i + 1)))) {
+                int j = scanNumber(s, c == '-' ? i + 1 : i);
+                out.onToken(TokenKind.NUMBER, i, j);
+                i = j;
+                continue;
+            }
+            i++;
+        }
+    }
+
+    private static void scanXmlOrHtml(String s, boolean allowEmbeddedCssJs, TokenConsumer out) {
+        int n = s.length();
+        int i = 0;
+        while (i < n) {
+            char c = s.charAt(i);
+            if (c == '<') {
+                if (s.startsWith("<!--", i)) {
+                    int end = s.indexOf("-->", i + 4);
+                    end = end < 0 ? n : end + 3;
+                    out.onToken(TokenKind.COMMENT, i, end);
+                    i = end;
+                    continue;
+                }
+                if (s.startsWith("<?", i) || s.startsWith("<!", i)) {
+                    int end = s.indexOf('>', i + 2);
+                    end = end < 0 ? n : end + 1;
+                    out.onToken(TokenKind.ANNO, i, end);
+                    i = end;
+                    continue;
+                }
+                int tagStart = i + 1;
+                boolean closing = tagStart < n && s.charAt(tagStart) == '/';
+                if (closing) tagStart++;
+                int j = tagStart;
+                while (j < n && (Character.isLetterOrDigit(s.charAt(j)) || s.charAt(j) == ':' || s.charAt(j) == '-' || s.charAt(j) == '_')) j++;
+                if (j > tagStart) {
+                    String tagName = s.substring(tagStart, j).toLowerCase(Locale.ROOT);
+                    out.onToken(TokenKind.TAG, tagStart, j);
+                    int k = scanTagAttributes(s, j, out);
+                    if (allowEmbeddedCssJs && !closing && ("script".equals(tagName) || "style".equals(tagName)) && k > j) {
+                        String closeTag = "</" + tagName;
+                        int closeIdx = s.toLowerCase(Locale.ROOT).indexOf(closeTag, k);
+                        if (closeIdx > k) {
+                            final int baseOff = k;
+                            String inner = s.substring(k, closeIdx);
+                            Language subLang = "style".equals(tagName) ? Language.CSS : Language.JAVASCRIPT;
+                            scanLanguageTokens(inner, subLang, (kind, st, en) -> out.onToken(kind, baseOff + st, baseOff + en));
+                            i = closeIdx;
+                            continue;
+                        }
+                    }
+                    i = k;
+                    continue;
+                }
+            }
+            if (c == '&') {
+                int semi = s.indexOf(';', i + 1);
+                if (semi > i + 1 && semi - i <= 10) {
+                    out.onToken(TokenKind.ANNO, i, semi + 1);
+                    i = semi + 1;
+                    continue;
+                }
+            }
+            i++;
+        }
+    }
+
+    private static int scanTagAttributes(String s, int start, TokenConsumer out) {
+        int n = s.length();
+        int i = start;
+        while (i < n) {
+            char c = s.charAt(i);
+            if (c == '>') return i + 1;
+            if (c == '"' || c == '\'') {
+                int j = scanQuotedString(s, i, c, true);
+                out.onToken(TokenKind.STRING, i, j);
+                i = j;
+                continue;
+            }
+            if (Character.isLetter(c) || c == '_') {
+                int j = i + 1;
+                while (j < n && (Character.isLetterOrDigit(s.charAt(j)) || s.charAt(j) == ':' || s.charAt(j) == '-' || s.charAt(j) == '_')) j++;
+                int k = j;
+                while (k < n && Character.isWhitespace(s.charAt(k))) k++;
+                if (k < n && s.charAt(k) == '=') {
+                    out.onToken(TokenKind.ATTR, i, j);
+                }
+                i = j;
+                continue;
+            }
+            i++;
+        }
+        return n;
+    }
+
+    private static void scanImperativeLanguage(String s, Language lang, TokenConsumer out) {
+        int n = s.length();
+        int i = 0;
+        Set<String> keywords = keywordsFor(lang);
+        boolean caseInsensitiveKw = (lang == Language.SQL || lang == Language.BAT);
+        boolean supportsSlashComments = (lang != Language.PYTHON && lang != Language.SHELL && lang != Language.BAT);
+        boolean supportsHashComments = (lang == Language.PYTHON || lang == Language.SHELL || lang == Language.PHP);
+        boolean atLineStart = true;
+
+        while (i < n) {
+            char c = s.charAt(i);
+            if (c == '\n') {
+                atLineStart = true;
+                i++;
+                continue;
+            }
+            if (supportsSlashComments && c == '/' && i + 1 < n && s.charAt(i + 1) == '/') {
+                int end = lineEnd(s, i);
+                out.onToken(TokenKind.COMMENT, i, end);
+                i = end;
+                continue;
+            }
+            if (supportsSlashComments && c == '/' && i + 1 < n && s.charAt(i + 1) == '*') {
+                int end = s.indexOf("*/", i + 2);
+                end = end < 0 ? n : end + 2;
+                out.onToken(TokenKind.COMMENT, i, end);
+                i = end;
+                continue;
+            }
+            if (supportsHashComments && c == '#') {
+                int end = lineEnd(s, i);
+                out.onToken(TokenKind.COMMENT, i, end);
+                i = end;
+                continue;
+            }
+            if (lang == Language.SQL && c == '-' && i + 1 < n && s.charAt(i + 1) == '-') {
+                int end = lineEnd(s, i);
+                out.onToken(TokenKind.COMMENT, i, end);
+                i = end;
+                continue;
+            }
+            if (lang == Language.BAT && atLineStart && !Character.isWhitespace(c)) {
+                String rest = s.substring(i, Math.min(n, i + 4)).toUpperCase(Locale.ROOT);
+                if (rest.startsWith("::") || (rest.startsWith("REM") && (i + 3 == n || Character.isWhitespace(s.charAt(i + 3))))) {
+                    int end = lineEnd(s, i);
+                    out.onToken(TokenKind.COMMENT, i, end);
+                    i = end;
+                    continue;
+                }
+            }
+            // C/C++ preprocessor #directive
+            if (lang == Language.C_CPP && c == '#' && atLineStart) {
+                int end = lineEnd(s, i);
+                out.onToken(TokenKind.ANNO, i, end);
+                i = end;
+                continue;
+            }
+            // Rust #[attribute]
+            if (lang == Language.RUST && c == '#' && i + 1 < n && s.charAt(i + 1) == '[') {
+                int end = s.indexOf(']', i + 2);
+                end = end < 0 ? lineEnd(s, i) : end + 1;
+                out.onToken(TokenKind.ANNO, i, end);
+                i = end;
+                atLineStart = false;
+                continue;
+            }
+            // PHP tags <?php / ?>
+            if (lang == Language.PHP && ((c == '<' && s.startsWith("<?", i)) || (c == '?' && s.startsWith("?>", i)))) {
+                int end = s.startsWith("<?php", i) ? i + 5 : i + 2;
+                out.onToken(TokenKind.ANNO, i, end);
+                i = end;
+                atLineStart = false;
+                continue;
+            }
+            // Python triple-quoted strings """ or '''
+            if (lang == Language.PYTHON && (s.startsWith("\"\"\"", i) || s.startsWith("'''", i))) {
+                String delim = s.substring(i, i + 3);
+                int close = s.indexOf(delim, i + 3);
+                int end = close < 0 ? n : close + 3;
+                out.onToken(TokenKind.STRING, i, end);
+                i = end;
+                atLineStart = false;
+                continue;
+            }
+            // Strings
+            if (c == '"' || c == '\'' || c == '`') {
+                int j = scanQuotedString(s, i, c, c == '`');
+                out.onToken(TokenKind.STRING, i, j);
+                i = j;
+                atLineStart = false;
+                continue;
+            }
+            // Shell/PHP $var or Bat %var%
+            if ((lang == Language.SHELL || lang == Language.PHP) && c == '$' && i + 1 < n) {
+                int j = i + 1;
+                if (s.charAt(j) == '{') {
+                    int close = s.indexOf('}', j + 1);
+                    j = close < 0 ? lineEnd(s, i) : close + 1;
+                } else {
+                    while (j < n && (Character.isLetterOrDigit(s.charAt(j)) || s.charAt(j) == '_')) j++;
+                }
+                if (j > i + 1) {
+                    out.onToken(TokenKind.ATTR, i, j);
+                    i = j;
+                    atLineStart = false;
+                    continue;
+                }
+            }
+            if (lang == Language.BAT && c == '%') {
+                int close = s.indexOf('%', i + 1);
+                if (close > i + 1 && close < lineEnd(s, i)) {
+                    out.onToken(TokenKind.ATTR, i, close + 1);
+                    i = close + 1;
+                    atLineStart = false;
+                    continue;
+                }
+            }
+            // Annotations @Foo
+            if (c == '@' && i + 1 < n && Character.isJavaIdentifierStart(s.charAt(i + 1))) {
+                int j = i + 2;
+                while (j < n && Character.isJavaIdentifierPart(s.charAt(j))) j++;
+                out.onToken(TokenKind.ANNO, i, j);
+                i = j;
+                atLineStart = false;
+                continue;
+            }
+            // Numbers
+            if (Character.isDigit(c) && (i == 0 || !Character.isJavaIdentifierPart(s.charAt(i - 1)))) {
+                int j = scanNumber(s, i);
+                out.onToken(TokenKind.NUMBER, i, j);
+                i = j;
+                atLineStart = false;
+                continue;
+            }
+            // Identifiers & language-specific keywords
+            if (Character.isJavaIdentifierStart(c)) {
+                int j = i + 1;
+                while (j < n && Character.isJavaIdentifierPart(s.charAt(j))) j++;
+                String word = s.substring(i, j);
+                String lookup = caseInsensitiveKw ? word.toUpperCase(Locale.ROOT) : word;
+                if (keywords.contains(lookup)) {
+                    out.onToken(TokenKind.KEYWORD, i, j);
+                } else if (Character.isUpperCase(word.charAt(0)) && word.length() > 1 && lang != Language.SQL && lang != Language.BAT && lang != Language.SHELL) {
+                    // Type / Class names (CamelCase) subtly highlighted as TAG in strongly typed / OOP langs
+                    boolean hasLower = false;
+                    for (int k = 1; k < word.length(); k++) {
+                        if (Character.isLowerCase(word.charAt(k))) { hasLower = true; break; }
+                    }
+                    if (hasLower) out.onToken(TokenKind.TAG, i, j);
+                }
+                i = j;
+                atLineStart = false;
+                continue;
+            }
+            if (!Character.isWhitespace(c)) atLineStart = false;
+            i++;
+        }
+    }
+
+    private static Set<String> keywordsFor(Language lang) {
+        switch (lang) {
+            case JAVA: return KW_JAVA;
+            case KOTLIN: return KW_KOTLIN;
+            case JAVASCRIPT:
+            case TYPESCRIPT: return KW_JS_TS;
+            case PYTHON: return KW_PYTHON;
+            case C_CPP: return KW_C_CPP;
+            case RUST: return KW_RUST;
+            case PHP: return KW_PHP;
+            case SQL: return KW_SQL;
+            case SHELL: return KW_SHELL;
+            case BAT: return KW_BAT;
+            default: return KW_JAVA;
+        }
+    }
+
+    private static int scanQuotedString(String s, int start, char quote, boolean multiline) {
+        int n = s.length();
+        int j = start + 1;
+        while (j < n) {
+            char qc = s.charAt(j);
+            if (qc == '\\' && j + 1 < n) {
+                j += 2;
+                continue;
+            }
+            if (qc == quote || (!multiline && qc == '\n')) {
+                if (qc == quote) j++;
+                break;
+            }
+            j++;
+        }
+        return j;
+    }
+
+    private static int scanNumber(String s, int start) {
+        int n = s.length();
+        int j = start + 1;
+        while (j < n) {
+            char nc = s.charAt(j);
+            if (Character.isLetterOrDigit(nc) || nc == '.' || nc == '_') j++;
+            else break;
+        }
+        return j;
+    }
+
+    private static int lineEnd(String s, int from) {
+        int idx = s.indexOf('\n', from);
+        return idx < 0 ? s.length() : idx;
     }
 
     private static void applySpan(Spannable editable, Matcher m, int color, int group) {
@@ -339,7 +931,7 @@ public final class CodeSyntaxHighlighter {
                     if (taskM.matches()) {
                         boolean checked = "x".equalsIgnoreCase(taskM.group(1));
                         body.append("<li class='task-li'><span class='task-box")
-                                .append(checked ? " checked'>✓" : "'>")
+                                .append(checked ? " checked'><svg viewBox='0 0 24 24' width='12' height='12' fill='none' stroke='currentColor' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'><polyline points='20 6 9 17 4 12'/></svg>" : "'>")
                                 .append("</span><span>")
                                 .append(inlineMd(taskM.group(2)))
                                 .append("</span></li>");
@@ -454,7 +1046,7 @@ public final class CodeSyntaxHighlighter {
                 + ".badge-chip{display:inline-block;padding:2px 8px;border-radius:9px;background:" + inlineCodeBg + ";border:1px solid " + cardBorder + ";font-size:12px;}"
                 + "</style>"
                 + "<script>"
-                + "function copyCodeBlock(idx,btn){try{if(window.MdBridge&&window.MdBridge.copyCode){window.MdBridge.copyCode(idx);if(btn){var prev=btn.textContent;btn.textContent='הועתק ✓';setTimeout(function(){btn.textContent=prev;},1400);}}}catch(e){}}"
+                + "function copyCodeBlock(idx,btn){try{if(window.MdBridge&&window.MdBridge.copyCode){window.MdBridge.copyCode(idx);if(btn){var prev=btn.textContent;btn.textContent='הועתק';setTimeout(function(){btn.textContent=prev;},1400);}}}catch(e){}}"
                 + "</script>"
                 + "</head><body>" + body + "</body></html>";
 
@@ -542,27 +1134,27 @@ public final class CodeSyntaxHighlighter {
                 case "TIP":
                     cls = "gh-tip";
                     label = "טיפ • TIP";
-                    glyph = "💡";
+                    glyph = "<svg width='14' height='14' viewBox='0 0 24 24' fill='currentColor'><path d='M9 21c0 .55.45 1 1 1h4c.55 0 1-.45 1-1v-1H9v1zm3-19C8.14 2 5 5.14 5 9c0 2.38 1.19 4.47 3 5.74V17c0 .55.45 1 1 1h6c.55 0 1-.45 1-1v-2.26c1.81-1.27 3-3.36 3-5.74 0-3.86-3.14-7-7-7z'/></svg>";
                     break;
                 case "IMPORTANT":
                     cls = "gh-important";
                     label = "חשוב • IMPORTANT";
-                    glyph = "◆";
+                    glyph = "<svg width='14' height='14' viewBox='0 0 24 24' fill='currentColor'><path d='M12 2L2 12l10 10 10-10L12 2zm0 5a1.25 1.25 0 110 2.5A1.25 1.25 0 0112 7zm-1 4h2v6h-2v-6z'/></svg>";
                     break;
                 case "WARNING":
                     cls = "gh-warning";
                     label = "אזהרה • WARNING";
-                    glyph = "⚠";
+                    glyph = "<svg width='14' height='14' viewBox='0 0 24 24' fill='currentColor'><path d='M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z'/></svg>";
                     break;
                 case "CAUTION":
                     cls = "gh-caution";
                     label = "זהירות • CAUTION";
-                    glyph = "⛔";
+                    glyph = "<svg width='14' height='14' viewBox='0 0 24 24' fill='currentColor'><path d='M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z'/></svg>";
                     break;
                 default:
                     cls = "gh-note";
                     label = "הערה • NOTE";
-                    glyph = "ℹ";
+                    glyph = "<svg width='14' height='14' viewBox='0 0 24 24' fill='currentColor'><path d='M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z'/></svg>";
                     break;
             }
             body.append("<div class='gh-alert ").append(cls).append("'>")
@@ -603,131 +1195,50 @@ public final class CodeSyntaxHighlighter {
                 .append("</div>");
     }
 
-    private static String highlightCodeBlockToHtml(String rawCode, String langHint) {
+    public static String highlightCodeBlockToHtml(String rawCode, String langHint) {
         if (rawCode == null || rawCode.isEmpty()) return "";
-        String lang = langHint == null ? "" : langHint.trim().toLowerCase(Locale.ROOT);
-        boolean isXmlOrHtml = lang.equals("xml") || lang.equals("html") || lang.equals("htm") || lang.equals("svg");
-        boolean isHashComment = lang.equals("py") || lang.equals("python") || lang.equals("sh")
-                || lang.equals("bash") || lang.equals("zsh") || lang.equals("yaml") || lang.equals("yml")
-                || lang.equals("properties") || lang.equals("ini") || lang.equals("toml");
-        boolean isSql = lang.equals("sql");
-
-        StringBuilder out = new StringBuilder(rawCode.length() + 64);
-        int i = 0;
-        int n = rawCode.length();
-        while (i < n) {
-            char c = rawCode.charAt(i);
-
-            // C-style line comment //
-            if (!isXmlOrHtml && c == '/' && i + 1 < n && rawCode.charAt(i + 1) == '/') {
-                int end = rawCode.indexOf('\n', i);
-                if (end < 0) end = n;
-                out.append("<span class='tok-com'>").append(escapeHtml(rawCode.substring(i, end))).append("</span>");
-                i = end;
-                continue;
+        Language lang = languageFromHint(langHint);
+        List<int[]> spans = new ArrayList<>();
+        scanLanguageTokens(rawCode, lang, (kind, start, end) -> {
+            if (start >= 0 && end > start && end <= rawCode.length()) {
+                spans.add(new int[]{start, end, kind.ordinal()});
             }
-            // C-style block comment /* ... */
-            if (!isXmlOrHtml && c == '/' && i + 1 < n && rawCode.charAt(i + 1) == '*') {
-                int end = rawCode.indexOf("*/", i + 2);
-                end = end < 0 ? n : end + 2;
-                out.append("<span class='tok-com'>").append(escapeHtml(rawCode.substring(i, end))).append("</span>");
-                i = end;
-                continue;
+        });
+        if (spans.isEmpty()) {
+            return escapeHtml(rawCode);
+        }
+        java.util.Collections.sort(spans, (a, b) -> {
+            int cmp = Integer.compare(a[0], b[0]);
+            return cmp != 0 ? cmp : Integer.compare(a[1], b[1]);
+        });
+        StringBuilder out = new StringBuilder(rawCode.length() + spans.size() * 24);
+        int cursor = 0;
+        for (int[] sp : spans) {
+            int st = sp[0];
+            int en = sp[1];
+            if (st < cursor) continue;
+            if (st > cursor) {
+                out.append(escapeHtml(rawCode.substring(cursor, st)));
             }
-            // SQL line comment --
-            if (isSql && c == '-' && i + 1 < n && rawCode.charAt(i + 1) == '-') {
-                int end = rawCode.indexOf('\n', i);
-                if (end < 0) end = n;
-                out.append("<span class='tok-com'>").append(escapeHtml(rawCode.substring(i, end))).append("</span>");
-                i = end;
-                continue;
+            TokenKind kind = TokenKind.values()[sp[2]];
+            String cls;
+            switch (kind) {
+                case KEYWORD: cls = "tok-kw"; break;
+                case STRING: cls = "tok-str"; break;
+                case NUMBER: cls = "tok-num"; break;
+                case COMMENT: cls = "tok-com"; break;
+                case TAG: cls = "tok-tag"; break;
+                case ATTR: cls = "tok-attr"; break;
+                case ANNO: cls = "tok-anno"; break;
+                default: cls = ""; break;
             }
-            // Hash comment #
-            if (isHashComment && c == '#') {
-                int end = rawCode.indexOf('\n', i);
-                if (end < 0) end = n;
-                out.append("<span class='tok-com'>").append(escapeHtml(rawCode.substring(i, end))).append("</span>");
-                i = end;
-                continue;
-            }
-            // XML comment <!-- ... -->
-            if (isXmlOrHtml && c == '<' && rawCode.startsWith("<!--", i)) {
-                int end = rawCode.indexOf("-->", i + 4);
-                end = end < 0 ? n : end + 3;
-                out.append("<span class='tok-com'>").append(escapeHtml(rawCode.substring(i, end))).append("</span>");
-                i = end;
-                continue;
-            }
-            // XML/HTML tag name
-            if (isXmlOrHtml && c == '<') {
-                int j = i + 1;
-                if (j < n && rawCode.charAt(j) == '/') j++;
-                int nameStart = j;
-                while (j < n && (Character.isLetterOrDigit(rawCode.charAt(j)) || rawCode.charAt(j) == ':' || rawCode.charAt(j) == '-' || rawCode.charAt(j) == '_')) {
-                    j++;
-                }
-                if (j > nameStart) {
-                    out.append(escapeHtml(rawCode.substring(i, nameStart)))
-                            .append("<span class='tok-tag'>").append(escapeHtml(rawCode.substring(nameStart, j))).append("</span>");
-                    i = j;
-                    continue;
-                }
-            }
-            // Quoted strings (", ', `)
-            if (c == '"' || c == '\'' || c == '`') {
-                char quote = c;
-                int j = i + 1;
-                while (j < n) {
-                    char qc = rawCode.charAt(j);
-                    if (qc == '\\' && j + 1 < n) {
-                        j += 2;
-                        continue;
-                    }
-                    if (qc == quote || (qc == '\n' && quote != '`')) {
-                        if (qc == quote) j++;
-                        break;
-                    }
-                    j++;
-                }
-                out.append("<span class='tok-str'>").append(escapeHtml(rawCode.substring(i, j))).append("</span>");
-                i = j;
-                continue;
-            }
-            // Annotations @Foo
-            if (c == '@' && i + 1 < n && Character.isJavaIdentifierStart(rawCode.charAt(i + 1))) {
-                int j = i + 2;
-                while (j < n && Character.isJavaIdentifierPart(rawCode.charAt(j))) j++;
-                out.append("<span class='tok-anno'>").append(escapeHtml(rawCode.substring(i, j))).append("</span>");
-                i = j;
-                continue;
-            }
-            // Numbers
-            if (Character.isDigit(c) && (i == 0 || !Character.isJavaIdentifierPart(rawCode.charAt(i - 1)))) {
-                int j = i + 1;
-                while (j < n) {
-                    char nc = rawCode.charAt(j);
-                    if (Character.isLetterOrDigit(nc) || nc == '.' || nc == '_') j++;
-                    else break;
-                }
-                out.append("<span class='tok-num'>").append(escapeHtml(rawCode.substring(i, j))).append("</span>");
-                i = j;
-                continue;
-            }
-            // Identifiers & keywords
-            if (Character.isJavaIdentifierStart(c)) {
-                int j = i + 1;
-                while (j < n && Character.isJavaIdentifierPart(rawCode.charAt(j))) j++;
-                String word = rawCode.substring(i, j);
-                if (KEYWORDS_COMMON.contains(word) || KEYWORDS_COMMON.contains(word.toUpperCase(Locale.ROOT))) {
-                    out.append("<span class='tok-kw'>").append(escapeHtml(word)).append("</span>");
-                } else {
-                    out.append(escapeHtml(word));
-                }
-                i = j;
-                continue;
-            }
-            out.append(escapeHtmlChar(c));
-            i++;
+            out.append("<span class='").append(cls).append("'>")
+                    .append(escapeHtml(rawCode.substring(st, en)))
+                    .append("</span>");
+            cursor = en;
+        }
+        if (cursor < rawCode.length()) {
+            out.append(escapeHtml(rawCode.substring(cursor)));
         }
         return out.toString();
     }
@@ -767,7 +1278,7 @@ public final class CodeSyntaxHighlighter {
             if (isSafeExternalUrl(url)) {
                 imgM.appendReplacement(imgSb, Matcher.quoteReplacement("<img src='" + escapeAttr(url) + "' alt='" + escapeAttr(unescapeBasic(alt)) + "'/>"));
             } else {
-                imgM.appendReplacement(imgSb, Matcher.quoteReplacement("<span class='badge-chip'>🖼 " + alt + "</span>"));
+                imgM.appendReplacement(imgSb, Matcher.quoteReplacement("<span class='badge-chip'>[IMG] " + alt + "</span>"));
             }
         }
         imgM.appendTail(imgSb);

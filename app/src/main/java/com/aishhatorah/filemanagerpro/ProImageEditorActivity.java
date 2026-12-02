@@ -10,6 +10,7 @@ import android.graphics.ColorMatrixColorFilter;
 import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Path;
+import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
@@ -66,7 +67,7 @@ public class ProImageEditorActivity extends AppCompatActivity {
     private static final int DRAWER_FILTERS = 4;
     private static final int DRAWER_ADJUST = 5;
 
-    private static final String[] CROP_LABELS = {"מקורי", "1:1", "4:3", "16:9", "3:4", "9:16"};
+    private static final String[] CROP_LABELS = {"מקורי", "חופשי", "1:1", "4:3", "16:9", "3:4", "9:16"};
     private static final String[] FILTER_NAMES = {"מקורי", "חד וחי", "חם", "קריר", "שחור-לבן", "ספיה", "וינטג'"};
     private static final int[] BRUSH_COLORS = {
             Color.parseColor("#EF4444"),
@@ -103,6 +104,7 @@ public class ProImageEditorActivity extends AppCompatActivity {
         final boolean flipH;
         final boolean flipV;
         final int cropMode;
+        final RectF appliedCropRect;
         final int presetFilter;
         final float brightnessOffset;
         final float contrastFactor;
@@ -114,6 +116,7 @@ public class ProImageEditorActivity extends AppCompatActivity {
                 boolean flipH,
                 boolean flipV,
                 int cropMode,
+                RectF appliedCropRect,
                 int presetFilter,
                 float brightnessOffset,
                 float contrastFactor,
@@ -124,6 +127,7 @@ public class ProImageEditorActivity extends AppCompatActivity {
             this.flipH = flipH;
             this.flipV = flipV;
             this.cropMode = cropMode;
+            this.appliedCropRect = new RectF(appliedCropRect);
             this.presetFilter = presetFilter;
             this.brightnessOffset = brightnessOffset;
             this.contrastFactor = contrastFactor;
@@ -145,11 +149,13 @@ public class ProImageEditorActivity extends AppCompatActivity {
     private Bitmap transformedBitmap;
     private Bitmap filterThumbBitmap;
     private EditorCanvasView canvasView;
+    private CropOverlayView cropOverlayView;
 
     private int rotationDeg = 0;
     private boolean flipH = false;
     private boolean flipV = false;
     private int cropMode = 0;
+    private final RectF appliedCropRect = new RectF(0f, 0f, 1f, 1f);
     private int presetFilter = 0;
     private float brightnessOffset = 0f;
     private float contrastFactor = 1f;
@@ -170,7 +176,7 @@ public class ProImageEditorActivity extends AppCompatActivity {
     private FrameLayout subDrawerContainer;
     private View drawerDivider;
     private LinearLayout panelMirror;
-    private HorizontalScrollView panelCrop;
+    private LinearLayout panelCrop;
     private LinearLayout panelBrush;
     private HorizontalScrollView panelFilters;
     private LinearLayout panelAdjust;
@@ -243,8 +249,16 @@ public class ProImageEditorActivity extends AppCompatActivity {
         stageRoot.addView(canvasView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
+        // שכבת חיתוך חופשית באמצעות גרירת קצוות ופינות
+        cropOverlayView = new CropOverlayView();
+        cropOverlayView.setVisibility(View.GONE);
+        stageRoot.addView(cropOverlayView, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        final boolean compactLand = ThemeHelper.isCompactLandscape(this);
+
         // סרגל עליון זכוכיתי ומעוגל כלפי מעלה
-        float barRadius = dp(22);
+        float barRadius = dp(compactLand ? 16 : 22);
         LinearLayout topBar = new LinearLayout(this);
         topBar.setOrientation(LinearLayout.HORIZONTAL);
         topBar.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
@@ -255,7 +269,7 @@ public class ProImageEditorActivity extends AppCompatActivity {
         topBarBg.setColor(Color.argb(182, 16, 23, 40));
         topBarBg.setStroke(Math.max(1, dp(1)), Color.argb(46, 255, 255, 255));
         topBar.setBackground(topBarBg);
-        topBar.setPadding(dp(10), dp(24), dp(10), dp(10));
+        topBar.setPadding(dp(10), dp(compactLand ? 12 : 24), dp(10), dp(compactLand ? 6 : 10));
 
         ImageButton btnBack = ThemeHelper.createBorderlessSvgButton(
                 this, R.drawable.ic_arrow_back, Color.WHITE, "חזרה", 40, 8, v -> finish());
@@ -325,7 +339,7 @@ public class ProImageEditorActivity extends AppCompatActivity {
         // מגירת אפשרויות נפתחת מעל שורת האייקונים
         subDrawerContainer = new FrameLayout(this);
         subDrawerContainer.setVisibility(View.GONE);
-        subDrawerContainer.setPadding(dp(10), dp(10), dp(10), dp(8));
+        subDrawerContainer.setPadding(dp(10), dp(compactLand ? 6 : 10), dp(10), dp(compactLand ? 5 : 8));
 
         buildMirrorDrawer();
         buildCropDrawer();
@@ -352,13 +366,13 @@ public class ProImageEditorActivity extends AppCompatActivity {
         iconRow.setOrientation(LinearLayout.HORIZONTAL);
         iconRow.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         iconRow.setGravity(Gravity.CENTER_VERTICAL);
-        iconRow.setPadding(dp(4), dp(6), dp(4), dp(6));
+        iconRow.setPadding(dp(4), dp(compactLand ? 3 : 6), dp(4), dp(compactLand ? 3 : 6));
 
         addNavTab(iconRow, R.drawable.ic_rotate_right, "סיבוב", 0, () -> {
             if (activeDrawer == DRAWER_BRUSH) {
                 setDrawerMode(DRAWER_NONE);
             }
-            rotateExistingStrokes90();
+            rotateCropRectAndStrokes90();
             rotationDeg = (rotationDeg + 90) % 360;
             rebuildTransformedBitmap();
             pushHistoryState();
@@ -377,8 +391,8 @@ public class ProImageEditorActivity extends AppCompatActivity {
 
         ViewCompat.setOnApplyWindowInsetsListener(stageRoot, (v, insets) -> {
             Insets sys = insets.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
-            topBar.setPadding(dp(10) + sys.left, sys.top + dp(6), dp(10) + sys.right, dp(8));
-            bottomDock.setPadding(sys.left, 0, sys.right, sys.bottom + dp(4));
+            topBar.setPadding(dp(10) + sys.left, sys.top + dp(compactLand ? 4 : 6), dp(10) + sys.right, dp(compactLand ? 5 : 8));
+            bottomDock.setPadding(sys.left, 0, sys.right, sys.bottom + dp(compactLand ? 2 : 4));
             return insets;
         });
 
@@ -443,6 +457,19 @@ public class ProImageEditorActivity extends AppCompatActivity {
         panelFilters.setVisibility(mode == DRAWER_FILTERS ? View.VISIBLE : View.GONE);
         panelAdjust.setVisibility(mode == DRAWER_ADJUST ? View.VISIBLE : View.GONE);
 
+        if (cropOverlayView != null) {
+            if (mode == DRAWER_CROP) {
+                if (cropMode == 0) {
+                    cropMode = 1; // חופשי
+                    updateCropChips();
+                }
+                cropOverlayView.beginCropSession(cropModeToAspectRatio(cropMode));
+                cropOverlayView.setVisibility(View.VISIBLE);
+            } else {
+                cropOverlayView.setVisibility(View.GONE);
+            }
+        }
+
         updateNavHighlight();
     }
 
@@ -464,14 +491,14 @@ public class ProImageEditorActivity extends AppCompatActivity {
         panelMirror.setVisibility(View.GONE);
 
         mirrorHChip = createMirrorOptionChip(R.drawable.ic_flip_horizontal, "היפוך אופקי", v -> {
-            flipExistingStrokes(true, false);
+            flipCropRectAndStrokes(true, false);
             flipH = !flipH;
             rebuildTransformedBitmap();
             pushHistoryState();
             updateMirrorChips();
         });
         mirrorVChip = createMirrorOptionChip(R.drawable.ic_flip_vertical, "היפוך אנכי", v -> {
-            flipExistingStrokes(false, true);
+            flipCropRectAndStrokes(false, true);
             flipV = !flipV;
             rebuildTransformedBitmap();
             pushHistoryState();
@@ -517,9 +544,32 @@ public class ProImageEditorActivity extends AppCompatActivity {
     }
 
     private void buildCropDrawer() {
-        panelCrop = new HorizontalScrollView(this);
-        panelCrop.setHorizontalScrollBarEnabled(false);
+        panelCrop = new LinearLayout(this);
+        panelCrop.setOrientation(LinearLayout.HORIZONTAL);
+        panelCrop.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        panelCrop.setGravity(Gravity.CENTER_VERTICAL);
         panelCrop.setVisibility(View.GONE);
+
+        TextView btnApplyCrop = new TextView(this);
+        btnApplyCrop.setText("החל חיתוך");
+        btnApplyCrop.setTextSize(12f);
+        btnApplyCrop.setTypeface(Typeface.DEFAULT_BOLD);
+        btnApplyCrop.setTextColor(ThemeHelper.getOnAccentTextColor(accent));
+        btnApplyCrop.setGravity(Gravity.CENTER);
+        btnApplyCrop.setPadding(dp(14), dp(8), dp(14), dp(8));
+        GradientDrawable applyBg = new GradientDrawable();
+        applyBg.setCornerRadius(dp(16));
+        applyBg.setColor(accent);
+        btnApplyCrop.setBackground(applyBg);
+        LinearLayout.LayoutParams applyLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        applyLp.setMarginEnd(dp(8));
+        btnApplyCrop.setLayoutParams(applyLp);
+        btnApplyCrop.setOnClickListener(v -> commitInteractiveCrop());
+        panelCrop.addView(btnApplyCrop);
+
+        HorizontalScrollView scroll = new HorizontalScrollView(this);
+        scroll.setHorizontalScrollBarEnabled(false);
 
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -535,23 +585,104 @@ public class ProImageEditorActivity extends AppCompatActivity {
             chip.setTypeface(Typeface.DEFAULT_BOLD);
             chip.setTextColor(Color.WHITE);
             chip.setGravity(Gravity.CENTER);
-            chip.setPadding(dp(16), dp(8), dp(16), dp(8));
+            chip.setPadding(dp(14), dp(8), dp(14), dp(8));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             lp.setMarginEnd(dp(8));
             chip.setLayoutParams(lp);
             chip.setOnClickListener(v -> {
-                if (cropMode != idx) {
-                    cropMode = idx;
-                    rebuildTransformedBitmap();
-                    pushHistoryState();
-                    updateCropChips();
+                cropMode = idx;
+                updateCropChips();
+                if (idx == 0) {
+                    resetAllCropToOriginal();
+                } else if (cropOverlayView != null) {
+                    cropOverlayView.applyAspectRatio(cropModeToAspectRatio(idx));
                 }
             });
             cropChips.add(chip);
             row.addView(chip);
         }
-        panelCrop.addView(row);
+        scroll.addView(row);
+        panelCrop.addView(scroll, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+    }
+
+    private float cropModeToAspectRatio(int mode) {
+        if (mode == 2) return 1f;
+        if (mode == 3) return 4f / 3f;
+        if (mode == 4) return 16f / 9f;
+        if (mode == 5) return 3f / 4f;
+        if (mode == 6) return 9f / 16f;
+        return 0f; // חופשי
+    }
+
+    private void commitInteractiveCrop() {
+        if (cropOverlayView == null || transformedBitmap == null) return;
+        RectF sel = cropOverlayView.getNormalizedSelection();
+        if (sel.width() < 0.05f || sel.height() < 0.05f) return;
+
+        int curW = transformedBitmap.getWidth();
+        int curH = transformedBitmap.getHeight();
+        float cropPxX = sel.left * curW;
+        float cropPxY = sel.top * curH;
+
+        float prevW = appliedCropRect.width();
+        float prevH = appliedCropRect.height();
+        appliedCropRect.set(
+                appliedCropRect.left + sel.left * prevW,
+                appliedCropRect.top + sel.top * prevH,
+                appliedCropRect.left + sel.right * prevW,
+                appliedCropRect.top + sel.bottom * prevH
+        );
+
+        if (!strokes.isEmpty()) {
+            Matrix shift = new Matrix();
+            shift.postTranslate(-cropPxX, -cropPxY);
+            for (BrushStroke s : strokes) {
+                s.path.transform(shift);
+            }
+        }
+
+        rebuildTransformedBitmap();
+        pushHistoryState();
+        cropOverlayView.beginCropSession(cropModeToAspectRatio(cropMode));
+        setDrawerMode(DRAWER_NONE);
+    }
+
+    private void resetAllCropToOriginal() {
+        boolean wasCropped = !isFullCropRect(appliedCropRect);
+        if (wasCropped && originalBitmap != null && !strokes.isEmpty()) {
+            int[] orientedDims = computeOrientedBitmapSize();
+            float offsetX = appliedCropRect.left * orientedDims[0];
+            float offsetY = appliedCropRect.top * orientedDims[1];
+            Matrix shift = new Matrix();
+            shift.postTranslate(offsetX, offsetY);
+            for (BrushStroke s : strokes) {
+                s.path.transform(shift);
+            }
+        }
+        appliedCropRect.set(0f, 0f, 1f, 1f);
+        cropMode = 0;
+        updateCropChips();
+        rebuildTransformedBitmap();
+        if (wasCropped) {
+            pushHistoryState();
+        }
+        if (cropOverlayView != null) {
+            cropOverlayView.beginCropSession(0f);
+        }
+    }
+
+    private static boolean isFullCropRect(RectF r) {
+        return r == null || (r.left <= 0.002f && r.top <= 0.002f && r.right >= 0.998f && r.bottom >= 0.998f);
+    }
+
+    private int[] computeOrientedBitmapSize() {
+        if (originalBitmap == null) return new int[]{1, 1};
+        boolean swapped = (rotationDeg % 180) != 0;
+        int ow = swapped ? originalBitmap.getHeight() : originalBitmap.getWidth();
+        int oh = swapped ? originalBitmap.getWidth() : originalBitmap.getHeight();
+        return new int[]{Math.max(1, ow), Math.max(1, oh)};
     }
 
     private void updateCropChips() {
@@ -871,7 +1002,7 @@ public class ProImageEditorActivity extends AppCompatActivity {
 
     private void pushHistoryState() {
         EditorState snap = new EditorState(
-                rotationDeg, flipH, flipV, cropMode, presetFilter,
+                rotationDeg, flipH, flipV, cropMode, appliedCropRect, presetFilter,
                 brightnessOffset, contrastFactor, saturationFactor, strokes
         );
         undoStack.add(snap);
@@ -901,6 +1032,7 @@ public class ProImageEditorActivity extends AppCompatActivity {
         flipH = state.flipH;
         flipV = state.flipV;
         cropMode = state.cropMode;
+        appliedCropRect.set(state.appliedCropRect);
         presetFilter = state.presetFilter;
         brightnessOffset = state.brightnessOffset;
         contrastFactor = state.contrastFactor;
@@ -910,6 +1042,9 @@ public class ProImageEditorActivity extends AppCompatActivity {
             strokes.add(s.copy());
         }
         rebuildTransformedBitmap();
+        if (cropOverlayView != null && activeDrawer == DRAWER_CROP) {
+            cropOverlayView.beginCropSession(cropModeToAspectRatio(cropMode));
+        }
         updateAllUiHighlights();
     }
 
@@ -936,7 +1071,13 @@ public class ProImageEditorActivity extends AppCompatActivity {
         }
     }
 
-    private void rotateExistingStrokes90() {
+    private void rotateCropRectAndStrokes90() {
+        float l = appliedCropRect.left;
+        float t = appliedCropRect.top;
+        float r = appliedCropRect.right;
+        float b = appliedCropRect.bottom;
+        appliedCropRect.set(1f - b, l, 1f - t, r);
+
         if (transformedBitmap == null || strokes.isEmpty()) return;
         int w = transformedBitmap.getWidth();
         int h = transformedBitmap.getHeight();
@@ -949,7 +1090,19 @@ public class ProImageEditorActivity extends AppCompatActivity {
         }
     }
 
-    private void flipExistingStrokes(boolean horiz, boolean vert) {
+    private void flipCropRectAndStrokes(boolean horiz, boolean vert) {
+        if (horiz) {
+            float l = appliedCropRect.left;
+            float r = appliedCropRect.right;
+            appliedCropRect.left = 1f - r;
+            appliedCropRect.right = 1f - l;
+        }
+        if (vert) {
+            float t = appliedCropRect.top;
+            float b = appliedCropRect.bottom;
+            appliedCropRect.top = 1f - b;
+            appliedCropRect.bottom = 1f - t;
+        }
         if (transformedBitmap == null || strokes.isEmpty()) return;
         float cx = transformedBitmap.getWidth() / 2f;
         float cy = transformedBitmap.getHeight() / 2f;
@@ -991,36 +1144,6 @@ public class ProImageEditorActivity extends AppCompatActivity {
     private void rebuildTransformedBitmap() {
         if (originalBitmap == null || originalBitmap.isRecycled()) return;
         Bitmap oldTransformed = transformedBitmap;
-        Bitmap src = originalBitmap;
-        Bitmap cropTemp = null;
-
-        if (cropMode != 0) {
-            int w = src.getWidth();
-            int h = src.getHeight();
-            int targetW = w;
-            int targetH = h;
-            if (cropMode == 1) { // 1:1
-                int side = Math.min(w, h);
-                targetW = side;
-                targetH = side;
-            } else if (cropMode == 2) { // 4:3
-                if (w * 3 > h * 4) targetW = (h * 4) / 3;
-                else targetH = (w * 3) / 4;
-            } else if (cropMode == 3) { // 16:9
-                if (w * 9 > h * 16) targetW = (h * 16) / 9;
-                else targetH = (w * 9) / 16;
-            } else if (cropMode == 4) { // 3:4
-                if (w * 4 > h * 3) targetW = (h * 3) / 4;
-                else targetH = (w * 4) / 3;
-            } else if (cropMode == 5) { // 9:16
-                if (w * 16 > h * 9) targetW = (h * 9) / 16;
-                else targetH = (w * 16) / 9;
-            }
-            int x = Math.max(0, (w - targetW) / 2);
-            int y = Math.max(0, (h - targetH) / 2);
-            cropTemp = Bitmap.createBitmap(src, x, y, Math.max(1, targetW), Math.max(1, targetH));
-            src = cropTemp;
-        }
 
         Matrix m = new Matrix();
         if (rotationDeg != 0) {
@@ -1028,15 +1151,31 @@ public class ProImageEditorActivity extends AppCompatActivity {
         }
         m.postScale(flipH ? -1f : 1f, flipV ? -1f : 1f);
 
-        Bitmap nextTransformed = Bitmap.createBitmap(src, 0, 0, src.getWidth(), src.getHeight(), m, true);
+        Bitmap oriented = Bitmap.createBitmap(
+                originalBitmap, 0, 0, originalBitmap.getWidth(), originalBitmap.getHeight(), m, true);
+        Bitmap nextTransformed = oriented;
+
+        if (!isFullCropRect(appliedCropRect) && oriented != null) {
+            int ow = oriented.getWidth();
+            int oh = oriented.getHeight();
+            int cx = Math.max(0, Math.min(ow - 1, Math.round(appliedCropRect.left * ow)));
+            int cy = Math.max(0, Math.min(oh - 1, Math.round(appliedCropRect.top * oh)));
+            int cw = Math.max(1, Math.min(ow - cx, Math.round(appliedCropRect.width() * ow)));
+            int ch = Math.max(1, Math.min(oh - cy, Math.round(appliedCropRect.height() * oh)));
+            nextTransformed = Bitmap.createBitmap(oriented, cx, cy, cw, ch);
+            if (oriented != originalBitmap && oriented != nextTransformed && !oriented.isRecycled()) {
+                oriented.recycle();
+            }
+        }
+
         transformedBitmap = nextTransformed;
         canvasView.setImageBitmap(transformedBitmap);
         canvasView.updateColorFilter();
         canvasView.invalidate();
-
-        if (cropTemp != null && cropTemp != originalBitmap && cropTemp != nextTransformed && !cropTemp.isRecycled()) {
-            cropTemp.recycle();
+        if (cropOverlayView != null) {
+            cropOverlayView.invalidate();
         }
+
         if (oldTransformed != null && oldTransformed != originalBitmap && oldTransformed != nextTransformed && !oldTransformed.isRecycled()) {
             oldTransformed.recycle();
         }
@@ -1093,12 +1232,17 @@ public class ProImageEditorActivity extends AppCompatActivity {
         final ColorMatrix cm = buildColorMatrix(presetFilter, brightnessOffset, contrastFactor, saturationFactor);
         final List<BrushStroke> strokesCopy = new ArrayList<>(strokes.size());
         for (BrushStroke s : strokes) strokesCopy.add(s.copy());
+        final OperationProgressHelper.Handle progress = OperationProgressHelper.show(
+                this, "שמירת תמונה ערוכה", sourceFile.getName(), true);
 
         executor.execute(() -> {
-            try {
+            Bitmap outBitmap = null;
+            File outFile = null;
+            try (OperationProgressHelper.ThreadScope ignored = progress.bindWorkerThread()) {
+                progress.updatePercent(sourceFile.getName(), 20, "מעבד תמונה");
                 int w = Math.max(1, base.getWidth());
                 int h = Math.max(1, base.getHeight());
-                Bitmap outBitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+                outBitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
                 Canvas c = new Canvas(outBitmap);
 
                 Paint imgPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
@@ -1111,11 +1255,14 @@ public class ProImageEditorActivity extends AppCompatActivity {
                 strokePaint.setStrokeJoin(Paint.Join.ROUND);
                 int minDim = Math.min(w, h);
                 for (BrushStroke s : strokesCopy) {
+                    OperationProgressHelper.throwIfCancelled();
                     strokePaint.setColor(s.color);
                     strokePaint.setStrokeWidth(Math.max(4f, minDim * s.widthFraction));
                     c.drawPath(s.path, strokePaint);
                 }
 
+                OperationProgressHelper.throwIfCancelled();
+                progress.updatePercent(sourceFile.getName(), 70, "שומר לקובץ");
                 File outDir = sourceFile.getParentFile();
                 if (outDir == null || !outDir.canWrite()) {
                     outDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES);
@@ -1123,19 +1270,29 @@ public class ProImageEditorActivity extends AppCompatActivity {
                 if (!outDir.exists()) outDir.mkdirs();
 
                 String baseName = sourceFile.getName().replaceAll("\\.[^.]+$", "");
-                File outFile = StorageUtils.uniqueDestinationFile(outDir, baseName + "_ערוך.jpg");
+                outFile = StorageUtils.uniqueDestinationFile(outDir, baseName + "_ערוך.jpg");
                 try (FileOutputStream fos = new FileOutputStream(outFile)) {
                     outBitmap.compress(Bitmap.CompressFormat.JPEG, 94, fos);
                 }
                 outBitmap.recycle();
+                outBitmap = null;
 
+                OperationProgressHelper.throwIfCancelled();
+                progress.updatePercent(outFile.getName(), 100, "הושלם");
+                progress.finish();
+                final File finalOut = outFile;
                 runOnUiThread(() -> {
-                    lastSavedFile = outFile;
+                    lastSavedFile = finalOut;
                     btnShareSaved.setVisibility(View.VISIBLE);
-                    Toast.makeText(this, "נשמר בהצלחה: " + outFile.getName(), Toast.LENGTH_LONG).show();
+                    Toast.makeText(this, "נשמר בהצלחה: " + finalOut.getName(), Toast.LENGTH_LONG).show();
                 });
             } catch (Exception e) {
-                runOnUiThread(() -> Toast.makeText(this, "שגיאה בשמירה: " + e.getMessage(), Toast.LENGTH_LONG).show());
+                if (outBitmap != null && !outBitmap.isRecycled()) outBitmap.recycle();
+                if (outFile != null && outFile.exists()) outFile.delete();
+                progress.finish();
+                final boolean cancelled = OperationProgressHelper.isCancellationException(e);
+                runOnUiThread(() -> Toast.makeText(this,
+                        cancelled ? "שמירת התמונה בוטלה" : ("שגיאה בשמירה: " + e.getMessage()), Toast.LENGTH_LONG).show());
             }
         });
     }
@@ -1239,6 +1396,221 @@ public class ProImageEditorActivity extends AppCompatActivity {
                         activePath = null;
                         pushHistoryState();
                     }
+                    return true;
+            }
+            return super.onTouchEvent(event);
+        }
+    }
+
+    /**
+     * שכבת חיתוך אינטראקטיבית המאפשרת אחיזה חופשית בפינות, בקצוות האנכיים/אופקיים וגרירת מסגרת החיתוך.
+     */
+    private class CropOverlayView extends View {
+        private static final int HANDLE_NONE = 0;
+        private static final int HANDLE_TL = 1;
+        private static final int HANDLE_TR = 2;
+        private static final int HANDLE_BL = 3;
+        private static final int HANDLE_BR = 4;
+        private static final int HANDLE_LEFT = 5;
+        private static final int HANDLE_RIGHT = 6;
+        private static final int HANDLE_TOP = 7;
+        private static final int HANDLE_BOTTOM = 8;
+        private static final int HANDLE_MOVE = 9;
+
+        private final RectF normRect = new RectF(0.06f, 0.06f, 0.94f, 0.94f);
+        private final RectF imgBounds = new RectF();
+        private final RectF screenCrop = new RectF();
+        private final Paint scrimPaint = new Paint();
+        private final Paint borderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint gridPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint handlePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        private int activeHandle = HANDLE_NONE;
+        private float lastX;
+        private float lastY;
+
+        CropOverlayView() {
+            super(ProImageEditorActivity.this);
+            scrimPaint.setColor(Color.argb(148, 0, 0, 0));
+            scrimPaint.setStyle(Paint.Style.FILL);
+
+            borderPaint.setColor(Color.WHITE);
+            borderPaint.setStyle(Paint.Style.STROKE);
+            borderPaint.setStrokeWidth(Math.max(2f, dp(2)));
+
+            gridPaint.setColor(Color.argb(95, 255, 255, 255));
+            gridPaint.setStyle(Paint.Style.STROKE);
+            gridPaint.setStrokeWidth(Math.max(1f, dp(1)));
+
+            handlePaint.setColor(accent);
+            handlePaint.setStyle(Paint.Style.STROKE);
+            handlePaint.setStrokeWidth(Math.max(4f, dp(3)));
+            handlePaint.setStrokeCap(Paint.Cap.ROUND);
+        }
+
+        void beginCropSession(float aspectRatio) {
+            if (aspectRatio > 0f) {
+                applyAspectRatio(aspectRatio);
+            } else {
+                normRect.set(0.06f, 0.06f, 0.94f, 0.94f);
+                invalidate();
+            }
+        }
+
+        void applyAspectRatio(float aspectRatio) {
+            if (aspectRatio <= 0f) {
+                invalidate();
+                return;
+            }
+            if (transformedBitmap == null) {
+                normRect.set(0.1f, 0.1f, 0.9f, 0.9f);
+                invalidate();
+                return;
+            }
+            float bw = Math.max(1f, transformedBitmap.getWidth());
+            float bh = Math.max(1f, transformedBitmap.getHeight());
+            float imgAspect = bw / bh;
+            float normW;
+            float normH;
+            if (aspectRatio >= imgAspect) {
+                normW = 0.86f;
+                normH = (normW * imgAspect) / aspectRatio;
+            } else {
+                normH = 0.86f;
+                normW = (normH * aspectRatio) / imgAspect;
+            }
+            float l = (1f - normW) * 0.5f;
+            float t = (1f - normH) * 0.5f;
+            normRect.set(l, t, l + normW, t + normH);
+            invalidate();
+        }
+
+        RectF getNormalizedSelection() {
+            return new RectF(normRect);
+        }
+
+        private boolean updateImageBounds() {
+            if (canvasView == null || transformedBitmap == null) return false;
+            RectF r = new RectF(0f, 0f, transformedBitmap.getWidth(), transformedBitmap.getHeight());
+            canvasView.getImageMatrix().mapRect(r);
+            r.offset(canvasView.getPaddingLeft(), canvasView.getPaddingTop());
+            if (r.width() < 10f || r.height() < 10f) return false;
+            imgBounds.set(r);
+            screenCrop.set(
+                    imgBounds.left + normRect.left * imgBounds.width(),
+                    imgBounds.top + normRect.top * imgBounds.height(),
+                    imgBounds.left + normRect.right * imgBounds.width(),
+                    imgBounds.top + normRect.bottom * imgBounds.height()
+            );
+            return true;
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            if (!updateImageBounds()) return;
+
+            // מעטה כהה מסביב לאזור החיתוך
+            canvas.drawRect(imgBounds.left, imgBounds.top, imgBounds.right, screenCrop.top, scrimPaint);
+            canvas.drawRect(imgBounds.left, screenCrop.bottom, imgBounds.right, imgBounds.bottom, scrimPaint);
+            canvas.drawRect(imgBounds.left, screenCrop.top, screenCrop.left, screenCrop.bottom, scrimPaint);
+            canvas.drawRect(screenCrop.right, screenCrop.top, imgBounds.right, screenCrop.bottom, scrimPaint);
+
+            // רשת שלישים
+            float cw = screenCrop.width();
+            float ch = screenCrop.height();
+            canvas.drawLine(screenCrop.left + cw / 3f, screenCrop.top, screenCrop.left + cw / 3f, screenCrop.bottom, gridPaint);
+            canvas.drawLine(screenCrop.left + (2f * cw) / 3f, screenCrop.top, screenCrop.left + (2f * cw) / 3f, screenCrop.bottom, gridPaint);
+            canvas.drawLine(screenCrop.left, screenCrop.top + ch / 3f, screenCrop.right, screenCrop.top + ch / 3f, gridPaint);
+            canvas.drawLine(screenCrop.left, screenCrop.top + (2f * ch) / 3f, screenCrop.right, screenCrop.top + (2f * ch) / 3f, gridPaint);
+
+            canvas.drawRect(screenCrop, borderPaint);
+
+            float arm = Math.min(dp(20), Math.min(cw, ch) * 0.32f);
+            float midArm = Math.min(dp(18), Math.min(cw, ch) * 0.28f);
+            float l = screenCrop.left, t = screenCrop.top, r = screenCrop.right, b = screenCrop.bottom;
+
+            // 4 פינות L
+            canvas.drawLine(l, t, l + arm, t, handlePaint);
+            canvas.drawLine(l, t, l, t + arm, handlePaint);
+            canvas.drawLine(r - arm, t, r, t, handlePaint);
+            canvas.drawLine(r, t, r, t + arm, handlePaint);
+            canvas.drawLine(l, b, l + arm, b, handlePaint);
+            canvas.drawLine(l, b - arm, l, b, handlePaint);
+            canvas.drawLine(r - arm, b, r, b, handlePaint);
+            canvas.drawLine(r, b - arm, r, b, handlePaint);
+
+            // 4 קווי אחיזה במרכזי הקצוות
+            float cx = screenCrop.centerX();
+            float cy = screenCrop.centerY();
+            canvas.drawLine(cx - midArm * 0.5f, t, cx + midArm * 0.5f, t, handlePaint);
+            canvas.drawLine(cx - midArm * 0.5f, b, cx + midArm * 0.5f, b, handlePaint);
+            canvas.drawLine(l, cy - midArm * 0.5f, l, cy + midArm * 0.5f, handlePaint);
+            canvas.drawLine(r, cy - midArm * 0.5f, r, cy + midArm * 0.5f, handlePaint);
+        }
+
+        private int hitTestHandle(float x, float y) {
+            float rad = dp(26);
+            float l = screenCrop.left, t = screenCrop.top, r = screenCrop.right, b = screenCrop.bottom;
+            if (Math.hypot(x - l, y - t) <= rad) return HANDLE_TL;
+            if (Math.hypot(x - r, y - t) <= rad) return HANDLE_TR;
+            if (Math.hypot(x - l, y - b) <= rad) return HANDLE_BL;
+            if (Math.hypot(x - r, y - b) <= rad) return HANDLE_BR;
+            if (Math.abs(x - l) <= rad && y >= t - rad && y <= b + rad) return HANDLE_LEFT;
+            if (Math.abs(x - r) <= rad && y >= t - rad && y <= b + rad) return HANDLE_RIGHT;
+            if (Math.abs(y - t) <= rad && x >= l - rad && x <= r + rad) return HANDLE_TOP;
+            if (Math.abs(y - b) <= rad && x >= l - rad && x <= r + rad) return HANDLE_BOTTOM;
+            if (x > l && x < r && y > t && y < b) return HANDLE_MOVE;
+            return HANDLE_NONE;
+        }
+
+        @Override
+        public boolean onTouchEvent(MotionEvent event) {
+            if (getVisibility() != View.VISIBLE || !updateImageBounds()) return false;
+            float x = event.getX();
+            float y = event.getY();
+            switch (event.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    activeHandle = hitTestHandle(x, y);
+                    lastX = x;
+                    lastY = y;
+                    if (activeHandle != HANDLE_NONE && getParent() != null) {
+                        getParent().requestDisallowInterceptTouchEvent(true);
+                        return true;
+                    }
+                    return false;
+                case MotionEvent.ACTION_MOVE:
+                    if (activeHandle == HANDLE_NONE) return false;
+                    float dx = (x - lastX) / Math.max(1f, imgBounds.width());
+                    float dy = (y - lastY) / Math.max(1f, imgBounds.height());
+                    lastX = x;
+                    lastY = y;
+                    final float minSize = 0.10f;
+                    if (activeHandle == HANDLE_MOVE) {
+                        float w = normRect.width();
+                        float h = normRect.height();
+                        float nl = Math.max(0f, Math.min(1f - w, normRect.left + dx));
+                        float nt = Math.max(0f, Math.min(1f - h, normRect.top + dy));
+                        normRect.set(nl, nt, nl + w, nt + h);
+                    } else {
+                        if (activeHandle == HANDLE_TL || activeHandle == HANDLE_BL || activeHandle == HANDLE_LEFT) {
+                            normRect.left = Math.max(0f, Math.min(normRect.right - minSize, normRect.left + dx));
+                        }
+                        if (activeHandle == HANDLE_TR || activeHandle == HANDLE_BR || activeHandle == HANDLE_RIGHT) {
+                            normRect.right = Math.min(1f, Math.max(normRect.left + minSize, normRect.right + dx));
+                        }
+                        if (activeHandle == HANDLE_TL || activeHandle == HANDLE_TR || activeHandle == HANDLE_TOP) {
+                            normRect.top = Math.max(0f, Math.min(normRect.bottom - minSize, normRect.top + dy));
+                        }
+                        if (activeHandle == HANDLE_BL || activeHandle == HANDLE_BR || activeHandle == HANDLE_BOTTOM) {
+                            normRect.bottom = Math.min(1f, Math.max(normRect.top + minSize, normRect.bottom + dy));
+                        }
+                    }
+                    invalidate();
+                    return true;
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    activeHandle = HANDLE_NONE;
                     return true;
             }
             return super.onTouchEvent(event);

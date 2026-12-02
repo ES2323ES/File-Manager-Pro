@@ -1,9 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">File Manager Pro</string>
-    <string name="app_version_display">גירסה 0.3.7</string>
+    <string name="app_version_display">0.3.87 רשמית</string>
     <string name="btn_about">אודות</string>
     <string name="btn_settings">הגדרות</string>
+    <string name="btn_back">חזרה</string>
+    <string name="btn_close">סגור</string>
+    <string name="btn_cancel">ביטול</string>
+    <string name="btn_save">שמור</string>
+    <string name="btn_share">שיתוף</string>
 
     <!-- קטגוריות מסך הבית -->
     <string name="cat_internal">אחסון ראשי</string>
@@ -25,9 +30,111 @@
     <string name="github_profile_label">פרופיל המפתח בגייטהאב</string>
     <string name="mitmachim_url">https://mitmachim.top/user/%D7%90%D7%A9-%D7%94%D7%AA%D7%95%D7%A8%D7%94</string>
     <string name="ogenplay_url">https://ogenplay.com/users/724ec656-a4a7-4d31-8ece-fa9938851704</string>
-    <string name="github_profile_url">https://github.com/ES2323ES</string>
-    <string name="github_repo_slug">ES2323ES/File-Manager-Pro</string>
+    <string name="github_profile_url">https://github.com/YSmauas</string>
+    <string name="github_repo_slug">YSmauas/File-Manager-Pro</string>
+
+    <!-- אודות, רשיון ויומן שינויים -->
+    <string name="about_subtitle">מנהל קבצים מתקדם ומהיר לאנדרואיד</string>
+    <string name="about_dev_prefix">פיתוח והנדסה: @אש התורה</string>
+    <string name="about_link_mitmachim">במתמחים טופ</string>
+    <string name="about_link_ogenplay">בעוגן פליי</string>
+    <string name="about_check_updates">בדיקת עדכונים</string>
+    <string name="about_changelog">יומן שינויים</string>
+    <string name="about_user_guide">מדריך למשתמש</string>
+    <string name="about_license">רשיון שימוש</string>
+    <string name="about_errors_report">שגיאות ודיווח</string>
+    <string name="cd_back_to_about">חזרה לאודות</string>
+    <string name="changelog_tag_features">תכונות חדשות</string>
+    <string name="changelog_tag_fixes">תיקוני באגים</string>
+    <string name="about_license_title">רשיון שימוש — שימוש אישי ולא מסחרי בלבד</string>
+    <string name="about_license_text">רשיון שימוש אישי ולא מסחרי (Personal Non-Commercial License — תואם PolyForm Noncommercial 1.0.0)\n\nזכויות יוצרים (c) 2026 @אש התורה (ES2323ES) — File Manager Pro\n\nניתנת בזאת רשות, ללא תשלום, לצורך שימוש אישי, פרטי ולא מסחרי בלבד — לבחון, להדר, להתקין ולהפעיל תוכנה זו ואת קובצי התיעוד הנלווים לה (להלן: \"התוכנה\"), בכפוף לתנאים המחייבים הבאים:\n\n1. שימוש לא מסחרי בלבד\nהנך רשאי להשתמש בתוכנה, להעתיק, לשנות או לפצל אותה אך ורק למטרות פרטיות, אישיות או חינוכיות שאינן מסחריות.\n\n2. איסור שימוש מסחרי ללא אישור בכתב\nכל שימוש מסחרי בתוכנה או בכל חלק ממנה — לרבות ומבלי לגרוע מכלליות האמור: מכירה, מתן רישיון בתשלום, הפצה כחלק מאפליקציה/שירות/חומרה בתשלום, הפקת רווח מפרסומות, התקנה או הטמעה בעסק, בארגון או במוסד מסחרי, או שילוב של קוד או משאבים מתוך התוכנה במוצר מסחרי — אסור בהחלט, אלא אם פנית וקיבלת מראש אישור מפורש ובכתב מאת בעל זכויות היוצרים (@אש התורה).\n\n3. שמירת קרדיט והודעת זכויות יוצרים\nיש לשמור במלואם את הודעת זכויות היוצרים, ציון היוצר (@אש התורה / ES2323ES) ונוסח רשיון זה בכל עותק, פיצול או חלק מהותי של התוכנה.\n\n4. העדר אחריות\nהתוכנה מסופקת כמות שהיא (AS IS), ללא כל אחריות מפורשת או משתמעת מכל סוג שהוא, לרבות אחריות לסחירות, התאמה למטרה מסוימת או אי-הפרת זכויות. המפתחים ובעלי הזכויות לא יישאו בכל חבות לנזק ישיר או עקיף הנובע מהשימוש בתוכנה.\n\n5. הנוסח המחייב\nבכל מקרה של סתירה, אי-בהירות או ספק בפרשנות תנאי רשיון זה, הנוסח המלא בשפה האנגלית המופיע בקובץ LICENSE שבמאגר המקור של הפרויקט הוא הנוסח הקובע והמחייב.</string>
+
+    <!-- הגדרות ומיון -->
+    <string name="settings_title">הגדרות</string>
+    <string name="setting_show_hidden_files">הצגת קבצים מוסתרים</string>
+    <string name="setting_display_size_reset">איפוס לברירת המחדל</string>
+    <string name="setting_display_size_reset_toast">גודל התצוגה אופס ל-105%</string>
+
+    <!-- דיאלוג התנגשות קבצים -->
+    <string name="conflict_title">היעד כבר קיים</string>
+    <string name="conflict_replace">החלף</string>
+    <string name="conflict_rename">שמור בשם חדש</string>
+    <string name="conflict_skip">דלג</string>
+    <string name="conflict_apply_all">החל על כל ההתנגשויות</string>
+    <string name="conflict_kind_file">הקובץ</string>
+    <string name="conflict_kind_folder">התיקייה</string>
+
+    <!-- אודיו: אקולייזר וטיימר שינה -->
+    <string name="audio_sleep_custom">זמן מותאם אישית...</string>
+    <string name="audio_sleep_custom_title">הגדרת זמן שינה מותאם אישית</string>
+    <string name="audio_sleep_custom_prompt">הזן מספר דקות לכיבוי אוטומטי:</string>
+    <string name="audio_sleep_custom_hint">מספר דקות (1 עד 1440)</string>
+    <string name="audio_sleep_invalid_minutes">יש להזין מספר דקות בין 1 ל-1440</string>
+    <string name="audio_sleep_remaining">כיבוי בעוד %1$s</string>
+
+    <!-- אנשי קשר (.vcf) -->
+    <string name="contacts_sync_device">סנכרון מאנשי הקשר במכשיר</string>
+    <string name="contacts_backup_new">גיבוי כל המכשיר לקובץ חדש</string>
+    <string name="contacts_import_device">שמירה ישירה לאנשי הקשר במכשיר</string>
+    <string name="contacts_perm_read_denied">נדרשת הרשאת גישה לאנשי הקשר במכשיר כדי לסנכרן ולגבות אותם</string>
+    <string name="contacts_perm_write_denied">נדרשת הרשאת כתיבה לאנשי הקשר במכשיר כדי לייבא ישירות</string>
+
+    <!-- אבחון ודיווח -->
     <string name="user_guide_title">מדריך למשתמש</string>
+    <string name="user_guide_header_title">מדריך למשתמש</string>
+    <string name="about_license_btn_english">הצג נוסח רשמי באנגלית (LICENSE)</string>
+    <string name="about_license_english_hint">נוסח הרשיון באנגלית המופיע בקובץ LICENSE שבמאגר הוא הנוסח המחייב בכל מקרה של ספק.</string>
     <string name="diagnostics_title">יומן שגיאות ודיווח</string>
     <string name="analyzer_title">ניתוח</string>
+    <string name="diagnostics_report_inapp">שליחה ישירה באפליקציה (ללא דפדפן חיצוני)</string>
+    <string name="diagnostics_report_accountless">שיתוף דוח מוכן (ללא חשבון GitHub)</string>
+    <string name="diagnostics_report_email">שלח באימייל</string>
+    <string name="diagnostics_report_browser">פתיחה בדפדפן</string>
+
+    <!-- מדריך למשתמש קליל ומובן -->
+    <string name="guide_sec1_title">1. סיור מהיר במסך הבית והתיקיות</string>
+    <string name="guide_sec1_body">• לחצו על כל קטגוריה במסך הבית כדי לפתוח תמונות, סרטונים, מוזיקה, מסמכים או קבצים חדשים.\n• לחיצה על שורת הנתיב למעלה מחזירה אתכם במהירות לכל תיקייה קודמת.\n• חיפוש בתוך תיקייה או קטגוריה סורק רק את הפריטים שנמצאים באותו מקום.\n• בעת חיבור דיסק אונקי (USB OTG) או כרטיס זיכרון SD, תופיע כרטיסייה מתאימה; לחיצה ארוכה עליה מאפשרת להוציא את הכונן בבטחה.</string>
+    <string name="guide_sec2_title">2. בחירה מרובה, העתקה, חילוץ ודחיסה</string>
+    <string name="guide_sec2_body">• לחיצה ארוכה על קובץ או החלקה לצד פותחת בחירה מרובה עם פעולות העתקה, העברה, דחיסה, שיתוף ומחיקה.\n• בהעתקה, בחילוץ ארכיון (ZIP / RAR / 7Z) וביצירת או פירוק GIF — אם קובץ או תיקייה כבר קיימים, תוכלו לבחור אם להחליף או לשמור בשם חדש.\n• בעת חילוץ ארכיון ניתן לבחור \'חלץ כאן\' או לבחור כל תיקיית יעד רצויה במכשיר.</string>
+    <string name="guide_sec3_title">3. צפייה בתמונות, סרטונים, מסמכים ואנשי קשר</string>
+    <string name="guide_sec3_body">• בתיקיות עם תמונות וסרטונים יחד, ניתן לדפדף ברצף בין התמונות והסרטונים ולפתוח כל סרטון בלחיצת הפעלה.\n• במציג PDF, תמונות ווידאו — נגיעה אחת במרכז המסך מסתירה ומחזירה את הסרגלים.\n• ניתן לפתוח, לערוך ולסנכרן קבצי גיבוי אנשי קשר (.vcf), להציג קוד וטקסט בצביעת תחביר, לצפות בגופנים ולדגום צבע ותצוגה מקדימה של SVG.</string>
+    <string name="guide_sec4_title">4. נגן המוזיקה וחותכי הווידאו והאודיו</string>
+    <string name="guide_sec4_body">• בנגן המוזיקה מחכים לכם אקולייזר מדויק, טיימר שינה עם בחירת זמן מותאמת אישית ומד ספירה לאחור, ובועה צפה בתחתית שניתן להחליק כלפי מעלה.\n• כלי \'חותך וידאו\' ו\'חותך אודיו\' מאפשרים לבחור קטע רצוי על גבי פס הזמן, לשמור עותק נקי או לשתף מיידית.\n• עורך התמונות כולל חיתוך חופשי בעזרת הזזת פינות וצידי התמונה, סיבוב ופילטרים.</string>
+    <string name="guide_sec5_title">5. אפליקציות, גיבוי, התאמה אישית ואבחון</string>
+    <string name="guide_sec5_body">• בלשונית האפליקציות ניתן לגבות אפליקציות מותקנות (כולל חבילות מפוצלות ל-.apks), ולצפות בתג המראה אם הגיבוי מעודכן.\n• בהגדרות אפשר לבחור ערכת נושא, צבע דגש, רקע מותאם, גודל תצוגה וסידור הקטגוריות במסך הבית.\n• בכל פעולה ארוכה ניתן להסתיר את חלון ההתקדמות ולפתוח אותו מחדש מההתראה או לבטל בכל רגע.</string>
+    <string name="guide_sec6_title">6. פרטיות ורשיון שימוש</string>
+    <string name="guide_sec6_body">• האפליקציה פועלת באופן לא מקוון לחלוטין על המכשיר, ומתחברת רק ל-GitHub כאשר תבחרו לבדוק עדכונים או לשלוח דיווח תקלה.\n• האפליקציה מיועדת לשימוש אישי ופרטי בלבד. כל שימוש מסחרי דורש אישור מראש ובכתב מהמפתח (@אש התורה), כמפורט במסך רשיון השימוש.</string>
+
+    <!-- חותכי מדיה -->
+    <string name="cutter_audio_title">חותך אודיו</string>
+    <string name="cutter_video_title">חותך וידאו</string>
+    <string name="cutter_pick_audio">בחירת קובץ שמע לחיתוך</string>
+    <string name="cutter_pick_video">בחירת סרטון מהמכשיר</string>
+    <string name="cutter_play_preview">נגן תצוגה מקדימה</string>
+    <string name="cutter_stop_preview">עצור תצוגה מקדימה</string>
+    <string name="cutter_cut_video_btn">חתוך ושמור סרטון</string>
+    <string name="cutter_cut_audio_btn">חתוך ושמור קובץ אודיו</string>
+    <string name="cutter_pro_editor_btn">פתיחה בעורך הווידאו המלא</string>
+
+    <!-- מנגנון עדכונים -->
+    <string name="update_checking">בודק עדכונים זמינים...</string>
+    <string name="update_up_to_date_title">האפליקציה מעודכנת</string>
+    <string name="update_up_to_date_msg">האפליקציה מעודכנת לגירסה האחרונה (%1$s).</string>
+    <string name="update_check_retry">לא ניתן לבדוק עדכונים כרגע (קוד %1$d), נסה שוב בעוד רגע</string>
+    <string name="update_connect_error">לא ניתן להתחבר לשרת העדכונים כעת, בדוק חיבור אינטרנט</string>
+    <string name="update_available_title">עדכון חדש זמין</string>
+    <string name="update_version_badge">גירסה v%1$s</string>
+    <string name="update_version_transition">מותקנת: %1$s   •   חדשה: %2$s</string>
+    <string name="update_whats_new_header">מה חדש בגירסה v%1$s</string>
+    <string name="update_toggle_collapse">הסתר</string>
+    <string name="update_toggle_expand">הרחב</string>
+    <string name="update_btn_direct_install">הורדה והתקנה ישירה</string>
+    <string name="update_btn_open_release">דף השחרור</string>
+    <string name="update_progress_title">מעדכן לגירסה v%1$s</string>
+    <string name="update_progress_connecting">מוריד עדכון ישיר באופן מאובטח...</string>
+    <string name="update_progress_status">הורדה: %1$d%%  (%2$s)</string>
+    <string name="update_download_failed">ההורדה נכשלה — בדוק חיבור אינטרנט ונסה שוב</string>
+    <string name="update_download_cancelled">הורדת העדכון בוטלה</string>
+    <string name="update_permission_required">נא לאשר התקנת עדכונים ישירה עבור File Manager Pro</string>
+    <string name="update_default_summary">שיפורי ביצועים, תיקוני יציבות ושדרוגים בממשק ובכלי הקבצים.</string>
 </resources>

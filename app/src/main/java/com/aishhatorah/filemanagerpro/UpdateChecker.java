@@ -7,22 +7,19 @@ import android.content.Intent;
 import android.content.pm.PackageInstaller;
 import android.graphics.Color;
 import android.graphics.Typeface;
-import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
-import android.text.SpannableStringBuilder;
-import android.text.Spanned;
-import android.text.style.ForegroundColorSpan;
-import android.text.style.StyleSpan;
+import android.text.TextUtils;
+import android.util.DisplayMetrics;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.Window;
 import android.widget.Button;
+import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
@@ -31,6 +28,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.core.content.FileProvider;
+import androidx.core.graphics.ColorUtils;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -44,27 +42,36 @@ import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
-import java.util.List;
+import java.util.Collections;
+import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * סעיף 1 + 35: בודק ומתקין עדכונים ישירות מ-GitHub תוך תמיכה מלאה בסינון אינטרנט (נטפרי)
- * באמצעות GitHubTrustHelper המוגבל אך ורק לדומיינים הרשמיים של GitHub, ועיצוב נקי ומתקפל.
+ * בודק ומתקין עדכונים ישירות מ-GitHub תוך תמיכה מלאה בסינון אינטרנט (נטפרי)
+ * באמצעות GitHubTrustHelper המוגבל אך ורק לדומיינים הרשמיים של GitHub.
+ *
+ * שדרוגי ממשק ותוכן:
+ * - כותרת צפה עליונה וכפתורי פעולה תחתונים קבועים (גלילה פנימית לפירוט בלבד ללא צורך לגלול לכפתור העדכון)
+ * - משיכת פירוט השינויים המובנה מתוך CHANGELOG.md (כולל תיאור כללי, תכונות חדשות ותיקוני באגים)
+ * - דיאלוג התקדמות הורדה מעוצב בסגנון הזכוכית של האפליקציה עם כפתור ביטול
  */
 public class UpdateChecker {
 
     private static final ExecutorService EXECUTOR = Executors.newSingleThreadExecutor();
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
-    private static final Pattern SEMVER_PATTERN = Pattern.compile("(\\d+\\.\\d+\\.\\d+)");
+    private static final Pattern SEMVER_PATTERN = Pattern.compile("\\bv?(\\d+(?:\\.\\d+)+)\\b", Pattern.CASE_INSENSITIVE);
+    private static final Pattern VERSION_CODE_PATTERN = Pattern.compile("VersionCode:\\s*(\\d+)", Pattern.CASE_INSENSITIVE);
+    private static final Pattern TAG_NUM_PATTERN = Pattern.compile("^v(\\d+)$", Pattern.CASE_INSENSITIVE);
 
     public static void checkForUpdates(Activity activity, boolean manualTrigger) {
+        if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
         final String repoSlug = PrefsManager.getGithubRepo(activity);
         if (manualTrigger) {
-            Toast.makeText(activity, "בודק עדכונים זמינים...", Toast.LENGTH_SHORT).show();
+            Toast.makeText(activity, activity.getString(R.string.update_checking), Toast.LENGTH_SHORT).show();
         }
 
         EXECUTOR.execute(() -> {
@@ -77,21 +84,12 @@ public class UpdateChecker {
                     AppLogger.warn(activity, "Updater", "GitHub API returned status " + status);
                     if (manualTrigger) {
                         MAIN.post(() -> {
+                            if (activity.isFinishing() || activity.isDestroyed()) return;
                             if (status == 404) {
-                                ThemedDialogHelper.showCustomDialog(
-                                        activity,
-                                        "האפליקציה מעודכנת",
-                                        "האפליקציה מעודכנת לגירסה האחרונה (" + formatOfficialVer(BuildConfig.VERSION_NAME) + ").",
-                                        null,
-                                        "סגור",
-                                        null,
-                                        null,
-                                        null,
-                                        false
-                                );
+                                showUpToDateDialog(activity);
                             } else {
                                 Toast.makeText(activity,
-                                        "לא ניתן לבדוק עדכונים כרגע (קוד " + status + "), נסה שוב בעוד רגע",
+                                        activity.getString(R.string.update_check_retry, status),
                                         Toast.LENGTH_LONG).show();
                             }
                         });
@@ -99,82 +97,170 @@ public class UpdateChecker {
                     return;
                 }
 
-                StringBuilder sb = new StringBuilder();
-                try (BufferedReader reader = new BufferedReader(
-                        new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
-                    String line;
-                    while ((line = reader.readLine()) != null) sb.append(line).append("\n");
-                }
-
-                JSONObject release = new JSONObject(sb.toString());
+                String releaseJson = readResponseBody(conn);
+                JSONObject release = new JSONObject(releaseJson);
                 String tagName = release.optString("tag_name", "");
                 String releaseTitle = release.optString("name", tagName);
                 String body = release.optString("body", "");
                 String htmlUrl = release.optString("html_url", "https://github.com/" + repoSlug + "/releases");
 
-                String apkUrl = null;
-                JSONArray assets = release.optJSONArray("assets");
-                if (assets != null) {
-                    for (int i = 0; i < assets.length(); i++) {
-                        JSONObject asset = assets.getJSONObject(i);
-                        String assetName = asset.optString("name", "");
-                        if ("File-Manager-Pro.apk".equalsIgnoreCase(assetName)) {
-                            apkUrl = asset.optString("browser_download_url", null);
-                            break;
-                        }
-                    }
-                    if (apkUrl == null) {
-                        for (int i = 0; i < assets.length(); i++) {
-                            JSONObject asset = assets.getJSONObject(i);
-                            String assetName = asset.optString("name", "").toLowerCase();
-                            if (assetName.endsWith(".apk")) {
-                                apkUrl = asset.optString("browser_download_url", null);
-                                break;
-                            }
-                        }
-                    }
-                }
-
                 String remoteVersion = extractRemoteSemver(tagName, releaseTitle, body);
-                boolean isNewer = remoteVersion != null && compareSemver(remoteVersion, BuildConfig.VERSION_NAME) > 0;
-                final String finalApkUrl = apkUrl;
-                final String finalRemoteVer = remoteVersion != null ? remoteVersion : BuildConfig.VERSION_NAME;
-                final List<String> noteLines = extractUpdateBulletLines(body);
+                int remoteVersionCode = extractRemoteVersionCode(body);
+                boolean semverNewer = remoteVersion != null && compareSemver(remoteVersion, BuildConfig.VERSION_NAME) > 0;
+                boolean codeNewer = remoteVersionCode > BuildConfig.VERSION_CODE;
+                boolean tagOnlyNewer = false;
+                if (remoteVersion == null && remoteVersionCode <= 0) {
+                    int tagNum = extractTagSequenceNumber(tagName);
+                    tagOnlyNewer = tagNum > BuildConfig.VERSION_CODE;
+                }
+                boolean isNewer = semverNewer || codeNewer || tagOnlyNewer;
+
+                final String finalRemoteVer = ChangelogDialogHelper.normalizeVersion(
+                        remoteVersion != null ? remoteVersion
+                                : (tagName != null && !tagName.isEmpty() ? tagName : BuildConfig.VERSION_NAME));
+                final String finalApkUrl = resolveReleaseApkUrl(release.optJSONArray("assets"), finalRemoteVer);
+
+                final ChangelogDialogHelper.ChangelogEntry resolvedEntry = isNewer
+                        ? resolveStructuredChangelogEntry(activity, repoSlug, tagName, finalRemoteVer, body)
+                        : null;
 
                 MAIN.post(() -> {
-                    if (activity.isFinishing()) return;
+                    if (activity.isFinishing() || activity.isDestroyed()) return;
                     if (isNewer) {
-                        showUpdateAvailableDialog(activity, finalRemoteVer, noteLines, finalApkUrl, htmlUrl);
+                        showUpdateAvailableDialog(activity, finalRemoteVer, resolvedEntry, finalApkUrl, htmlUrl);
                     } else if (manualTrigger) {
-                        ThemedDialogHelper.showCustomDialog(
-                                activity,
-                                "האפליקציה מעודכנת",
-                                "האפליקציה מעודכנת לגירסה האחרונה (" + formatOfficialVer(BuildConfig.VERSION_NAME) + ").",
-                                null,
-                                "סגור",
-                                null,
-                                null,
-                                null,
-                                false
-                        );
+                        showUpToDateDialog(activity);
                     }
                 });
             } catch (Exception e) {
                 AppLogger.warn(activity, "Updater", "Update check error: " + e.getMessage());
                 if (manualTrigger) {
-                    MAIN.post(() -> Toast.makeText(activity,
-                            "לא ניתן להתחבר לשרת העדכונים כעת, בדוק חיבור אינטרנט",
-                            Toast.LENGTH_LONG).show());
+                    MAIN.post(() -> {
+                        if (activity.isFinishing() || activity.isDestroyed()) return;
+                        Toast.makeText(activity,
+                                activity.getString(R.string.update_connect_error),
+                                Toast.LENGTH_LONG).show();
+                    });
                 }
             }
         });
+    }
+
+    private static void showUpToDateDialog(Activity activity) {
+        ThemedDialogHelper.showCustomDialog(
+                activity,
+                activity.getString(R.string.update_up_to_date_title),
+                activity.getString(R.string.update_up_to_date_msg, formatOfficialVer(BuildConfig.VERSION_NAME)),
+                null,
+                activity.getString(R.string.btn_close),
+                null,
+                null,
+                null,
+                false
+        );
+    }
+
+    private static String readResponseBody(HttpURLConnection conn) throws Exception {
+        StringBuilder sb = new StringBuilder();
+        try (BufferedReader reader = new BufferedReader(
+                new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                sb.append(line).append('\n');
+            }
+        } finally {
+            conn.disconnect();
+        }
+        return sb.toString();
+    }
+
+    private static String resolveReleaseApkUrl(JSONArray assets, String remoteVer) {
+        if (assets == null) return null;
+        String versionedName = "File-Manager-Pro-v" + remoteVer + ".apk";
+        for (int i = 0; i < assets.length(); i++) {
+            JSONObject asset = assets.optJSONObject(i);
+            if (asset == null) continue;
+            String name = asset.optString("name", "");
+            if (versionedName.equalsIgnoreCase(name) || "File-Manager-Pro.apk".equalsIgnoreCase(name)) {
+                return asset.optString("browser_download_url", null);
+            }
+        }
+        for (int i = 0; i < assets.length(); i++) {
+            JSONObject asset = assets.optJSONObject(i);
+            if (asset == null) continue;
+            String name = asset.optString("name", "").toLowerCase(Locale.ROOT);
+            if (name.endsWith(".apk")) {
+                return asset.optString("browser_download_url", null);
+            }
+        }
+        return null;
+    }
+
+    /**
+     * מושך את פירוט השינויים מתוך CHANGELOG.md ישירות (ברמת התגית או מ-main),
+     * ובמידת הצורך משלב מול הערות השחרור הרשמיות (שמיוצרות גם הן מ-CHANGELOG.md) ומול assets/changelog.json.
+     */
+    private static ChangelogDialogHelper.ChangelogEntry resolveStructuredChangelogEntry(
+            Activity activity,
+            String repoSlug,
+            String tagName,
+            String remoteVersion,
+            String releaseBody
+    ) {
+        // 1. ניסיון למשוך ישירות מקובץ CHANGELOG.md של הגירסה ב-GitHub (תגית השחרור ואז ענף main)
+        String[] candidateRefs = (tagName != null && !tagName.trim().isEmpty())
+                ? new String[]{tagName.trim(), "main"}
+                : new String[]{"main"};
+        for (String ref : candidateRefs) {
+            try {
+                String rawUrl = "https://raw.githubusercontent.com/" + repoSlug + "/" + ref + "/CHANGELOG.md";
+                HttpURLConnection rawConn = GitHubTrustHelper.openRedirectAwareConnection(rawUrl, "text/plain");
+                if (rawConn.getResponseCode() == 200) {
+                    String md = readResponseBody(rawConn);
+                    ChangelogDialogHelper.ChangelogEntry fromFile =
+                            ChangelogDialogHelper.findEntryInChangelogMarkdown(md, remoteVersion);
+                    if (fromFile != null && (!fromFile.overview.isEmpty()
+                            || !fromFile.features.isEmpty()
+                            || !fromFile.fixes.isEmpty())) {
+                        return fromFile;
+                    }
+                } else {
+                    rawConn.disconnect();
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+
+        // 2. פענוח מובנה מגוף השחרור ב-GitHub (מיוצר מתוך CHANGELOG.md ב-release.yml)
+        ChangelogDialogHelper.ChangelogEntry fromBody =
+                ChangelogDialogHelper.parseSingleReleaseMarkdown(releaseBody, remoteVersion);
+        if (fromBody != null && (!fromBody.overview.isEmpty()
+                || !fromBody.features.isEmpty()
+                || !fromBody.fixes.isEmpty())) {
+            return fromBody;
+        }
+
+        // 3. חלופה מתוך assets/changelog.json (מיוצר מ-CHANGELOG.md) אם הגירסה קיימת מקומית
+        ChangelogDialogHelper.ChangelogEntry localMatch =
+                ChangelogDialogHelper.findEntryByVersion(activity, remoteVersion);
+        if (localMatch != null) {
+            return localMatch;
+        }
+
+        return new ChangelogDialogHelper.ChangelogEntry(
+                remoteVersion,
+                "",
+                activity.getString(R.string.update_default_summary),
+                Collections.emptyList(),
+                Collections.emptyList()
+        );
     }
 
     public static String formatOfficialVer(String ver) {
         return ver == null ? "" : ver;
     }
 
-    private static String extractRemoteSemver(String tag, String title, String body) {
+    static String extractRemoteSemver(String tag, String title, String body) {
         String[] sources = {title, tag, body};
         for (String src : sources) {
             if (src == null) continue;
@@ -184,26 +270,28 @@ public class UpdateChecker {
         return null;
     }
 
-    private static List<String> extractUpdateBulletLines(String rawMarkdown) {
-        List<String> items = new ArrayList<>();
-        if (rawMarkdown != null && !rawMarkdown.trim().isEmpty()) {
-            String[] lines = rawMarkdown.split("\n");
-            for (String raw : lines) {
-                String line = raw.trim();
-                if (line.isEmpty() || line.startsWith("#")) continue;
-                if (line.contains("SHA-256") || line.contains("File-Manager-Pro") || line.contains("Source.zip")) continue;
-                if (line.contains("הורדה ישירה") || line.contains("פרטים טכניים") || line.contains("פיתוח והנדסה") || line.contains("מפתח:")) continue;
-                line = line.replace("**", "").replace("`", "").trim();
-                if (line.startsWith("• ")) line = line.substring(2).trim();
-                else if (line.startsWith("- ")) line = line.substring(2).trim();
-                else if (line.startsWith("* ")) line = line.substring(2).trim();
-                if (!line.isEmpty()) items.add(line);
+    static int extractRemoteVersionCode(String body) {
+        if (body == null) return -1;
+        Matcher m = VERSION_CODE_PATTERN.matcher(body);
+        if (m.find()) {
+            try {
+                return Integer.parseInt(m.group(1));
+            } catch (NumberFormatException ignored) {
             }
         }
-        if (items.isEmpty()) {
-            items.add("שדרוגים מקצועיים בביצועים, ממשק נקי, תמיכה בארכיונים ועריכת קוד, נגני מדיה מלאים ועוד.");
+        return -1;
+    }
+
+    private static int extractTagSequenceNumber(String tag) {
+        if (tag == null) return -1;
+        Matcher m = TAG_NUM_PATTERN.matcher(tag.trim());
+        if (m.find()) {
+            try {
+                return Integer.parseInt(m.group(1));
+            } catch (NumberFormatException ignored) {
+            }
         }
-        return items;
+        return -1;
     }
 
     public static int compareSemver(String v1, String v2) {
@@ -226,115 +314,276 @@ public class UpdateChecker {
         }
     }
 
-    private static void showUpdateAvailableDialog(Activity activity, String remoteVersion, List<String> bulletLines, String apkUrl, String htmlUrl) {
+    private static void showUpdateAvailableDialog(
+            Activity activity,
+            String remoteVersion,
+            ChangelogDialogHelper.ChangelogEntry entry,
+            String apkUrl,
+            String htmlUrl
+    ) {
+        if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
+
         int theme = PrefsManager.getThemeMode(activity);
         int textPrimary = ThemeHelper.getPrimaryTextColor(activity, theme);
+        int textSecondary = ThemeHelper.getSecondaryTextColor(activity, theme);
         int accent = ThemeHelper.getAccentColor(activity, theme);
+        int dividerColor = ThemeHelper.getDividerColor(activity, theme);
+        boolean dark = ThemeHelper.isDarkSurface(activity, theme);
+        boolean compact = ThemeHelper.isCompactLandscape(activity) || ThemeHelper.isSmallScreen(activity);
+        float d = activity.getResources().getDisplayMetrics().density;
 
-        ScrollView scroll = new ScrollView(activity);
         LinearLayout outer = new LinearLayout(activity);
         outer.setOrientation(LinearLayout.VERTICAL);
         outer.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        outer.setPadding(42, 40, 42, 34);
-        outer.setBackground(ThemedDialogHelper.createDialogBackground(theme));
+        int hPad = Math.round((compact ? 14 : 18) * d);
+        int vPad = Math.round((compact ? 12 : 16) * d);
+        outer.setPadding(hPad, vPad, hPad, Math.round((compact ? 12 : 14) * d));
+        outer.setBackground(ThemedDialogHelper.createDialogBackground(activity, theme));
 
-        LinearLayout heroBanner = new LinearLayout(activity);
-        heroBanner.setOrientation(LinearLayout.VERTICAL);
-        heroBanner.setGravity(Gravity.CENTER);
-        heroBanner.setPadding(24, 24, 24, 24);
-        GradientDrawable heroShape = new GradientDrawable();
-        heroShape.setCornerRadius(24f);
-        heroShape.setColor(accent);
-        heroBanner.setBackground(heroShape);
+        AlertDialog dialog = new AlertDialog.Builder(activity)
+                .setView(outer)
+                .create();
+        dialog.setCanceledOnTouchOutside(true);
+
+        // 1. כותרת צפה קבועה למעלה בסגנון הזכוכית של האפליקציה (ללא גלילה)
+        LinearLayout headerCard = new LinearLayout(activity);
+        headerCard.setOrientation(LinearLayout.VERTICAL);
+        headerCard.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        int hcPad = Math.round((compact ? 10 : 12) * d);
+        headerCard.setPadding(hcPad, hcPad, hcPad, hcPad);
+        headerCard.setBackground(ThemeHelper.createGlassCardBackground(activity, theme, 16f, true, true));
+
+        LinearLayout headerTopRow = new LinearLayout(activity);
+        headerTopRow.setOrientation(LinearLayout.HORIZONTAL);
+        headerTopRow.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        headerTopRow.setGravity(Gravity.CENTER_VERTICAL);
 
         ImageView heroIcon = new ImageView(activity);
         heroIcon.setImageResource(R.drawable.ic_app_logo);
-        LinearLayout.LayoutParams icLp = new LinearLayout.LayoutParams(88, 88);
-        icLp.bottomMargin = 10;
-        heroBanner.addView(heroIcon, icLp);
+        int iconPx = ThemeHelper.dpScaled(activity, compact ? 36 : 42);
+        LinearLayout.LayoutParams icLp = new LinearLayout.LayoutParams(iconPx, iconPx);
+        icLp.setMarginEnd(Math.round(10 * d));
+        headerTopRow.addView(heroIcon, icLp);
 
-        TextView tvHeroTitle = new TextView(activity);
-        tvHeroTitle.setText("גירסה " + formatOfficialVer(remoteVersion) + " זמינה");
-        tvHeroTitle.setTextColor(Color.WHITE);
-        tvHeroTitle.setTextSize(16.5f);
-        tvHeroTitle.setTypeface(Typeface.DEFAULT_BOLD);
-        tvHeroTitle.setGravity(Gravity.CENTER);
-        heroBanner.addView(tvHeroTitle);
+        LinearLayout titleCol = new LinearLayout(activity);
+        titleCol.setOrientation(LinearLayout.VERTICAL);
+        titleCol.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
 
-        LinearLayout.LayoutParams heroLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        heroLp.bottomMargin = 16;
-        outer.addView(heroBanner, heroLp);
+        LinearLayout titleBadgeRow = new LinearLayout(activity);
+        titleBadgeRow.setOrientation(LinearLayout.HORIZONTAL);
+        titleBadgeRow.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        titleBadgeRow.setGravity(Gravity.CENTER_VERTICAL);
 
-        // כרטיס מתקפל עם פירוט מה חדש
-        LinearLayout card = new LinearLayout(activity);
-        card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(24, 20, 24, 20);
-        GradientDrawable cardShape = new GradientDrawable();
-        cardShape.setCornerRadius(20f);
-        cardShape.setColor(ThemeHelper.getCardColor(activity, theme));
-        cardShape.setStroke(2, ThemeHelper.getDividerColor(activity, theme));
-        card.setBackground(cardShape);
+        TextView tvTitle = new TextView(activity);
+        tvTitle.setText(activity.getString(R.string.update_available_title));
+        tvTitle.setTextColor(textPrimary);
+        tvTitle.setTextSize(ThemeHelper.spScaled(activity, compact ? 14.5f : 15.8f));
+        tvTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        tvTitle.setMaxLines(1);
+        tvTitle.setEllipsize(TextUtils.TruncateAt.END);
+        ThemeHelper.applySmartRtlText(tvTitle);
+        titleBadgeRow.addView(tvTitle);
 
-        LinearLayout headerRow = new LinearLayout(activity);
-        headerRow.setOrientation(LinearLayout.HORIZONTAL);
-        headerRow.setGravity(Gravity.CENTER_VERTICAL);
+        TextView tvVerBadge = new TextView(activity);
+        tvVerBadge.setText(ThemeHelper.formatBidiRtlText("v" + formatOfficialVer(remoteVersion)));
+        tvVerBadge.setTextColor(ThemeHelper.getOnAccentTextColor(accent));
+        tvVerBadge.setTextSize(ThemeHelper.spScaled(activity, 11.2f));
+        tvVerBadge.setTypeface(Typeface.DEFAULT_BOLD);
+        tvVerBadge.setPadding(Math.round(8 * d), Math.round(2 * d), Math.round(8 * d), Math.round(2 * d));
+        GradientDrawable badgeBg = new GradientDrawable();
+        badgeBg.setCornerRadius(999f);
+        badgeBg.setColor(accent);
+        tvVerBadge.setBackground(badgeBg);
+        LinearLayout.LayoutParams badgeLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        badgeLp.setMarginStart(Math.round(8 * d));
+        titleBadgeRow.addView(tvVerBadge, badgeLp);
+        titleCol.addView(titleBadgeRow);
 
-        TextView tvCardHeader = new TextView(activity);
-        tvCardHeader.setText("מה חדש בגירסה " + formatOfficialVer(remoteVersion));
-        tvCardHeader.setTextColor(accent);
-        tvCardHeader.setTextSize(14f);
-        tvCardHeader.setTypeface(Typeface.DEFAULT_BOLD);
-        headerRow.addView(tvCardHeader, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView tvTransition = new TextView(activity);
+        String verCompare = activity.getString(
+                R.string.update_version_transition,
+                "v" + formatOfficialVer(BuildConfig.VERSION_NAME),
+                "v" + formatOfficialVer(remoteVersion)
+        );
+        tvTransition.setText(ThemeHelper.formatBidiRtlText(verCompare));
+        tvTransition.setTextColor(textSecondary);
+        tvTransition.setTextSize(ThemeHelper.spScaled(activity, 11.8f));
+        tvTransition.setPadding(0, Math.round(2 * d), 0, 0);
+        ThemeHelper.applySmartRtlText(tvTransition);
+        titleCol.addView(tvTransition);
 
-        TextView tvToggle = new TextView(activity);
-        tvToggle.setText("הסתר ▾");
-        tvToggle.setTextColor(ThemeHelper.getSecondaryTextColor(activity, theme));
-        tvToggle.setTextSize(12.5f);
-        headerRow.addView(tvToggle);
-        card.addView(headerRow);
+        headerTopRow.addView(titleCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        SpannableStringBuilder richNotes = new SpannableStringBuilder();
-        for (int i = 0; i < bulletLines.size(); i++) {
-            if (i > 0) richNotes.append("\n\n");
-            String line = bulletLines.get(i);
-            int s = richNotes.length();
-            richNotes.append("• ");
-            richNotes.setSpan(new StyleSpan(Typeface.BOLD), s, richNotes.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            richNotes.setSpan(new ForegroundColorSpan(accent), s, richNotes.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            int b = richNotes.length();
-            richNotes.append(line);
-            richNotes.setSpan(new ForegroundColorSpan(textPrimary), b, richNotes.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        ImageButton btnCloseTop = ThemeHelper.createBorderlessSvgButton(
+                activity,
+                R.drawable.ic_close,
+                textSecondary,
+                activity.getString(R.string.btn_close),
+                compact ? 30 : 34,
+                6,
+                v -> dialog.dismiss()
+        );
+        headerTopRow.addView(btnCloseTop);
+        headerCard.addView(headerTopRow);
+
+        if (entry != null && !entry.shortSummary.isEmpty()) {
+            TextView tvShort = new TextView(activity);
+            tvShort.setText(ThemeHelper.formatBidiRtlText(entry.shortSummary));
+            tvShort.setTextColor(textSecondary);
+            tvShort.setTextSize(ThemeHelper.spScaled(activity, 12f));
+            tvShort.setPadding(0, Math.round(6 * d), 0, 0);
+            tvShort.setMaxLines(2);
+            tvShort.setEllipsize(TextUtils.TruncateAt.END);
+            ThemeHelper.applySmartRtlText(tvShort);
+            headerCard.addView(tvShort);
         }
 
-        TextView tvBody = new TextView(activity);
-        tvBody.setText(richNotes);
-        tvBody.setTextSize(13f);
-        tvBody.setPadding(0, 12, 0, 0);
-        tvBody.setLineSpacing(4f, 1.15f);
-        card.addView(tvBody);
+        LinearLayout.LayoutParams hcLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        hcLp.bottomMargin = Math.round((compact ? 8 : 10) * d);
+        outer.addView(headerCard, hcLp);
 
-        headerRow.setOnClickListener(v -> {
-            boolean showing = tvBody.getVisibility() == View.VISIBLE;
-            tvBody.setVisibility(showing ? View.GONE : View.VISIBLE);
-            tvToggle.setText(showing ? "הרחב ◂" : "הסתר ▾");
+        // 2. כרטיסיית פירוט השינויים מתוך CHANGELOG.md עם גלילה פנימית מוגבלת בגובה
+        LinearLayout notesCard = new LinearLayout(activity);
+        notesCard.setOrientation(LinearLayout.VERTICAL);
+        notesCard.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        notesCard.setPadding(Math.round(12 * d), Math.round(10 * d), Math.round(12 * d), Math.round(10 * d));
+        notesCard.setBackground(ThemeHelper.createGlassCardBackground(activity, theme, 16f, true, false));
+
+        LinearLayout cardHeaderRow = new LinearLayout(activity);
+        cardHeaderRow.setOrientation(LinearLayout.HORIZONTAL);
+        cardHeaderRow.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        cardHeaderRow.setGravity(Gravity.CENTER_VERTICAL);
+        cardHeaderRow.setPadding(0, Math.round(2 * d), 0, Math.round(2 * d));
+
+        ImageView ivNotesIcon = new ImageView(activity);
+        ivNotesIcon.setImageResource(R.drawable.ic_documents);
+        ivNotesIcon.setColorFilter(accent);
+        int notesIcSz = ThemeHelper.dpScaled(activity, 18);
+        LinearLayout.LayoutParams nIcLp = new LinearLayout.LayoutParams(notesIcSz, notesIcSz);
+        nIcLp.setMarginEnd(Math.round(8 * d));
+        cardHeaderRow.addView(ivNotesIcon, nIcLp);
+
+        TextView tvCardHeader = new TextView(activity);
+        tvCardHeader.setText(ThemeHelper.formatBidiRtlText(
+                activity.getString(R.string.update_whats_new_header, formatOfficialVer(remoteVersion))));
+        tvCardHeader.setTextColor(accent);
+        tvCardHeader.setTextSize(ThemeHelper.spScaled(activity, 13.8f));
+        tvCardHeader.setTypeface(Typeface.DEFAULT_BOLD);
+        ThemeHelper.applySmartRtlText(tvCardHeader);
+        cardHeaderRow.addView(tvCardHeader, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView tvToggle = new TextView(activity);
+        tvToggle.setText(activity.getString(R.string.update_toggle_collapse));
+        tvToggle.setTextColor(textSecondary);
+        tvToggle.setTextSize(ThemeHelper.spScaled(activity, 12f));
+        cardHeaderRow.addView(tvToggle);
+
+        ImageView ivChevron = new ImageView(activity);
+        ivChevron.setImageResource(R.drawable.ic_chevron_up);
+        ivChevron.setColorFilter(textSecondary);
+        int chevPx = ThemeHelper.dpScaled(activity, 18);
+        LinearLayout.LayoutParams chevLp = new LinearLayout.LayoutParams(chevPx, chevPx);
+        chevLp.setMarginStart(Math.round(4 * d));
+        cardHeaderRow.addView(ivChevron, chevLp);
+
+        notesCard.addView(cardHeaderRow);
+
+        LinearLayout collapsibleWrap = new LinearLayout(activity);
+        collapsibleWrap.setOrientation(LinearLayout.VERTICAL);
+        collapsibleWrap.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+
+        View divider = new View(activity);
+        divider.setBackgroundColor(dividerColor);
+        LinearLayout.LayoutParams divLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, Math.round(0.8f * d)));
+        divLp.topMargin = Math.round(8 * d);
+        divLp.bottomMargin = Math.round(6 * d);
+        collapsibleWrap.addView(divider, divLp);
+
+        DisplayMetrics dm = activity.getResources().getDisplayMetrics();
+        final int maxNotesHeightPx = Math.max(
+                ThemeHelper.dpScaled(activity, 120),
+                Math.round(dm.heightPixels * (compact ? 0.31f : 0.40f))
+        );
+
+        ScrollView innerNotesScroll = new ScrollView(activity) {
+            @Override
+            protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+                int mode = MeasureSpec.getMode(heightMeasureSpec);
+                int size = MeasureSpec.getSize(heightMeasureSpec);
+                int limit = (mode == MeasureSpec.UNSPECIFIED || size <= 0)
+                        ? maxNotesHeightPx
+                        : Math.min(size, maxNotesHeightPx);
+                super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(limit, MeasureSpec.AT_MOST));
+            }
+        };
+        innerNotesScroll.setVerticalFadingEdgeEnabled(true);
+        innerNotesScroll.setFadingEdgeLength(ThemeHelper.dpScaled(activity, 12));
+        innerNotesScroll.setScrollbarFadingEnabled(false);
+
+        LinearLayout detailsContainer = new LinearLayout(activity);
+        detailsContainer.setOrientation(LinearLayout.VERTICAL);
+        detailsContainer.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        detailsContainer.setPadding(Math.round(2 * d), Math.round(2 * d), Math.round(2 * d), Math.round(4 * d));
+
+        ChangelogDialogHelper.ChangelogEntry displayEntry = entry != null
+                ? entry
+                : new ChangelogDialogHelper.ChangelogEntry(
+                        remoteVersion,
+                        "",
+                        activity.getString(R.string.update_default_summary),
+                        Collections.emptyList(),
+                        Collections.emptyList()
+                );
+        ChangelogDialogHelper.populateEntryDetails(activity, detailsContainer, displayEntry, accent, textPrimary, dark);
+        if (detailsContainer.getChildCount() == 0) {
+            TextView tvFallback = new TextView(activity);
+            tvFallback.setText(ThemeHelper.formatBidiRtlText(activity.getString(R.string.update_default_summary)));
+            tvFallback.setTextColor(textPrimary);
+            tvFallback.setTextSize(ThemeHelper.spScaled(activity, 12.6f));
+            ThemeHelper.applySmartRtlText(tvFallback);
+            detailsContainer.addView(tvFallback);
+        }
+
+        innerNotesScroll.addView(detailsContainer);
+        collapsibleWrap.addView(innerNotesScroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        notesCard.addView(collapsibleWrap);
+
+        cardHeaderRow.setOnClickListener(v -> {
+            boolean showing = collapsibleWrap.getVisibility() == View.VISIBLE;
+            collapsibleWrap.setVisibility(showing ? View.GONE : View.VISIBLE);
+            tvToggle.setText(showing
+                    ? activity.getString(R.string.update_toggle_expand)
+                    : activity.getString(R.string.update_toggle_collapse));
+            ivChevron.setImageResource(showing ? R.drawable.ic_chevron_down : R.drawable.ic_chevron_up);
         });
 
         LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        cardLp.bottomMargin = 18;
-        outer.addView(card, cardLp);
+        cardLp.bottomMargin = Math.round((compact ? 10 : 12) * d);
+        outer.addView(notesCard, cardLp);
 
-        AlertDialog dialog = new AlertDialog.Builder(activity).setView(scroll).create();
-
-        Button btnDirectInstall = ThemedDialogHelper.createThemedButton(activity, "הורדה והתקנה ישירה", theme, true, false);
+        // 3. אזור כפתורי פעולה קבוע בתחתית (תמיד גלוי ללא צורך בגלילה)
+        boolean hasApk = apkUrl != null && !apkUrl.isEmpty();
+        Button btnDirectInstall = ThemedDialogHelper.createThemedButton(
+                activity,
+                hasApk
+                        ? activity.getString(R.string.update_btn_direct_install)
+                        : activity.getString(R.string.update_btn_open_release),
+                theme,
+                true,
+                false
+        );
         LinearLayout.LayoutParams installLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        installLp.bottomMargin = 10;
+        installLp.bottomMargin = Math.round(8 * d);
         btnDirectInstall.setLayoutParams(installLp);
         btnDirectInstall.setOnClickListener(v -> {
             dialog.dismiss();
-            if (apkUrl != null && !apkUrl.isEmpty()) {
+            if (hasApk) {
                 downloadAndAutoUpdateApk(activity, apkUrl, remoteVersion);
             } else {
                 activity.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(htmlUrl)));
@@ -342,55 +591,117 @@ public class UpdateChecker {
         });
         outer.addView(btnDirectInstall);
 
-        Button btnClose = ThemedDialogHelper.createThemedButton(activity, "סגור", theme, false, false);
-        btnClose.setOnClickListener(v -> dialog.dismiss());
-        outer.addView(btnClose);
+        LinearLayout secondaryRow = new LinearLayout(activity);
+        secondaryRow.setOrientation(LinearLayout.HORIZONTAL);
+        secondaryRow.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
 
-        scroll.addView(outer);
+        Button btnClose = ThemedDialogHelper.createThemedButton(
+                activity, activity.getString(R.string.btn_close), theme, false, false);
+        LinearLayout.LayoutParams closeBtnLp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        if (hasApk) {
+            closeBtnLp.setMarginEnd(Math.round(8 * d));
+        }
+        btnClose.setLayoutParams(closeBtnLp);
+        btnClose.setOnClickListener(v -> dialog.dismiss());
+        secondaryRow.addView(btnClose);
+
+        if (hasApk) {
+            Button btnWeb = ThemedDialogHelper.createThemedButton(
+                    activity, activity.getString(R.string.update_btn_open_release), theme, false, false);
+            btnWeb.setLayoutParams(new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            btnWeb.setOnClickListener(v -> {
+                dialog.dismiss();
+                activity.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(htmlUrl)));
+            });
+            secondaryRow.addView(btnWeb);
+        }
+
+        outer.addView(secondaryRow);
+
         dialog.show();
         ThemedDialogHelper.applyResponsiveDialogWindow(activity, dialog);
     }
 
     private static void downloadAndAutoUpdateApk(Activity activity, String apkUrl, String remoteVersion) {
+        if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
+
         int theme = PrefsManager.getThemeMode(activity);
         int textPrimary = ThemeHelper.getPrimaryTextColor(activity, theme);
         int textSecondary = ThemeHelper.getSecondaryTextColor(activity, theme);
+        int accent = ThemeHelper.getAccentColor(activity, theme);
+        float d = activity.getResources().getDisplayMetrics().density;
 
         LinearLayout box = new LinearLayout(activity);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        box.setPadding(48, 42, 48, 36);
-        box.setBackground(ThemedDialogHelper.createDialogBackground(theme));
+        box.setPadding(Math.round(18 * d), Math.round(16 * d), Math.round(18 * d), Math.round(14 * d));
+        box.setBackground(ThemedDialogHelper.createDialogBackground(activity, theme));
+
+        LinearLayout topHdr = new LinearLayout(activity);
+        topHdr.setOrientation(LinearLayout.HORIZONTAL);
+        topHdr.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        topHdr.setGravity(Gravity.CENTER_VERTICAL);
+        topHdr.setPadding(0, 0, 0, Math.round(8 * d));
+
+        ImageView ivDl = new ImageView(activity);
+        ivDl.setImageResource(R.drawable.ic_downloads);
+        ivDl.setColorFilter(accent);
+        int icSz = ThemeHelper.dpScaled(activity, 22);
+        LinearLayout.LayoutParams dlIcLp = new LinearLayout.LayoutParams(icSz, icSz);
+        dlIcLp.setMarginEnd(Math.round(8 * d));
+        topHdr.addView(ivDl, dlIcLp);
 
         TextView tvTitle = new TextView(activity);
-        tvTitle.setText("מעדכן לגירסה " + formatOfficialVer(remoteVersion));
+        tvTitle.setText(ThemeHelper.formatBidiRtlText(
+                activity.getString(R.string.update_progress_title, formatOfficialVer(remoteVersion))));
         tvTitle.setTextColor(textPrimary);
-        tvTitle.setTextSize(16f);
+        tvTitle.setTextSize(ThemeHelper.spScaled(activity, 15.5f));
         tvTitle.setTypeface(Typeface.DEFAULT_BOLD);
-        tvTitle.setPadding(0, 0, 0, 12);
-        box.addView(tvTitle);
+        ThemeHelper.applySmartRtlText(tvTitle);
+        topHdr.addView(tvTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        box.addView(topHdr);
 
         TextView tvStatus = new TextView(activity);
-        tvStatus.setText("מוריד עדכון ישיר באופן מאובטח...");
+        tvStatus.setText(ThemeHelper.formatBidiRtlText(activity.getString(R.string.update_progress_connecting)));
         tvStatus.setTextColor(textSecondary);
-        tvStatus.setTextSize(13.5f);
-        tvStatus.setPadding(0, 0, 0, 16);
+        tvStatus.setTextSize(ThemeHelper.spScaled(activity, 13f));
+        tvStatus.setPadding(0, 0, 0, Math.round(12 * d));
+        ThemeHelper.applySmartRtlText(tvStatus);
         box.addView(tvStatus);
 
         ProgressBar bar = new ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal);
         bar.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
         bar.setMax(100);
-        box.addView(bar);
+        ThemeHelper.styleHorizontalProgressBar(bar, accent);
+        LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ThemeHelper.dpScaled(activity, 9));
+        barLp.bottomMargin = Math.round(14 * d);
+        box.addView(bar, barLp);
 
+        AtomicBoolean cancelled = new AtomicBoolean(false);
         AlertDialog progressDialog = new AlertDialog.Builder(activity)
                 .setView(box)
                 .setCancelable(false)
                 .create();
+
+        Button btnCancel = ThemedDialogHelper.createThemedButton(
+                activity, activity.getString(R.string.btn_cancel), theme, false, false);
+        btnCancel.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        btnCancel.setOnClickListener(v -> {
+            cancelled.set(true);
+            progressDialog.dismiss();
+            Toast.makeText(activity, activity.getString(R.string.update_download_cancelled), Toast.LENGTH_SHORT).show();
+        });
+        box.addView(btnCancel);
+
         progressDialog.show();
-        Window window = progressDialog.getWindow();
-        if (window != null) window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        ThemedDialogHelper.applyResponsiveDialogWindow(activity, progressDialog);
 
         EXECUTOR.execute(() -> {
+            File apkFile = null;
             try {
                 HttpURLConnection conn = GitHubTrustHelper.openRedirectAwareConnection(apkUrl, "application/octet-stream");
                 int respCode = conn.getResponseCode();
@@ -398,7 +709,7 @@ public class UpdateChecker {
 
                 int fileLength = conn.getContentLength();
                 File outDir = activity.getExternalCacheDir() != null ? activity.getExternalCacheDir() : activity.getCacheDir();
-                File apkFile = new File(outDir, "FileManagerPro-" + remoteVersion + ".apk");
+                apkFile = new File(outDir, "FileManagerPro-" + remoteVersion + ".apk");
 
                 try (InputStream input = conn.getInputStream();
                      FileOutputStream output = new FileOutputStream(apkFile)) {
@@ -406,34 +717,58 @@ public class UpdateChecker {
                     long total = 0;
                     int count;
                     while ((count = input.read(data)) != -1) {
+                        if (cancelled.get()) {
+                            break;
+                        }
                         total += count;
                         output.write(data, 0, count);
                         if (fileLength > 0) {
                             int pct = (int) ((total * 100L) / fileLength);
                             long finalTotal = total;
                             MAIN.post(() -> {
-                                bar.setProgress(pct);
-                                tvStatus.setText("הורדה: " + pct + "%  (" + StorageUtils.formatSize(finalTotal) + ")");
+                                if (!cancelled.get() && !activity.isFinishing() && !activity.isDestroyed()) {
+                                    bar.setProgress(pct);
+                                    tvStatus.setText(ThemeHelper.formatBidiRtlText(
+                                            activity.getString(R.string.update_progress_status, pct, StorageUtils.formatSize(finalTotal))));
+                                }
                             });
                         }
                     }
+                } finally {
+                    conn.disconnect();
+                }
+
+                if (cancelled.get()) {
+                    if (apkFile.exists()) {
+                        //noinspection ResultOfMethodCallIgnored
+                        apkFile.delete();
+                    }
+                    return;
                 }
 
                 if (!apkFile.exists() || apkFile.length() < 100_000L) {
-                    throw new IllegalStateException("קובץ העדכון שירד אינו שלם");
+                    throw new IllegalStateException("Incomplete APK download");
                 }
 
+                final File readyApk = apkFile;
                 MAIN.post(() -> {
-                    if (!activity.isFinishing()) {
+                    if (!cancelled.get() && !activity.isFinishing() && !activity.isDestroyed()) {
                         progressDialog.dismiss();
-                        installApkAutomatically(activity, apkFile);
+                        installApkAutomatically(activity, readyApk);
                     }
                 });
             } catch (Exception e) {
+                if (apkFile != null && apkFile.exists()) {
+                    //noinspection ResultOfMethodCallIgnored
+                    apkFile.delete();
+                }
+                if (cancelled.get()) return;
                 AppLogger.error(activity, "Updater", "Download failed", e);
                 MAIN.post(() -> {
-                    if (!activity.isFinishing()) progressDialog.dismiss();
-                    Toast.makeText(activity, "ההורדה נכשלה — בדוק חיבור אינטרנט ונסה שוב", Toast.LENGTH_LONG).show();
+                    if (!activity.isFinishing() && !activity.isDestroyed()) {
+                        progressDialog.dismiss();
+                        Toast.makeText(activity, activity.getString(R.string.update_download_failed), Toast.LENGTH_LONG).show();
+                    }
                 });
             }
         });
@@ -442,7 +777,7 @@ public class UpdateChecker {
     private static void installApkAutomatically(Activity activity, File apkFile) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             if (!activity.getPackageManager().canRequestPackageInstalls()) {
-                Toast.makeText(activity, "נא לאשר התקנת עדכונים ישירה עבור File Manager Pro", Toast.LENGTH_LONG).show();
+                Toast.makeText(activity, activity.getString(R.string.update_permission_required), Toast.LENGTH_LONG).show();
                 Intent settingsIntent = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                         Uri.parse("package:" + activity.getPackageName()));
                 activity.startActivity(settingsIntent);
@@ -484,7 +819,6 @@ public class UpdateChecker {
                 PendingIntent pendingIntent = PendingIntent.getBroadcast(
                         activity, sessionId, callbackIntent, flags);
                 session.commit(pendingIntent.getIntentSender());
-                return;
             }
         } catch (Exception fallbackEx) {
             if (sessionId != -1) {

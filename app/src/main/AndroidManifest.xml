@@ -40,6 +40,10 @@
         android:name="android.permission.QUERY_ALL_PACKAGES"
         tools:ignore="QueryAllPackagesPermission" />
 
+    <!-- גישה לאנשי קשר עבור מציג וגיבוי קבצי VCF במכשיר -->
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <uses-permission android:name="android.permission.WRITE_CONTACTS" />
+
     <supports-screens
         android:anyDensity="true"
         android:largeScreens="true"
@@ -95,8 +99,15 @@
                 <data android:mimeType="image/*" />
                 <data android:mimeType="video/*" />
                 <data android:mimeType="audio/*" />
+                <data android:mimeType="font/*" />
+                <data android:mimeType="application/font-woff" />
+                <data android:mimeType="application/font-woff2" />
+                <data android:mimeType="application/x-font-woff" />
+                <data android:mimeType="application/x-font-ttf" />
                 <data android:mimeType="application/pdf" />
                 <data android:mimeType="text/*" />
+                <data android:mimeType="text/vcard" />
+                <data android:mimeType="text/x-vcard" />
                 <data android:mimeType="application/zip" />
                 <data android:mimeType="application/x-zip-compressed" />
                 <data android:mimeType="application/x-tar" />
@@ -134,6 +145,13 @@
                 <data android:mimeType="*/*" />
                 <data android:pathPattern=".*\\.svg" />
                 <data android:pathPattern=".*\\.svgz" />
+                <data android:pathPattern=".*\\.ttf" />
+                <data android:pathPattern=".*\\.otf" />
+                <data android:pathPattern=".*\\.ttc" />
+                <data android:pathPattern=".*\\.woff" />
+                <data android:pathPattern=".*\\.woff2" />
+                <data android:pathPattern=".*\\.vcf" />
+                <data android:pathPattern=".*\\.vcard" />
                 <data android:pathPattern=".*\\.pdf" />
                 <data android:pathPattern=".*\\.zip" />
                 <data android:pathPattern=".*\\.tar" />
@@ -149,6 +167,15 @@
                 <data android:pathPattern=".*\\.mts" />
                 <data android:pathPattern=".*\\.m2ts" />
                 <data android:pathPattern=".*\\.bak" />
+                <data android:pathPattern=".*\\.tok" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="*/*" />
             </intent-filter>
         </activity>
 
@@ -241,6 +268,13 @@
             android:name=".ProVideoEditorActivity"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode"
             android:exported="false" />
+
+        <activity
+            android:name=".ReopenProgressActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
         <service
             android:name=".AudioPlaybackService"

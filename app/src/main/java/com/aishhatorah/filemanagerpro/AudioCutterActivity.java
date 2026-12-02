@@ -1,9 +1,10 @@
 package com.aishhatorah.filemanagerpro;
 
+import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.database.Cursor;
 import android.graphics.Color;
 import android.graphics.Typeface;
-import android.graphics.drawable.GradientDrawable;
 import android.media.MediaCodec;
 import android.media.MediaExtractor;
 import android.media.MediaFormat;
@@ -13,6 +14,7 @@ import android.media.MediaPlayer;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Environment;
+import android.provider.OpenableColumns;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -32,6 +34,7 @@ import java.nio.ByteBuffer;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
 
 public class AudioCutterActivity extends AppCompatActivity {
 
@@ -39,6 +42,7 @@ public class AudioCutterActivity extends AppCompatActivity {
     private static final int REQ_PICK_AUDIO = 2001;
 
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
+    private final AtomicInteger loadGeneration = new AtomicInteger(0);
     private Uri selectedAudioUri = null;
     private File lastCutOutputFile = null;
     private long durationMs = 0;
@@ -71,50 +75,63 @@ public class AudioCutterActivity extends AppCompatActivity {
         root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         ThemeHelper.applyWallpaperBackdrop(this, root, theme);
 
+        boolean compactLand = ThemeHelper.isCompactLandscape(this);
+        boolean smallScr = ThemeHelper.isSmallScreen(this);
+        float d = Math.max(1f, getResources().getDisplayMetrics().density);
+        float widthDp = getResources().getDisplayMetrics().widthPixels / d;
+
         LinearLayout topBar = new LinearLayout(this);
         topBar.setOrientation(LinearLayout.HORIZONTAL);
         topBar.setGravity(Gravity.CENTER_VERTICAL);
         ThemeHelper.applyCurvedHeaderStyle(this, topBar, theme);
-        topBar.setPadding(ThemeHelper.dpScaled(this, 10), ThemeHelper.dpScaled(this, 8),
-                ThemeHelper.dpScaled(this, 12), ThemeHelper.dpScaled(this, 10));
+        topBar.setPadding(ThemeHelper.dpScaled(this, 10), ThemeHelper.dpScaled(this, compactLand ? 5 : 8),
+                ThemeHelper.dpScaled(this, 12), ThemeHelper.dpScaled(this, compactLand ? 6 : 10));
 
         ImageButton btnBack = ThemeHelper.createBorderlessSvgButton(
-                this, R.drawable.ic_arrow_back, accent, "חזרה", 40, 8, v -> finish());
+                this, R.drawable.ic_arrow_back, accent, "חזרה", compactLand ? 36 : 40, 8, v -> finish());
         topBar.addView(btnBack);
 
         TextView tvTitle = new TextView(this);
         tvTitle.setText("חותך אודיו");
-        tvTitle.setTextSize(ThemeHelper.spScaled(this, 17f));
+        tvTitle.setTextSize(ThemeHelper.spScaled(this, compactLand ? 15.5f : 17f));
         tvTitle.setTypeface(Typeface.DEFAULT_BOLD);
         tvTitle.setTextColor(textPrimary);
+        ThemeHelper.applySmartRtlText(tvTitle);
         LinearLayout.LayoutParams lpTitle = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         lpTitle.setMarginStart(ThemeHelper.dpScaled(this, 8));
         topBar.addView(tvTitle, lpTitle);
         root.addView(topBar);
 
         ScrollView scroll = new ScrollView(this);
+        android.widget.FrameLayout scrollHost = new android.widget.FrameLayout(this);
         LinearLayout body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
-        body.setPadding(32, 32, 32, 32);
+        int bPad = Math.round((smallScr ? 10 : 14) * d);
+        body.setPadding(bPad, bPad, bPad, Math.round(20 * d));
+        int bodyW = widthDp > 700f ? Math.round(680 * d) : ViewGroup.LayoutParams.MATCH_PARENT;
+        scrollHost.addView(body, new android.widget.FrameLayout.LayoutParams(bodyW, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL));
 
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(32, 32, 32, 32);
+        int cPad = Math.round((smallScr ? 12 : 16) * d);
+        card.setPadding(cPad, cPad, cPad, cPad);
         card.setBackground(ThemeHelper.createGlassCardBackground(this, theme, 20f, false, false));
 
         tvSelectedFile = new TextView(this);
         tvSelectedFile.setText("לא נבחר קובץ אודיו עדיין");
         tvSelectedFile.setTextColor(textPrimary);
-        tvSelectedFile.setTextSize(15f);
+        tvSelectedFile.setTextSize(ThemeHelper.spScaled(this, 15f));
         tvSelectedFile.setTypeface(Typeface.DEFAULT_BOLD);
+        ThemeHelper.applySmartRtlText(tvSelectedFile);
         card.addView(tvSelectedFile);
 
-        Button btnPick = createActionButton("בחירת קובץ שמע לחיתוך מקטגוריית שמע", accent, v ->
+        Button btnPick = createActionButton(getString(R.string.cutter_pick_audio), theme, true, v ->
                 CategoryMediaPickerDialog.show(
                         this,
                         FileBrowserActivity.MODE_AUDIO,
-                        "בחירת קובץ שמע מהמכשיר",
+                        getString(R.string.cutter_pick_audio),
                         file -> {
+                            if (file == null || !file.exists()) return;
                             selectedAudioUri = Uri.fromFile(file);
                             loadAudioMetadata(selectedAudioUri, file.getName());
                         },
@@ -122,16 +139,28 @@ public class AudioCutterActivity extends AppCompatActivity {
                             Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT);
                             pick.addCategory(Intent.CATEGORY_OPENABLE);
                             pick.setType("audio/*");
-                            startActivityForResult(pick, REQ_PICK_AUDIO);
+                            pick.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                            try {
+                                startActivityForResult(pick, REQ_PICK_AUDIO);
+                            } catch (ActivityNotFoundException anf) {
+                                try {
+                                    Intent fb = new Intent(Intent.ACTION_GET_CONTENT);
+                                    fb.setType("audio/*");
+                                    startActivityForResult(fb, REQ_PICK_AUDIO);
+                                } catch (Throwable err) {
+                                    Toast.makeText(this, "לא נמצא בורר קבצי שמע במכשיר", Toast.LENGTH_SHORT).show();
+                                }
+                            }
                         }
                 ));
         card.addView(btnPick);
 
         tvRangeInfo = new TextView(this);
-        tvRangeInfo.setText("התחלה: 00:00.0  •  סיום: 00:00.0");
+        tvRangeInfo.setText(ThemeHelper.formatBidiRtlText("התחלה: 00:00.0  •  סיום: 00:00.0"));
         tvRangeInfo.setTextColor(textSecondary);
-        tvRangeInfo.setTextSize(13.5f);
-        tvRangeInfo.setPadding(0, 26, 0, 12);
+        tvRangeInfo.setTextSize(ThemeHelper.spScaled(this, 13.5f));
+        ThemeHelper.applySmartRtlText(tvRangeInfo);
+        tvRangeInfo.setPadding(0, Math.round(14 * d), 0, Math.round(6 * d));
         card.addView(tvRangeInfo);
 
         // סעיף 36: פס חיתוך משולב ונוח (התחלה וסיום על גל השמע)
@@ -145,15 +174,17 @@ public class AudioCutterActivity extends AppCompatActivity {
         });
         card.addView(rangeTrimView);
 
-        btnPlayPreview = createActionButton("נגן תצוגה מקדימה מהקטע שנבחר", Color.parseColor("#0D9488"), v -> togglePreview());
+        btnPlayPreview = createActionButton(getString(R.string.cutter_play_preview), theme, false, v -> togglePreview());
         btnPlayPreview.setEnabled(false);
+        btnPlayPreview.setAlpha(0.55f);
         card.addView(btnPlayPreview);
 
-        btnCutSave = createActionButton("חתוך ושמור קובץ אודיו חדש", Color.parseColor("#6D28D9"), v -> performLosslessAudioCut());
+        btnCutSave = createActionButton(getString(R.string.cutter_cut_audio_btn), theme, true, v -> performLosslessAudioCut());
         btnCutSave.setEnabled(false);
+        btnCutSave.setAlpha(0.55f);
         card.addView(btnCutSave);
 
-        btnShareCut = createActionButton("שיתוף הקובץ שנחתך", Color.parseColor("#0284C7"), v -> {
+        btnShareCut = createActionButton("שיתוף הקובץ שנחתך", theme, false, v -> {
             if (lastCutOutputFile != null && lastCutOutputFile.exists()) {
                 shareAudioFile(lastCutOutputFile);
             } else {
@@ -165,7 +196,7 @@ public class AudioCutterActivity extends AppCompatActivity {
         card.addView(btnShareCut);
 
         body.addView(card);
-        scroll.addView(body);
+        scroll.addView(scrollHost);
         root.addView(scroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         setContentView(root);
@@ -180,21 +211,12 @@ public class AudioCutterActivity extends AppCompatActivity {
         }
     }
 
-    private Button createActionButton(String text, int bgColor, View.OnClickListener listener) {
-        Button b = new Button(this);
-        b.setText(text);
-        b.setAllCaps(false);
-        b.setTextColor(Color.WHITE);
-        b.setTypeface(Typeface.DEFAULT_BOLD);
-        GradientDrawable shape = new GradientDrawable();
-        shape.setCornerRadius(18f);
-        shape.setColor(bgColor);
-        b.setBackground(shape);
+    private Button createActionButton(String text, int theme, boolean primary, View.OnClickListener listener) {
+        Button b = ThemedDialogHelper.createThemedButton(this, text, theme, primary, false);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.topMargin = 18;
+        lp.topMargin = ThemeHelper.dpScaled(this, 10);
         b.setLayoutParams(lp);
-        b.setPadding(22, 22, 22, 22);
         b.setOnClickListener(listener);
         return b;
     }
@@ -204,37 +226,83 @@ public class AudioCutterActivity extends AppCompatActivity {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode == REQ_PICK_AUDIO && resultCode == RESULT_OK && data != null && data.getData() != null) {
             selectedAudioUri = data.getData();
-            loadAudioMetadata(selectedAudioUri, selectedAudioUri.getLastPathSegment());
+            loadAudioMetadata(selectedAudioUri, queryDisplayName(selectedAudioUri));
         }
     }
 
-    private void loadAudioMetadata(Uri uri, String displayName) {
-        try {
-            MediaMetadataRetriever mmr = new MediaMetadataRetriever();
-            mmr.setDataSource(this, uri);
-            String durStr = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION);
-            durationMs = durStr != null ? Long.parseLong(durStr) : 0;
-            mmr.release();
-
-            startMs = 0;
-            endMs = Math.max(500L, durationMs);
-            rangeTrimView.setEnabled(true);
-            rangeTrimView.setDurationAndRange(durationMs, startMs, endMs);
-            btnPlayPreview.setEnabled(true);
-            btnCutSave.setEnabled(true);
-
-            tvSelectedFile.setText("קובץ נבחר: " + (displayName != null ? displayName : uri.toString()));
-            updateRangeLabel();
-        } catch (Exception e) {
-            Toast.makeText(this, "שגיאה בטעינת קובץ האודיו: " + e.getMessage(), Toast.LENGTH_LONG).show();
+    private String queryDisplayName(Uri uri) {
+        if (uri == null) return "audio";
+        if ("file".equalsIgnoreCase(uri.getScheme()) && uri.getPath() != null) {
+            return new File(uri.getPath()).getName();
         }
+        try (Cursor cursor = getContentResolver().query(uri, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (cursor != null && cursor.moveToFirst()) {
+                int idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                if (idx >= 0) {
+                    String n = cursor.getString(idx);
+                    if (n != null && !n.isEmpty()) return n;
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        String last = uri.getLastPathSegment();
+        return last != null ? last : "audio";
+    }
+
+    private void loadAudioMetadata(Uri uri, String displayName) {
+        if (uri == null) return;
+        final int gen = loadGeneration.incrementAndGet();
+        if (mediaPlayer != null) {
+            try { mediaPlayer.stop(); } catch (Throwable ignored) {}
+            try { mediaPlayer.release(); } catch (Throwable ignored) {}
+            mediaPlayer = null;
+        }
+        final String safeName = (displayName != null && !displayName.trim().isEmpty()) ? displayName : "audio";
+        tvSelectedFile.setText(ThemeHelper.formatBidiRtlText("טוען קובץ שמע: " + safeName));
+        rangeTrimView.setEnabled(false);
+        btnPlayPreview.setEnabled(false);
+        btnPlayPreview.setAlpha(0.55f);
+        btnPlayPreview.setText(getString(R.string.cutter_play_preview));
+        btnCutSave.setEnabled(false);
+        btnCutSave.setAlpha(0.55f);
+
+        executor.execute(() -> {
+            MediaMetadataRetriever mmr = new MediaMetadataRetriever();
+            try {
+                mmr.setDataSource(this, uri);
+                String durStr = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION);
+                final long parsedDur = durStr != null ? Long.parseLong(durStr.trim()) : 0L;
+                runOnUiThread(() -> {
+                    if (gen != loadGeneration.get() || isFinishing() || isDestroyed()) return;
+                    durationMs = parsedDur;
+                    startMs = 0L;
+                    endMs = Math.max(500L, durationMs);
+                    rangeTrimView.setEnabled(durationMs > 0L);
+                    rangeTrimView.setDurationAndRange(Math.max(500L, durationMs), startMs, endMs);
+                    btnPlayPreview.setEnabled(true);
+                    btnPlayPreview.setAlpha(1.0f);
+                    btnCutSave.setEnabled(durationMs > 0L);
+                    btnCutSave.setAlpha(durationMs > 0L ? 1.0f : 0.55f);
+                    tvSelectedFile.setText(ThemeHelper.formatBidiRtlText("קובץ נבחר: " + safeName));
+                    updateRangeLabel();
+                });
+            } catch (Throwable e) {
+                runOnUiThread(() -> {
+                    if (gen != loadGeneration.get() || isFinishing() || isDestroyed()) return;
+                    tvSelectedFile.setText("שגיאה בטעינת קובץ האודיו");
+                    Toast.makeText(this, "שגיאה בטעינת קובץ האודיו: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                });
+            } finally {
+                try { mmr.release(); } catch (Throwable ignored) {}
+            }
+        });
     }
 
     private void updateRangeLabel() {
         long clipDur = Math.max(0, endMs - startMs);
-        tvRangeInfo.setText(String.format(Locale.US,
+        tvRangeInfo.setText(ThemeHelper.formatBidiRtlText(String.format(Locale.US,
                 "התחלה: %s  •  סיום: %s  (אורך קטע: %s)",
-                formatTime(startMs), formatTime(endMs), formatTime(clipDur)));
+                formatTime(startMs), formatTime(endMs), formatTime(clipDur))));
     }
 
     private String formatTime(long ms) {
@@ -251,17 +319,21 @@ public class AudioCutterActivity extends AppCompatActivity {
                 mediaPlayer.stop();
                 mediaPlayer.release();
                 mediaPlayer = null;
-                btnPlayPreview.setText("נגן תצוגה מקדימה מהקטע שנבחר");
+                btnPlayPreview.setText(getString(R.string.cutter_play_preview));
                 return;
             }
             if (selectedAudioUri == null) return;
+            if (mediaPlayer != null) {
+                try { mediaPlayer.release(); } catch (Throwable ignored) {}
+                mediaPlayer = null;
+            }
             mediaPlayer = new MediaPlayer();
             mediaPlayer.setDataSource(this, selectedAudioUri);
             mediaPlayer.prepare();
             mediaPlayer.seekTo((int) startMs);
             mediaPlayer.start();
-            btnPlayPreview.setText("עצור השמעה");
-            mediaPlayer.setOnCompletionListener(mp -> btnPlayPreview.setText("נגן תצוגה מקדימה מהקטע שנבחר"));
+            btnPlayPreview.setText(getString(R.string.cutter_stop_preview));
+            mediaPlayer.setOnCompletionListener(mp -> btnPlayPreview.setText(getString(R.string.cutter_play_preview)));
         } catch (Exception e) {
             Toast.makeText(this, "לא ניתן להשמיע קובץ זה: " + e.getMessage(), Toast.LENGTH_SHORT).show();
         }
@@ -280,7 +352,8 @@ public class AudioCutterActivity extends AppCompatActivity {
         executor.execute(() -> {
             MediaExtractor extractor = new MediaExtractor();
             MediaMuxer muxer = null;
-            try {
+            File outFile = null;
+            try (OperationProgressHelper.ThreadScope ignored = progress.bindWorkerThread()) {
                 extractor.setDataSource(this, selectedAudioUri, null);
                 int audioTrackIndex = -1;
                 MediaFormat selectedFormat = null;
@@ -301,7 +374,7 @@ public class AudioCutterActivity extends AppCompatActivity {
 
                 File musicDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC);
                 if (!musicDir.exists()) musicDir.mkdirs();
-                File outFile = new File(musicDir, "AudioCut_" + System.currentTimeMillis() + ".m4a");
+                outFile = new File(musicDir, "AudioCut_" + System.currentTimeMillis() + ".m4a");
 
                 extractor.selectTrack(audioTrackIndex);
                 extractor.seekTo(startUs, MediaExtractor.SEEK_TO_CLOSEST_SYNC);
@@ -315,6 +388,7 @@ public class AudioCutterActivity extends AppCompatActivity {
                 int lastPct = -1;
 
                 while (true) {
+                    OperationProgressHelper.throwIfCancelled();
                     int sampleSize = extractor.readSampleData(buffer, 0);
                     if (sampleSize < 0) break;
                     long presentationTimeUs = extractor.getSampleTime();
@@ -360,9 +434,11 @@ public class AudioCutterActivity extends AppCompatActivity {
                 });
             } catch (Exception e) {
                 progress.finish();
+                if (outFile != null && outFile.exists()) outFile.delete();
+                final boolean cancelled = OperationProgressHelper.isCancellationException(e);
                 runOnUiThread(() -> {
                     btnCutSave.setEnabled(true);
-                    Toast.makeText(this, "שגיאה בחיתוך אודיו: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                    Toast.makeText(this, cancelled ? "חיתוך האודיו בוטל" : ("שגיאה בחיתוך אודיו: " + e.getMessage()), Toast.LENGTH_LONG).show();
                 });
             } finally {
                 try { extractor.release(); } catch (Exception ignored) {}
@@ -385,10 +461,28 @@ public class AudioCutterActivity extends AppCompatActivity {
     }
 
     @Override
+    protected void onPause() {
+        super.onPause();
+        if (mediaPlayer != null) {
+            try {
+                if (mediaPlayer.isPlaying()) {
+                    mediaPlayer.pause();
+                    if (btnPlayPreview != null) {
+                        btnPlayPreview.setText(getString(R.string.cutter_play_preview));
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    @Override
     protected void onDestroy() {
         super.onDestroy();
         if (mediaPlayer != null) {
             try { mediaPlayer.release(); } catch (Exception ignored) {}
+            mediaPlayer = null;
         }
+        executor.shutdownNow();
     }
 }

@@ -1,0 +1,25 @@
+name: הצעת שיפור / תכונה חדשה (Feature Request)
+description: הצעה ליכולת חדשה או שיפור חוויית השימוש ב-File Manager Pro
+title: "[Feature] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        נשמח לשמוע רעיונות לשיפור! ניתן לשלוח הצעות גם ישירות מתוך האפליקציה במסך **אודות -> שגיאות ודיווח**.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: מה הבעיה או הצורך?
+      placeholder: "הייתי רוצה שתהיה אפשרות..."
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposed_solution
+    attributes:
+      label: הפתרון המוצע
+      placeholder: "פירוט קצר איך זה אמור לעבוד במסך..."
+    validations:
+      required: false

@@ -156,7 +156,7 @@ public final class GlassAnchoredPopoverHelper {
             textCol.setOrientation(LinearLayout.VERTICAL);
 
             TextView tvTitle = new TextView(activity);
-            tvTitle.setText(item.title);
+            tvTitle.setText(ThemeHelper.formatBidiRtlText(item.title));
             tvTitle.setTextColor(item.destructive
                     ? (dark ? Color.parseColor("#FCA5A5") : Color.parseColor("#DC2626"))
                     : (item.selected ? accent : textPrimary));
@@ -164,15 +164,17 @@ public final class GlassAnchoredPopoverHelper {
             tvTitle.setTypeface(Typeface.DEFAULT_BOLD);
             tvTitle.setMaxLines(2);
             tvTitle.setEllipsize(TextUtils.TruncateAt.END);
+            ThemeHelper.applySmartRtlText(tvTitle);
             textCol.addView(tvTitle);
 
             if (item.subtitle != null && !item.subtitle.isEmpty()) {
                 TextView tvSub = new TextView(activity);
-                tvSub.setText(item.subtitle);
+                tvSub.setText(ThemeHelper.formatBidiRtlText(item.subtitle));
                 tvSub.setTextColor(textSecondary);
                 tvSub.setTextSize(ThemeHelper.spScaled(activity, 11f));
                 tvSub.setMaxLines(1);
                 tvSub.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+                ThemeHelper.applySmartRtlText(tvSub);
                 textCol.addView(tvSub);
             }
 
@@ -235,8 +237,9 @@ public final class GlassAnchoredPopoverHelper {
                 ? Color.argb(44, 255, 255, 255)
                 : ThemeHelper.getDividerColor(activity, theme);
 
-        final int panelW = Math.min(Math.round(preferredMaxWidthDp * d), Math.round(screenW * 0.88f));
-        final int maxPanelH = Math.round(screenH * 0.62f);
+        final boolean compactLand = ThemeHelper.isCompactLandscape(activity);
+        final int panelW = Math.min(Math.round(preferredMaxWidthDp * d), Math.round(screenW * (compactLand ? 0.78f : 0.90f)));
+        final int maxPanelH = Math.max(Math.round(120 * d), Math.round(screenH * (compactLand ? 0.78f : 0.64f)));
 
         FrameLayout overlay = new FrameLayout(activity);
         overlay.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
@@ -252,10 +255,11 @@ public final class GlassAnchoredPopoverHelper {
         card.setOrientation(LinearLayout.VERTICAL);
         card.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         card.setClickable(true);
-        card.setPadding(Math.round(12 * d), Math.round(11 * d), Math.round(12 * d), Math.round(11 * d));
+        card.setPadding(Math.round(12 * d), Math.round((compactLand ? 9 : 11) * d),
+                Math.round(12 * d), Math.round((compactLand ? 9 : 11) * d));
 
         GradientDrawable glassBg = new GradientDrawable();
-        glassBg.setCornerRadius(20f * d);
+        glassBg.setCornerRadius((compactLand ? 16f : 20f) * d);
         glassBg.setColor(ColorUtils.setAlphaComponent(cardBase, dark ? 236 : 244));
         glassBg.setStroke(Math.max(2, Math.round(1.2f * d)),
                 ColorUtils.setAlphaComponent(dark ? Color.WHITE : accent, dark ? 56 : 75));
@@ -276,21 +280,23 @@ public final class GlassAnchoredPopoverHelper {
             titleCol.setOrientation(LinearLayout.VERTICAL);
             if (title != null && !title.trim().isEmpty()) {
                 TextView tvT = new TextView(activity);
-                tvT.setText(title.trim());
+                tvT.setText(ThemeHelper.formatBidiRtlText(title.trim()));
                 tvT.setTextColor(textPrimary);
                 tvT.setTextSize(ThemeHelper.spScaled(activity, 14.5f));
                 tvT.setTypeface(Typeface.DEFAULT_BOLD);
                 tvT.setMaxLines(1);
                 tvT.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+                ThemeHelper.applySmartRtlText(tvT);
                 titleCol.addView(tvT);
             }
             if (subtitle != null && !subtitle.trim().isEmpty()) {
                 TextView tvS = new TextView(activity);
-                tvS.setText(subtitle.trim());
+                tvS.setText(ThemeHelper.formatBidiRtlText(subtitle.trim()));
                 tvS.setTextColor(textSecondary);
                 tvS.setTextSize(ThemeHelper.spScaled(activity, 11f));
                 tvS.setMaxLines(2);
                 tvS.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+                ThemeHelper.applySmartRtlText(tvS);
                 titleCol.addView(tvS);
             }
             headerRow.addView(titleCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -324,9 +330,10 @@ public final class GlassAnchoredPopoverHelper {
         int measuredH = Math.min(maxPanelH, Math.max(Math.round(72 * d), card.getMeasuredHeight()));
 
         int sidePad = Math.round(10 * d);
-        int safeTop = Math.round(28 * d);
-        int safeBottom = Math.round(14 * d);
+        int safeTop = Math.round((compactLand ? 16 : 28) * d);
+        int safeBottom = Math.round((compactLand ? 10 : 14) * d);
         int gap = Math.round(6 * d);
+        int minAvailFloor = Math.min(Math.round(120 * d), Math.max(Math.round(72 * d), screenH - safeTop - safeBottom));
 
         int cardX;
         int cardY;
@@ -352,12 +359,12 @@ public final class GlassAnchoredPopoverHelper {
             int spaceBelow = (screenH - safeBottom) - (relTop + anchorH + gap);
             int spaceAbove = (relTop - gap) - safeTop;
             if (spaceBelow >= measuredH || spaceBelow >= spaceAbove) {
-                int availH = Math.max(Math.round(120 * d), Math.min(maxPanelH, spaceBelow));
+                int availH = Math.max(minAvailFloor, Math.min(maxPanelH, spaceBelow));
                 measuredH = Math.min(measuredH, availH);
                 cardY = Math.max(safeTop, Math.min(screenH - safeBottom - measuredH, relTop + anchorH + gap));
                 opensAbove = false;
             } else {
-                int availH = Math.max(Math.round(120 * d), Math.min(maxPanelH, spaceAbove));
+                int availH = Math.max(minAvailFloor, Math.min(maxPanelH, spaceAbove));
                 measuredH = Math.min(measuredH, availH);
                 cardY = Math.max(safeTop, relTop - gap - measuredH);
                 opensAbove = true;

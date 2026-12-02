@@ -216,6 +216,7 @@ public final class VideoCompressor {
             long clipSpanUs = Math.max(100_000L, Math.min(totalUs, endUs) - startUs);
 
             while (!encoderDone) {
+                OperationProgressHelper.throwIfCancelled();
                 if (!extractorDone) {
                     int inIdx = decoder.dequeueInputBuffer(10_000);
                     if (inIdx >= 0) {
@@ -318,6 +319,7 @@ public final class VideoCompressor {
                 ByteBuffer audioBuf = ByteBuffer.allocate(bufSize);
                 MediaCodec.BufferInfo aInfo = new MediaCodec.BufferInfo();
                 while (true) {
+                    OperationProgressHelper.throwIfCancelled();
                     int sz = audioExtractor.readSampleData(audioBuf, 0);
                     if (sz < 0) break;
                     long pts = audioExtractor.getSampleTime();

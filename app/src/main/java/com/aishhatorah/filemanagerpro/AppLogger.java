@@ -347,4 +347,59 @@ public final class AppLogger {
                 + "Android: " + Build.VERSION.RELEASE + " (SDK " + Build.VERSION.SDK_INT + ")\n"
                 + "Device: " + Build.MANUFACTURER + " " + Build.MODEL;
     }
+
+    /**
+     * בונה דוח טקסט מלא ומסונן (ללא טוקנים/מיילים/מזהים רגישים) המוכן לייצוא או שיתוף.
+     */
+    public static String buildExportReportText(Context context) {
+        StringBuilder sb = new StringBuilder(4096);
+        sb.append("=== File Manager Pro - Diagnostic Log Export ===\n");
+        sb.append("Exported: ")
+                .append(new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(new Date()))
+                .append('\n');
+        sb.append(buildDeviceSummary(context)).append("\n\n");
+
+        List<File> logFiles = listLogFiles(context);
+        if (logFiles.isEmpty()) {
+            sb.append("(No diagnostic log entries recorded)\n");
+            return sb.toString();
+        }
+
+        for (File dayFile : logFiles) {
+            List<LogEntry> entries = readEntries(dayFile);
+            if (entries.isEmpty()) continue;
+            String dateLabel = dayFile.getName().replace("log_", "").replace(".jsonl", "");
+            sb.append("--- ").append(dateLabel).append(" (").append(entries.size()).append(") ---\n");
+            // הצגה בסדר כרונולוגי (הישן לחדש) לניתוח נוח בקובץ
+            for (int i = entries.size() - 1; i >= 0; i--) {
+                LogEntry e = entries.get(i);
+                sb.append('[').append(e.timeDisplay == null ? "--:--:--" : e.timeDisplay).append("] ")
+                        .append('[').append(e.level == null ? LEVEL_INFO : e.level).append("] ")
+                        .append(e.tag == null ? "App" : e.tag).append(": ")
+                        .append(sanitizeForExport(e.message))
+                        .append('\n');
+            }
+            sb.append('\n');
+        }
+        return sb.toString();
+    }
+
+    /**
+     * מייצא את כל קובצי הלוג לקובץ טקסט בתיקיית backups/logs (SD מועדף, אחרת אחסון פנימי).
+     */
+    public static File exportLogsToFile(Context context) throws java.io.IOException {
+        if (context == null) throw new IllegalArgumentException("Context is null");
+        File dir = StorageUtils.resolvePreferredBackupsDir(context, "logs");
+        if (dir == null || (!dir.exists() && !dir.mkdirs())) {
+            throw new java.io.IOException("Unable to create export directory");
+        }
+        String stamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date());
+        File outFile = new File(dir, "FileManagerPro_logs_" + stamp + ".txt");
+        String content = buildExportReportText(context);
+        try (FileOutputStream fos = new FileOutputStream(outFile)) {
+            fos.write(content.getBytes(StandardCharsets.UTF_8));
+            fos.flush();
+        }
+        return outFile;
+    }
 }

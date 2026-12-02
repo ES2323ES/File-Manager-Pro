@@ -1,5 +1,6 @@
 package com.aishhatorah.filemanagerpro;
 
+import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.database.Cursor;
 import android.graphics.Color;
@@ -57,6 +58,7 @@ import java.nio.ByteBuffer;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
 
 public class VideoCutterActivity extends AppCompatActivity {
 
@@ -64,6 +66,7 @@ public class VideoCutterActivity extends AppCompatActivity {
     private static final int REQ_PICK_VIDEO = 3001;
 
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
+    private final AtomicInteger loadGeneration = new AtomicInteger(0);
     private Uri selectedVideoUri = null;
     private File resolvedSourceFile = null;
     private File tempCopiedCacheFile = null;
@@ -76,6 +79,7 @@ public class VideoCutterActivity extends AppCompatActivity {
     private long endMs = 0;
 
     private TextureView previewTextureView;
+    private ImageButton btnPreviewToggle;
     private Surface previewSurface;
     private ExoPlayer previewPlayer;
     private boolean previewAudioDisabled = false;
@@ -112,50 +116,95 @@ public class VideoCutterActivity extends AppCompatActivity {
         root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         ThemeHelper.applyWallpaperBackdrop(this, root, theme);
 
+        boolean compactLand = ThemeHelper.isCompactLandscape(this);
+        boolean smallScr = ThemeHelper.isSmallScreen(this);
+        float d = Math.max(1f, getResources().getDisplayMetrics().density);
+        float widthDp = getResources().getDisplayMetrics().widthPixels / d;
+
         LinearLayout topBar = new LinearLayout(this);
         topBar.setOrientation(LinearLayout.HORIZONTAL);
         topBar.setGravity(Gravity.CENTER_VERTICAL);
         ThemeHelper.applyCurvedHeaderStyle(this, topBar, theme);
-        topBar.setPadding(ThemeHelper.dpScaled(this, 10), ThemeHelper.dpScaled(this, 8),
-                ThemeHelper.dpScaled(this, 12), ThemeHelper.dpScaled(this, 10));
+        topBar.setPadding(ThemeHelper.dpScaled(this, 10), ThemeHelper.dpScaled(this, compactLand ? 5 : 8),
+                ThemeHelper.dpScaled(this, 12), ThemeHelper.dpScaled(this, compactLand ? 6 : 10));
 
         ImageButton btnBack = ThemeHelper.createBorderlessSvgButton(
-                this, R.drawable.ic_arrow_back, accent, "חזרה", 40, 8, v -> finish());
+                this, R.drawable.ic_arrow_back, accent, "חזרה", compactLand ? 36 : 40, 8, v -> finish());
         topBar.addView(btnBack);
 
         TextView tvTitle = new TextView(this);
         tvTitle.setText("חותך וידאו");
-        tvTitle.setTextSize(ThemeHelper.spScaled(this, 17f));
+        tvTitle.setTextSize(ThemeHelper.spScaled(this, compactLand ? 15.5f : 17f));
         tvTitle.setTypeface(Typeface.DEFAULT_BOLD);
         tvTitle.setTextColor(textPrimary);
+        ThemeHelper.applySmartRtlText(tvTitle);
         LinearLayout.LayoutParams lpTitle = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         lpTitle.setMarginStart(ThemeHelper.dpScaled(this, 8));
         topBar.addView(tvTitle, lpTitle);
         root.addView(topBar);
 
         ScrollView scroll = new ScrollView(this);
+        FrameLayout scrollHost = new FrameLayout(this);
         LinearLayout body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
-        body.setPadding(28, 28, 28, 28);
+        int bPad = Math.round((smallScr ? 10 : 14) * d);
+        body.setPadding(bPad, bPad, bPad, Math.round(20 * d));
+        int bodyW = widthDp > 700f ? Math.round(680 * d) : ViewGroup.LayoutParams.MATCH_PARENT;
+        scrollHost.addView(body, new FrameLayout.LayoutParams(bodyW, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL));
 
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(28, 28, 28, 28);
+        int cPad = Math.round((smallScr ? 12 : 16) * d);
+        card.setPadding(cPad, cPad, cPad, cPad);
         card.setBackground(ThemeHelper.createGlassCardBackground(this, theme, 20f, false, false));
 
         tvSelectedVideo = new TextView(this);
-        tvSelectedVideo.setText("בחר סרטון לחיתוך מהיר (MP4 / MTS / M2TS / TS)");
+        tvSelectedVideo.setText(ThemeHelper.formatBidiRtlText("בחר סרטון לחיתוך מהיר (MP4 / MTS / M2TS / TS)"));
         tvSelectedVideo.setTextColor(textPrimary);
-        tvSelectedVideo.setTextSize(14.5f);
+        tvSelectedVideo.setTextSize(ThemeHelper.spScaled(this, 14.5f));
         tvSelectedVideo.setTypeface(Typeface.DEFAULT_BOLD);
+        ThemeHelper.applySmartRtlText(tvSelectedVideo);
         card.addView(tvSelectedVideo);
 
         FrameLayout previewBox = new FrameLayout(this);
-        previewBox.setBackgroundColor(Color.BLACK);
+        GradientDrawable previewFrameBg = new GradientDrawable();
+        previewFrameBg.setCornerRadius(14f * d);
+        previewFrameBg.setColor(Color.BLACK);
+        previewBox.setBackground(previewFrameBg);
+        previewBox.setClipToOutline(true);
         previewTextureView = new TextureView(this);
         previewTextureView.setOpaque(true);
         previewBox.addView(previewTextureView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER));
+
+        btnPreviewToggle = new ImageButton(this);
+        btnPreviewToggle.setImageResource(R.drawable.ic_play);
+        btnPreviewToggle.setColorFilter(Color.WHITE);
+        btnPreviewToggle.setContentDescription("נגן / השהה תצוגה מקדימה");
+        GradientDrawable toggleBg = new GradientDrawable();
+        toggleBg.setShape(GradientDrawable.OVAL);
+        toggleBg.setColor(Color.argb(150, 10, 15, 28));
+        toggleBg.setStroke(Math.max(1, Math.round(1f * d)), Color.argb(95, 255, 255, 255));
+        btnPreviewToggle.setBackground(toggleBg);
+        btnPreviewToggle.setPadding(Math.round(9 * d), Math.round(9 * d), Math.round(9 * d), Math.round(9 * d));
+        btnPreviewToggle.setVisibility(View.GONE);
+        FrameLayout.LayoutParams toggleLp = new FrameLayout.LayoutParams(
+                Math.round(42 * d), Math.round(42 * d), Gravity.BOTTOM | Gravity.START);
+        toggleLp.setMargins(Math.round(10 * d), 0, Math.round(10 * d), Math.round(10 * d));
+        btnPreviewToggle.setOnClickListener(v -> {
+            if (previewPlayer == null) return;
+            try {
+                if (previewPlayer.isPlaying()) {
+                    previewPlayer.pause();
+                } else {
+                    previewPlayer.play();
+                }
+                syncPreviewToggleIcon();
+            } catch (Throwable ignored) {
+            }
+        });
+        previewBox.addView(btnPreviewToggle, toggleLp);
+
         previewTextureView.setSurfaceTextureListener(new TextureView.SurfaceTextureListener() {
             @Override
             public void onSurfaceTextureAvailable(@NonNull SurfaceTexture surface, int width, int height) {
@@ -185,17 +234,19 @@ public class VideoCutterActivity extends AppCompatActivity {
             public void onSurfaceTextureUpdated(@NonNull SurfaceTexture surface) {
             }
         });
+        int previewH = Math.round((compactLand ? 140 : (smallScr ? 160 : 195)) * d);
         LinearLayout.LayoutParams vLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 460);
-        vLp.topMargin = 16;
+                ViewGroup.LayoutParams.MATCH_PARENT, previewH);
+        vLp.topMargin = Math.round(10 * d);
         card.addView(previewBox, vLp);
 
-        Button btnPick = createButton("בחירת סרטון מקטגוריית הסרטונים", accent, v ->
+        Button btnPick = createButton(getString(R.string.cutter_pick_video), theme, true, v ->
                 CategoryMediaPickerDialog.show(
                         this,
                         FileBrowserActivity.MODE_VIDEOS,
-                        "בחירת סרטון מהמכשיר",
+                        getString(R.string.cutter_pick_video),
                         file -> {
+                            if (file == null || !file.exists()) return;
                             selectedVideoUri = Uri.fromFile(file);
                             loadSelectedVideo(selectedVideoUri, file.getName(), file);
                         },
@@ -203,18 +254,30 @@ public class VideoCutterActivity extends AppCompatActivity {
                             Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT);
                             pick.addCategory(Intent.CATEGORY_OPENABLE);
                             pick.setType("*/*");
+                            pick.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
                             pick.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{
                                     "video/*", "video/mp2ts", "video/mp2t", "application/octet-stream"
                             });
-                            startActivityForResult(pick, REQ_PICK_VIDEO);
+                            try {
+                                startActivityForResult(pick, REQ_PICK_VIDEO);
+                            } catch (ActivityNotFoundException anf) {
+                                try {
+                                    Intent fallback = new Intent(Intent.ACTION_GET_CONTENT);
+                                    fallback.setType("video/*");
+                                    startActivityForResult(fallback, REQ_PICK_VIDEO);
+                                } catch (Throwable err) {
+                                    Toast.makeText(this, "לא נמצא בורר קבצים במכשיר", Toast.LENGTH_SHORT).show();
+                                }
+                            }
                         }
                 ));
         card.addView(btnPick);
 
         tvVideoRange = new TextView(this);
-        tvVideoRange.setText("התחלה: 00:00  •  סיום: 00:00");
+        tvVideoRange.setText(ThemeHelper.formatBidiRtlText("התחלה: 00:00  •  סיום: 00:00"));
         tvVideoRange.setTextColor(textSecondary);
-        tvVideoRange.setPadding(0, 22, 0, 10);
+        ThemeHelper.applySmartRtlText(tvVideoRange);
+        tvVideoRange.setPadding(0, Math.round(12 * d), 0, Math.round(6 * d));
         card.addView(tvVideoRange);
 
         rangeTrimView = new RangeWaveformTrimView(this);
@@ -276,23 +339,18 @@ public class VideoCutterActivity extends AppCompatActivity {
         tvCompressionEstimate = new TextView(this);
         tvCompressionEstimate.setText("בחר סרטון כדי לראות חיסכון משוער במשקל");
         tvCompressionEstimate.setTextColor(accent);
-        tvCompressionEstimate.setTextSize(12.5f);
+        tvCompressionEstimate.setTextSize(ThemeHelper.spScaled(this, 12.5f));
         tvCompressionEstimate.setTypeface(Typeface.DEFAULT_BOLD);
+        ThemeHelper.applySmartRtlText(tvCompressionEstimate);
         tvCompressionEstimate.setPadding(0, 8, 0, 4);
         card.addView(tvCompressionEstimate);
 
-        btnCutVideo = createButton("חתוך וייצא סרטון לתיקיית הסרטונים", Color.parseColor("#0284C7"), v -> executeVideoCut());
+        btnCutVideo = createButton(getString(R.string.cutter_cut_video_btn), theme, true, v -> executeVideoCut());
         btnCutVideo.setEnabled(false);
+        btnCutVideo.setAlpha(0.55f);
         card.addView(btnCutVideo);
 
-        btnOpenProEditor = ThemedDialogHelper.createThemedButton(this, "עורך וידאו מלא (סיבוב / מהירות / GIF)", theme, false, false);
-        LinearLayout.LayoutParams proLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        proLp.topMargin = 14;
-        btnOpenProEditor.setLayoutParams(proLp);
-        btnOpenProEditor.setEnabled(false);
-        btnOpenProEditor.setAlpha(0.55f);
-        btnOpenProEditor.setOnClickListener(v -> {
+        btnOpenProEditor = createButton(getString(R.string.cutter_pro_editor_btn), theme, false, v -> {
             if (resolvedSourceFile != null && resolvedSourceFile.exists()) {
                 Intent ei = new Intent(this, ProVideoEditorActivity.class);
                 ei.putExtra(ProVideoEditorActivity.EXTRA_VIDEO_PATH, resolvedSourceFile.getAbsolutePath());
@@ -301,9 +359,11 @@ public class VideoCutterActivity extends AppCompatActivity {
                 Toast.makeText(this, "בחר סרטון מהמכשיר כדי לפתוח בעורך המלא", Toast.LENGTH_SHORT).show();
             }
         });
+        btnOpenProEditor.setEnabled(false);
+        btnOpenProEditor.setAlpha(0.55f);
         card.addView(btnOpenProEditor);
 
-        btnShareCutVideo = createButton("שיתוף הסרטון שנחתך", Color.parseColor("#0D9488"), v -> {
+        btnShareCutVideo = createButton("שיתוף הסרטון שנחתך", theme, false, v -> {
             if (lastCutVideoFile != null && lastCutVideoFile.exists()) {
                 shareVideoFile(lastCutVideoFile);
             } else {
@@ -315,7 +375,7 @@ public class VideoCutterActivity extends AppCompatActivity {
         card.addView(btnShareCutVideo);
 
         body.addView(card);
-        scroll.addView(body);
+        scroll.addView(scrollHost);
         root.addView(scroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         setContentView(root);
@@ -357,28 +417,26 @@ public class VideoCutterActivity extends AppCompatActivity {
                 : 0;
         String origStr = StorageUtils.formatSize(origBytes);
         String estStr = StorageUtils.formatSize(estBytes);
-        tvCompressionEstimate.setText(selectedPreset == VideoCompressor.QualityPreset.ORIGINAL
-                ? ("משקל מקורי: " + origStr + "  •  ייצוא מהיר ללא דחיסה (~" + estStr + ")")
-                : ("משקל מקורי: " + origStr + "  •  אחרי הפחתה: ~" + estStr + " (חיסכון " + savedPct + "%)"));
+        tvCompressionEstimate.setText(ThemeHelper.formatBidiRtlText(
+                selectedPreset == VideoCompressor.QualityPreset.ORIGINAL
+                        ? ("משקל מקורי: " + origStr + "  •  ייצוא מהיר ללא דחיסה (~" + estStr + ")")
+                        : ("משקל מקורי: " + origStr + "  •  אחרי הפחתה: ~" + estStr + " (חיסכון " + savedPct + "%)")));
     }
 
-    private Button createButton(String text, int bgColor, View.OnClickListener l) {
-        Button b = new Button(this);
-        b.setText(text);
-        b.setAllCaps(false);
-        b.setTextColor(Color.WHITE);
-        b.setTypeface(Typeface.DEFAULT_BOLD);
-        GradientDrawable shape = new GradientDrawable();
-        shape.setCornerRadius(18f);
-        shape.setColor(bgColor);
-        b.setBackground(shape);
+    private Button createButton(String text, int theme, boolean primary, View.OnClickListener l) {
+        Button b = ThemedDialogHelper.createThemedButton(this, text, theme, primary, false);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.topMargin = 16;
+        lp.topMargin = ThemeHelper.dpScaled(this, 10);
         b.setLayoutParams(lp);
-        b.setPadding(22, 22, 22, 22);
         b.setOnClickListener(l);
         return b;
+    }
+
+    private void syncPreviewToggleIcon() {
+        if (btnPreviewToggle == null) return;
+        boolean playing = previewPlayer != null && previewPlayer.isPlaying();
+        btnPreviewToggle.setImageResource(playing ? R.drawable.ic_pause : R.drawable.ic_play);
     }
 
     @Override
@@ -413,53 +471,60 @@ public class VideoCutterActivity extends AppCompatActivity {
     }
 
     private void loadSelectedVideo(Uri uri, String displayName, @Nullable File directFile) {
+        if (uri == null) return;
+        final int gen = loadGeneration.incrementAndGet();
         releasePreviewPlayer();
         cleanupTempCacheCopy();
-        resolvedDisplayName = displayName != null ? displayName : "";
+        resolvedDisplayName = (displayName != null && !displayName.trim().isEmpty()) ? displayName : "video.mp4";
         resolvedSourceFile = directFile;
         durationMs = 0L;
         startMs = 0L;
         endMs = 0L;
         previewAudioDisabled = false;
+        if (btnPreviewToggle != null) btnPreviewToggle.setVisibility(View.GONE);
         isMtsOrTsSource = MpegTsNormalizer.isLikelyMpegTsName(resolvedDisplayName)
                 || (directFile != null && MpegTsNormalizer.detectTsLayoutCached(directFile).packetStride > 0);
 
-        tvSelectedVideo.setText("טוען סרטון: " + resolvedDisplayName);
+        tvSelectedVideo.setText(ThemeHelper.formatBidiRtlText("טוען סרטון: " + resolvedDisplayName));
         btnCutVideo.setEnabled(false);
+        btnCutVideo.setAlpha(0.55f);
         rangeTrimView.setEnabled(false);
 
         executor.execute(() -> {
             try {
                 File usableFile = directFile;
                 if (usableFile == null && "content".equalsIgnoreCase(uri.getScheme())) {
-                    // אם מדובר ב-content:// של קובץ MTS/TS (או שהמערכת אינה חושפת נתיב ישיר), מעתיקים למטמון זמני לגישה ישירה
-                    if (MpegTsNormalizer.isLikelyMpegTsName(resolvedDisplayName) || looksLikeMtsHeader(uri)) {
-                        String ext = resolvedDisplayName.contains(".")
-                                ? resolvedDisplayName.substring(resolvedDisplayName.lastIndexOf('.'))
-                                : ".mts";
-                        File cached = new File(getCacheDir(), "ts_cut_src_" + System.currentTimeMillis() + ext);
-                        try (InputStream in = getContentResolver().openInputStream(uri);
-                             FileOutputStream out = new FileOutputStream(cached)) {
-                            if (in != null) {
-                                byte[] buf = new byte[65536];
-                                int r;
-                                while ((r = in.read(buf)) > 0) {
-                                    out.write(buf, 0, r);
+                    String ext = resolvedDisplayName.contains(".")
+                            ? resolvedDisplayName.substring(resolvedDisplayName.lastIndexOf('.'))
+                            : (looksLikeMtsHeader(uri) ? ".mts" : ".mp4");
+                    if (ext.length() > 10 || ext.contains("/")) ext = ".mp4";
+                    File cached = new File(getCacheDir(), "cut_src_" + System.currentTimeMillis() + ext);
+                    try (InputStream in = getContentResolver().openInputStream(uri);
+                         FileOutputStream out = new FileOutputStream(cached)) {
+                        if (in != null) {
+                            byte[] buf = new byte[65536];
+                            int r;
+                            while ((r = in.read(buf)) > 0) {
+                                if (gen != loadGeneration.get()) {
+                                    out.close();
+                                    cached.delete();
+                                    return;
                                 }
+                                out.write(buf, 0, r);
                             }
                         }
-                        if (cached.exists() && cached.length() > 0L) {
-                            tempCopiedCacheFile = cached;
-                            usableFile = cached;
-                        }
+                    }
+                    if (cached.exists() && cached.length() > 0L) {
+                        tempCopiedCacheFile = cached;
+                        usableFile = cached;
                     }
                 }
 
-                resolvedSourceFile = usableFile;
-                if (usableFile != null) {
-                    isMtsOrTsSource = MpegTsNormalizer.isLikelyMpegTsName(resolvedDisplayName)
-                            || MpegTsNormalizer.detectTsLayoutCached(usableFile).packetStride > 0;
-                }
+                if (gen != loadGeneration.get()) return;
+
+                final boolean mtsFlag = (usableFile != null && (MpegTsNormalizer.isLikelyMpegTsName(resolvedDisplayName)
+                        || MpegTsNormalizer.detectTsLayoutCached(usableFile).packetStride > 0))
+                        || MpegTsNormalizer.isLikelyMpegTsName(resolvedDisplayName);
 
                 long resolvedDur = 0L;
                 if (usableFile != null) {
@@ -474,7 +539,7 @@ public class VideoCutterActivity extends AppCompatActivity {
                         try { mmr.release(); } catch (Throwable ignored) {}
                         if (tsDs != null) try { tsDs.close(); } catch (Throwable ignored) {}
                     }
-                    if (resolvedDur <= 0L && isMtsOrTsSource) {
+                    if (resolvedDur <= 0L && mtsFlag) {
                         resolvedDur = MpegTsNormalizer.extractTsDurationMs(usableFile);
                     }
                 } else {
@@ -492,14 +557,21 @@ public class VideoCutterActivity extends AppCompatActivity {
                 final long finalDur = resolvedDur;
                 final File finalUsable = usableFile;
                 runOnUiThread(() -> {
+                    if (gen != loadGeneration.get() || isFinishing() || isDestroyed()) return;
+                    resolvedSourceFile = finalUsable;
+                    isMtsOrTsSource = mtsFlag;
                     if (finalUsable != null) {
                         selectedVideoUri = Uri.fromFile(finalUsable);
                     }
                     applyLoadedDuration(finalDur);
                     startPreviewExoPlayer(false);
                 });
-            } catch (Exception e) {
-                runOnUiThread(() -> Toast.makeText(this, "שגיאה בטעינת הסרטון: " + e.getMessage(), Toast.LENGTH_LONG).show());
+            } catch (Throwable e) {
+                runOnUiThread(() -> {
+                    if (gen != loadGeneration.get() || isFinishing() || isDestroyed()) return;
+                    tvSelectedVideo.setText("שגיאה בטעינת הסרטון");
+                    Toast.makeText(this, "שגיאה בטעינת הסרטון: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                });
             }
         });
     }
@@ -530,8 +602,13 @@ public class VideoCutterActivity extends AppCompatActivity {
             rangeTrimView.setEnabled(true);
             rangeTrimView.setDurationAndRange(durationMs, startMs, endMs);
             btnCutVideo.setEnabled(true);
+            btnCutVideo.setAlpha(1.0f);
             tvVideoRange.setText(String.format(Locale.US, "התחלה: 00:00  •  סיום: %02d:%02d",
                     (endMs / 1000) / 60, (endMs / 1000) % 60));
+        }
+        if (btnPreviewToggle != null) {
+            btnPreviewToggle.setVisibility(View.VISIBLE);
+            syncPreviewToggleIcon();
         }
         boolean canProEdit = resolvedSourceFile != null && resolvedSourceFile.exists();
         if (btnOpenProEditor != null) {
@@ -539,7 +616,8 @@ public class VideoCutterActivity extends AppCompatActivity {
             btnOpenProEditor.setAlpha(canProEdit ? 1.0f : 0.55f);
         }
         updateCompressionEstimateLabel();
-        tvSelectedVideo.setText("סרטון נבחר: " + resolvedDisplayName + (isMtsOrTsSource ? " (MTS/TS)" : ""));
+        tvSelectedVideo.setText(ThemeHelper.formatBidiRtlText(
+                "סרטון נבחר: " + resolvedDisplayName + (isMtsOrTsSource ? " (MTS/TS)" : "")));
     }
 
     @OptIn(markerClass = UnstableApi.class)
@@ -596,6 +674,12 @@ public class VideoCutterActivity extends AppCompatActivity {
                             applyLoadedDuration(d);
                         }
                     }
+                    syncPreviewToggleIcon();
+                }
+
+                @Override
+                public void onIsPlayingChanged(boolean isPlaying) {
+                    syncPreviewToggleIcon();
                 }
 
                 @Override
@@ -614,6 +698,7 @@ public class VideoCutterActivity extends AppCompatActivity {
             previewPlayer.setMediaItem(item.build());
             previewPlayer.prepare();
             previewPlayer.play();
+            syncPreviewToggleIcon();
         } catch (Throwable ignored) {
         }
     }
@@ -665,7 +750,7 @@ public class VideoCutterActivity extends AppCompatActivity {
             if (compress) {
                 File tempSrcCopy = null;
                 File tempRemuxMp4 = null;
-                try {
+                try (OperationProgressHelper.ThreadScope ignored = progress.bindWorkerThread()) {
                     File compressInput = resolvedSourceFile;
                     long compStartUs = startUs;
                     long compEndUs = endUs == Long.MAX_VALUE
@@ -680,7 +765,10 @@ public class VideoCutterActivity extends AppCompatActivity {
                             if (in == null) throw new IllegalStateException("לא ניתן לקרוא את קובץ המקור");
                             byte[] buf = new byte[65536];
                             int r;
-                            while ((r = in.read(buf)) > 0) out.write(buf, 0, r);
+                            while ((r = in.read(buf)) > 0) {
+                                OperationProgressHelper.throwIfCancelled();
+                                out.write(buf, 0, r);
+                            }
                         }
                         compressInput = tempSrcCopy;
                     }
@@ -746,10 +834,11 @@ public class VideoCutterActivity extends AppCompatActivity {
                 } catch (Exception e) {
                     progress.finish();
                     if (outFile.exists()) outFile.delete();
+                    final boolean cancelled = OperationProgressHelper.isCancellationException(e);
                     runOnUiThread(() -> {
                         btnCutVideo.setText("חתוך וייצא סרטון לתיקיית הסרטונים");
                         btnCutVideo.setEnabled(true);
-                        Toast.makeText(this, "שגיאה בהפחתת משקל הווידאו: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                        Toast.makeText(this, cancelled ? "הפעולה בוטלה" : ("שגיאה בהפחתת משקל הווידאו: " + e.getMessage()), Toast.LENGTH_LONG).show();
                     });
                 } finally {
                     if (tempRemuxMp4 != null && tempRemuxMp4.exists()) tempRemuxMp4.delete();
@@ -759,7 +848,7 @@ public class VideoCutterActivity extends AppCompatActivity {
             }
 
             if (isMtsOrTsSource && resolvedSourceFile != null && resolvedSourceFile.isFile()) {
-                try {
+                try (OperationProgressHelper.ThreadScope ignored = progress.bindWorkerThread()) {
                     TsToMp4Remuxer.RemuxResult res = TsToMp4Remuxer.remuxToMp4(
                             resolvedSourceFile,
                             outFile,
@@ -795,10 +884,11 @@ public class VideoCutterActivity extends AppCompatActivity {
                 } catch (Exception e) {
                     progress.finish();
                     if (outFile.exists()) outFile.delete();
+                    final boolean cancelled = OperationProgressHelper.isCancellationException(e);
                     runOnUiThread(() -> {
                         btnCutVideo.setText("חתוך וייצא סרטון לתיקיית הסרטונים");
                         btnCutVideo.setEnabled(true);
-                        Toast.makeText(this, "שגיאה בחיתוך MTS: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                        Toast.makeText(this, cancelled ? "חיתוך הווידאו בוטל" : ("שגיאה בחיתוך MTS: " + e.getMessage()), Toast.LENGTH_LONG).show();
                     });
                 }
                 return;
@@ -806,7 +896,7 @@ public class VideoCutterActivity extends AppCompatActivity {
 
             MediaExtractor extractor = new MediaExtractor();
             MediaMuxer muxer = null;
-            try {
+            try (OperationProgressHelper.ThreadScope ignored = progress.bindWorkerThread()) {
                 extractor.setDataSource(this, selectedVideoUri, null);
                 int trackCount = extractor.getTrackCount();
 
@@ -825,7 +915,7 @@ public class VideoCutterActivity extends AppCompatActivity {
                             if (format.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE)) {
                                 maxBufferSize = Math.max(maxBufferSize, format.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE));
                             }
-                        } catch (Throwable ignored) {
+                        } catch (Throwable trackErr) {
                             extractor.unselectTrack(i);
                         }
                     }
@@ -841,6 +931,7 @@ public class VideoCutterActivity extends AppCompatActivity {
                 int lastPct = -1;
 
                 while (true) {
+                    OperationProgressHelper.throwIfCancelled();
                     int sampleSize = extractor.readSampleData(buffer, 0);
                     if (sampleSize < 0) break;
                     long sampleTime = extractor.getSampleTime();
@@ -888,9 +979,10 @@ public class VideoCutterActivity extends AppCompatActivity {
             } catch (Exception e) {
                 progress.finish();
                 if (outFile.exists()) outFile.delete();
+                final boolean cancelled = OperationProgressHelper.isCancellationException(e);
                 runOnUiThread(() -> {
                     btnCutVideo.setEnabled(true);
-                    Toast.makeText(this, "שגיאה בחיתוך וידאו: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                    Toast.makeText(this, cancelled ? "חיתוך הווידאו בוטל" : ("שגיאה בחיתוך וידאו: " + e.getMessage()), Toast.LENGTH_LONG).show();
                 });
             } finally {
                 try { extractor.release(); } catch (Exception ignored) {}

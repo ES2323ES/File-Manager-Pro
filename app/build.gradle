@@ -10,8 +10,8 @@ android {
         applicationId "com.aishhatorah.filemanagerpro"
         minSdk 26
         targetSdk 34
-        versionCode 37
-        versionName "0.3.7"
+        versionCode 43
+        versionName "0.3.87"
     }
 
     signingConfigs {
@@ -75,3 +75,24 @@ dependencies {
 
     testImplementation 'junit:junit:4.13.2'
 }
+
+tasks.register('generateChangelogAssets') {
+    inputs.file(rootProject.file('CHANGELOG.md'))
+    inputs.file(rootProject.file('scripts/changelog_tool.py'))
+    outputs.file(file('src/main/assets/changelog.json'))
+    doLast {
+        def scriptFile = rootProject.file('scripts/changelog_tool.py')
+        if (scriptFile.exists()) {
+            def proc = ['python3', scriptFile.absolutePath, '--validate', '--generate-assets'].execute(null, rootProject.projectDir)
+            def out = new StringBuilder()
+            def err = new StringBuilder()
+            proc.consumeProcessOutput(out, err)
+            int exit = proc.waitFor()
+            if (exit != 0) {
+                throw new GradleException("changelog_tool.py failed (exit ${exit}): ${err}")
+            }
+        }
+    }
+}
+
+preBuild.dependsOn(generateChangelogAssets)

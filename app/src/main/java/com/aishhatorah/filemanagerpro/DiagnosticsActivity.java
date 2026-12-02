@@ -1,24 +1,36 @@
 package com.aishhatorah.filemanagerpro;
 
+import android.annotation.SuppressLint;
 import android.app.AlertDialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
 import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
+import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.ImageButton;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.content.FileProvider;
 import androidx.core.graphics.ColorUtils;
 
 import java.io.File;
@@ -74,28 +86,37 @@ public class DiagnosticsActivity extends AppCompatActivity {
         ThemeHelper.applyWallpaperBackdrop(this, root, theme);
 
         // כותרת מעוגלת כלפי מעלה כמו מסך הבית
+        boolean compact = ThemeHelper.isCompactLandscape(this) || ThemeHelper.isSmallScreen(this);
         LinearLayout topBar = new LinearLayout(this);
         topBar.setOrientation(LinearLayout.HORIZONTAL);
         topBar.setGravity(Gravity.CENTER_VERTICAL);
-        topBar.setPadding(dp(10), dp(8), dp(12), dp(10));
+        topBar.setPadding(dp(compact ? 6 : 10), dp(compact ? 5 : 8), dp(compact ? 8 : 12), dp(compact ? 6 : 10));
         ThemeHelper.applyCurvedHeaderStyle(this, topBar, theme);
 
         ImageButton btnBack = ThemeHelper.createBorderlessSvgButton(
-                this, R.drawable.ic_arrow_back, accent, "חזרה", 40, 8, v -> finish());
+                this, R.drawable.ic_arrow_back, accent, "חזרה", compact ? 36 : 40, compact ? 6 : 8, v -> finish());
         topBar.addView(btnBack);
 
         TextView tvTitle = new TextView(this);
         tvTitle.setText("יומן שגיאות");
         tvTitle.setTextColor(textPrimary);
-        tvTitle.setTextSize(ThemeHelper.spScaled(this, 17f));
+        tvTitle.setTextSize(ThemeHelper.spScaled(this, compact ? 15f : 17f));
         tvTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        tvTitle.setMaxLines(1);
+        tvTitle.setEllipsize(TextUtils.TruncateAt.END);
+        ThemeHelper.applySmartRtlText(tvTitle);
         LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        tLp.setMarginStart(dp(6));
+        tLp.setMarginStart(dp(4));
         topBar.addView(tvTitle, tLp);
+
+        ImageButton btnExport = ThemeHelper.createBorderlessSvgButton(
+                this, R.drawable.ic_export, accent, "ייצוא לוגים", compact ? 34 : 38, compact ? 6 : 8,
+                v -> exportLogsAndNotify());
+        topBar.addView(btnExport);
 
         int clearTint = dark ? Color.parseColor("#F87171") : Color.parseColor("#DC2626");
         ImageButton btnClear = ThemeHelper.createBorderlessSvgButton(
-                this, R.drawable.ic_delete, clearTint, "נקה יומן", 38, 8, v -> {
+                this, R.drawable.ic_delete, clearTint, "נקה יומן", compact ? 34 : 38, compact ? 6 : 8, v -> {
                     AppLogger.clearAllLogs(this);
                     renderLogs();
                     Toast.makeText(this, "היומן נוקה", Toast.LENGTH_SHORT).show();
@@ -105,7 +126,7 @@ public class DiagnosticsActivity extends AppCompatActivity {
         Button btnReport = new Button(this);
         btnReport.setText("דיווח");
         btnReport.setAllCaps(false);
-        btnReport.setTextSize(ThemeHelper.spScaled(this, 13f));
+        btnReport.setTextSize(ThemeHelper.spScaled(this, compact ? 12f : 13f));
         btnReport.setTypeface(Typeface.DEFAULT_BOLD);
         btnReport.setTextColor(theme == PrefsManager.THEME_NEON ? Color.parseColor("#04101A") : Color.WHITE);
         GradientDrawable reportBg = new GradientDrawable();
@@ -115,7 +136,7 @@ public class DiagnosticsActivity extends AppCompatActivity {
         btnReport.setStateListAnimator(null);
         btnReport.setMinHeight(0);
         btnReport.setMinimumHeight(0);
-        btnReport.setPadding(dp(14), dp(7), dp(14), dp(7));
+        btnReport.setPadding(dp(compact ? 10 : 14), dp(compact ? 5 : 7), dp(compact ? 10 : 14), dp(compact ? 5 : 7));
         LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         rLp.setMarginStart(dp(4));
@@ -270,23 +291,70 @@ public class DiagnosticsActivity extends AppCompatActivity {
         card.setBackground(shape);
 
         TextView tvMeta = new TextView(this);
-        tvMeta.setText(e.level + "  •  " + e.tag + "  •  " + e.timeDisplay);
+        tvMeta.setText(ThemeHelper.formatBidiRtlText(e.level + "  •  " + e.tag + "  •  " + e.timeDisplay));
         tvMeta.setTextColor(badgeColor);
         tvMeta.setTextSize(ThemeHelper.spScaled(this, 11.5f));
         tvMeta.setTypeface(Typeface.DEFAULT_BOLD);
+        ThemeHelper.applySmartRtlText(tvMeta);
         card.addView(tvMeta);
 
         TextView tvMsg = new TextView(this);
-        tvMsg.setText(e.message);
+        tvMsg.setText(ThemeHelper.formatBidiRtlText(e.message));
         tvMsg.setTextColor(textPrimary);
         tvMsg.setTextSize(ThemeHelper.spScaled(this, 12.8f));
         tvMsg.setPadding(0, dp(3), 0, 0);
+        ThemeHelper.applySmartRtlText(tvMsg);
         card.addView(tvMsg);
 
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.bottomMargin = dp(6);
         logListContainer.addView(card, lp);
+    }
+
+    private void exportLogsAndNotify() {
+        new Thread(() -> {
+            try {
+                File exported = AppLogger.exportLogsToFile(this);
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    String pathMsg = "קובץ הלוגים נשמר בהצלחה:\n" + exported.getAbsolutePath()
+                            + "\n\nפרטים רגישים (מיילים, טוקנים ונתיבים פרטיים) הוסרו אוטומטית.";
+                    ThemedDialogHelper.showCustomDialog(
+                            this,
+                            "ייצוא לוגים הושלם",
+                            pathMsg,
+                            null,
+                            "שתף קובץ",
+                            () -> shareExportedLogFile(exported),
+                            "סגור",
+                            null,
+                            true
+                    );
+                });
+            } catch (Exception ex) {
+                runOnUiThread(() -> Toast.makeText(
+                        this,
+                        ThemeHelper.formatBidiRtlText("שגיאה בייצוא הלוגים: " + ex.getMessage()),
+                        Toast.LENGTH_LONG
+                ).show());
+            }
+        }).start();
+    }
+
+    private void shareExportedLogFile(File file) {
+        if (file == null || !file.exists()) return;
+        try {
+            Uri uri = FileProvider.getUriForFile(this, getPackageName() + ".fileprovider", file);
+            Intent share = new Intent(Intent.ACTION_SEND);
+            share.setType("text/plain");
+            share.putExtra(Intent.EXTRA_STREAM, uri);
+            share.putExtra(Intent.EXTRA_SUBJECT, "File Manager Pro Logs");
+            share.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivity(Intent.createChooser(share, "שתף קובץ לוגים"));
+        } catch (Exception ex) {
+            Toast.makeText(this, "לא ניתן לשתף את הקובץ: " + ex.getMessage(), Toast.LENGTH_SHORT).show();
+        }
     }
 
     private void showGitHubIssueWizard() {
@@ -443,26 +511,24 @@ public class DiagnosticsActivity extends AppCompatActivity {
                     + AppLogger.buildDeviceSummary(this)
                     + (safeLog.length() > 0 ? "\n\n### Redacted Recent Logs\n```\n" + safeLog + "```" : "");
 
-            ThemedDialogHelper.showCustomDialog(
+            ThemedDialogHelper.showThemedMenu(
                     this,
-                    "שליחה דרך GitHub",
-                    "לצורך שליחת הדיווח ב-GitHub ייפתח דף בדפדפן החיצוני במכשיר.",
-                    null,
-                    "המשך",
-                    () -> {
-                        dialog.dismiss();
-                        try {
-                            String url = "https://github.com/" + PrefsManager.FIXED_GITHUB_REPO + "/issues/new?title="
-                                    + URLEncoder.encode(fullTitle, StandardCharsets.UTF_8.name())
-                                    + "&body=" + URLEncoder.encode(issueBody, StandardCharsets.UTF_8.name());
-                            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
-                        } catch (Exception ex) {
-                            Toast.makeText(this, "לא ניתן לפתוח דפדפן: " + ex.getMessage(), Toast.LENGTH_SHORT).show();
+                    btnSend,
+                    "אופן שליחת הדיווח",
+                    "בחר שליחה ישירה באפליקציה או שיתוף/העתקה ללא צורך בחשבון GitHub:",
+                    java.util.Arrays.asList(
+                            getString(R.string.diagnostics_report_inapp),
+                            getString(R.string.diagnostics_report_accountless)
+                    ),
+                    choice -> {
+                        if (choice == 0) {
+                            dialog.dismiss();
+                            openInAppGitHubIssueDialog(fullTitle, issueBody);
+                        } else {
+                            dialog.dismiss();
+                            openAccountlessShareDialog(fullTitle, issueBody);
                         }
-                    },
-                    "חזור",
-                    null,
-                    false
+                    }
             );
         });
         btnRow.addView(btnSend);
@@ -471,5 +537,133 @@ public class DiagnosticsActivity extends AppCompatActivity {
         scroll.addView(outer);
         dialog.show();
         ThemedDialogHelper.applyResponsiveDialogWindow(this, dialog);
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private void openInAppGitHubIssueDialog(String fullTitle, String issueBody) {
+        String issueUrl;
+        try {
+            issueUrl = "https://github.com/" + PrefsManager.FIXED_GITHUB_REPO + "/issues/new?title="
+                    + URLEncoder.encode(fullTitle, StandardCharsets.UTF_8.name())
+                    + "&body=" + URLEncoder.encode(issueBody, StandardCharsets.UTF_8.name());
+        } catch (Exception ex) {
+            Toast.makeText(this, "שגיאה ביצירת כתובת הדיווח", Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        card.setPadding(dp(12), dp(12), dp(12), dp(12));
+        card.setBackground(ThemeHelper.createGlassCardBackground(this, theme, 20f, true, true));
+
+        LinearLayout hdr = new LinearLayout(this);
+        hdr.setOrientation(LinearLayout.HORIZONTAL);
+        hdr.setGravity(Gravity.CENTER_VERTICAL);
+        hdr.setPadding(dp(4), 0, dp(4), dp(8));
+
+        TextView tvHdr = new TextView(this);
+        tvHdr.setText(R.string.diagnostics_report_inapp);
+        tvHdr.setTextColor(textPrimary);
+        tvHdr.setTextSize(ThemeHelper.spScaled(this, 14f));
+        tvHdr.setTypeface(Typeface.DEFAULT_BOLD);
+        hdr.addView(tvHdr, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        ProgressBar pb = new ProgressBar(this);
+        pb.setIndeterminate(true);
+        LinearLayout.LayoutParams pbLp = new LinearLayout.LayoutParams(dp(20), dp(20));
+        pbLp.setMarginEnd(dp(8));
+        hdr.addView(pb, pbLp);
+
+        final AlertDialog[] dlgRef = new AlertDialog[1];
+        ImageButton btnX = ThemeHelper.createBorderlessSvgButton(
+                this, R.drawable.ic_close, textSecondary, getString(R.string.btn_close), 34, 6,
+                v -> {
+                    if (dlgRef[0] != null) dlgRef[0].dismiss();
+                });
+        hdr.addView(btnX);
+        card.addView(hdr);
+
+        WebView web = new WebView(this);
+        WebSettings ws = web.getSettings();
+        ws.setJavaScriptEnabled(true);
+        ws.setDomStorageEnabled(true);
+        ws.setAllowFileAccess(false);
+        ws.setAllowContentAccess(false);
+        ws.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+
+        web.setWebViewClient(new WebViewClient() {
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                pb.setVisibility(View.GONE);
+            }
+
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                Uri uri = request != null ? request.getUrl() : null;
+                if (uri != null && GitHubTrustHelper.isAllowedGitHubHttpsUrl(uri.toString())) {
+                    return false;
+                }
+                Toast.makeText(DiagnosticsActivity.this, "ניווט מחוץ ל-GitHub נחסם מטעמי אבטחה", Toast.LENGTH_SHORT).show();
+                return true;
+            }
+        });
+
+        int h = Math.round(getResources().getDisplayMetrics().heightPixels * 0.70f);
+        card.addView(web, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, h));
+
+        AlertDialog webDlg = new AlertDialog.Builder(this).setView(card).create();
+        dlgRef[0] = webDlg;
+        if (webDlg.getWindow() != null) {
+            webDlg.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        }
+        webDlg.setOnDismissListener(d -> {
+            web.stopLoading();
+            web.destroy();
+        });
+        webDlg.show();
+        ThemedDialogHelper.applyResponsiveDialogWindow(this, webDlg);
+        web.loadUrl(issueUrl);
+    }
+
+    private void openAccountlessShareDialog(String fullTitle, String issueBody) {
+        String formattedReport = "# " + fullTitle + "\n\n" + issueBody;
+
+        TextView tvPreview = new TextView(this);
+        tvPreview.setText(formattedReport);
+        tvPreview.setTextColor(textSecondary);
+        tvPreview.setTextSize(ThemeHelper.spScaled(this, 12f));
+        tvPreview.setTextDirection(View.TEXT_DIRECTION_LTR);
+        tvPreview.setTypeface(Typeface.MONOSPACE);
+        tvPreview.setPadding(dp(10), dp(8), dp(10), dp(8));
+        tvPreview.setBackground(ThemeHelper.createGlassCardBackground(this, theme, 12f, false, false));
+
+        ScrollView sv = new ScrollView(this);
+        sv.addView(tvPreview);
+        sv.setLayoutParams(new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(220)));
+
+        ThemedDialogHelper.showCustomDialog(
+                this,
+                getString(R.string.diagnostics_report_accountless),
+                "הדוח המלא עבר סינון פרטיות. ניתן להעתיק ללוח או לשלוח דרך כל אפליקציית שיתוף / מייל:",
+                sv,
+                getString(R.string.btn_share),
+                () -> {
+                    Intent send = new Intent(Intent.ACTION_SEND);
+                    send.setType("text/plain");
+                    send.putExtra(Intent.EXTRA_SUBJECT, fullTitle);
+                    send.putExtra(Intent.EXTRA_TEXT, formattedReport);
+                    startActivity(Intent.createChooser(send, getString(R.string.diagnostics_report_accountless)));
+                },
+                "העתק ללוח",
+                () -> {
+                    ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                    if (cm != null) {
+                        cm.setPrimaryClip(ClipData.newPlainText("FileManagerProReport", formattedReport));
+                        Toast.makeText(this, "הדוח הועתק ללוח בהצלחה", Toast.LENGTH_SHORT).show();
+                    }
+                },
+                false
+        );
     }
 }

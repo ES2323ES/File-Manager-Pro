@@ -757,22 +757,62 @@ public class ThemeHelper {
 
     public static void applySwitchTint(Context context, Switch sw, int theme) {
         if (sw == null) return;
+        float d = context.getResources().getDisplayMetrics().density;
         int accent = getAccentColor(context, theme);
         boolean dark = isDarkSurface(context, theme);
-        int offThumb = dark ? Color.parseColor("#CBD5E1") : Color.parseColor("#F8FAFC");
-        int offTrack = dark ? Color.parseColor("#475569") : Color.parseColor("#94A3B8");
-        int onTrack = ColorUtils.setAlphaComponent(accent, 115);
 
-        int[][] states = new int[][]{
-                new int[]{android.R.attr.state_checked},
-                new int[]{}
-        };
-        ColorStateList thumbList = new ColorStateList(states, new int[]{accent, offThumb});
-        ColorStateList trackList = new ColorStateList(states, new int[]{onTrack, offTrack});
-        sw.setThumbTintList(thumbList);
-        sw.setTrackTintList(trackList);
-        sw.setThumbTintMode(PorterDuff.Mode.SRC_IN);
-        sw.setTrackTintMode(PorterDuff.Mode.SRC_IN);
+        // מסלול אליפטי גדול ומודרני המכיל בתוכו את העיגול במלואו
+        int trackW = Math.max(46, Math.round(52f * d));
+        int trackH = Math.max(26, Math.round(30f * d));
+        int thumbDia = Math.max(18, Math.round(20f * d));
+        int inset = Math.max(4, (trackH - thumbDia) / 2);
+
+        GradientDrawable trackOn = new GradientDrawable();
+        trackOn.setShape(GradientDrawable.RECTANGLE);
+        trackOn.setCornerRadius(999f);
+        trackOn.setSize(trackW, trackH);
+        trackOn.setColor(accent);
+        trackOn.setStroke(Math.max(1, Math.round(1.0f * d)), ColorUtils.setAlphaComponent(accent, 230));
+
+        GradientDrawable trackOff = new GradientDrawable();
+        trackOff.setShape(GradientDrawable.RECTANGLE);
+        trackOff.setCornerRadius(999f);
+        trackOff.setSize(trackW, trackH);
+        trackOff.setColor(dark ? Color.parseColor("#334155") : Color.parseColor("#CBD5E1"));
+        trackOff.setStroke(Math.max(1, Math.round(1.4f * d)),
+                dark ? Color.parseColor("#64748B") : Color.parseColor("#94A3B8"));
+
+        android.graphics.drawable.StateListDrawable trackStates = new android.graphics.drawable.StateListDrawable();
+        trackStates.addState(new int[]{android.R.attr.state_checked}, trackOn);
+        trackStates.addState(new int[]{}, trackOff);
+
+        GradientDrawable thumbOnDot = new GradientDrawable();
+        thumbOnDot.setShape(GradientDrawable.OVAL);
+        thumbOnDot.setSize(thumbDia, thumbDia);
+        thumbOnDot.setColor(theme == PrefsManager.THEME_NEON ? Color.parseColor("#04101A") : Color.WHITE);
+
+        GradientDrawable thumbOffDot = new GradientDrawable();
+        thumbOffDot.setShape(GradientDrawable.OVAL);
+        thumbOffDot.setSize(thumbDia, thumbDia);
+        thumbOffDot.setColor(dark ? Color.parseColor("#E2E8F0") : Color.WHITE);
+
+        android.graphics.drawable.InsetDrawable thumbOn = new android.graphics.drawable.InsetDrawable(
+                thumbOnDot, inset, inset, inset, inset);
+        android.graphics.drawable.InsetDrawable thumbOff = new android.graphics.drawable.InsetDrawable(
+                thumbOffDot, inset, inset, inset, inset);
+
+        android.graphics.drawable.StateListDrawable thumbStates = new android.graphics.drawable.StateListDrawable();
+        thumbStates.addState(new int[]{android.R.attr.state_checked}, thumbOn);
+        thumbStates.addState(new int[]{}, thumbOff);
+
+        sw.setThumbTintList(null);
+        sw.setTrackTintList(null);
+        sw.setShowText(false);
+        sw.setSplitTrack(false);
+        sw.setThumbTextPadding(0);
+        sw.setSwitchMinWidth(trackW);
+        sw.setTrackDrawable(trackStates);
+        sw.setThumbDrawable(thumbStates);
     }
 
     public static void applySeekBarTint(SeekBar sb, int accent) {
@@ -782,7 +822,7 @@ public class ThemeHelper {
     public static void applySeekBarTint(SeekBar sb, int accent, boolean showTickDots) {
         if (sb == null) return;
         float d = sb.getResources().getDisplayMetrics().density;
-        int trackH = Math.max(5, Math.round(9f * d));
+        int trackH = Math.max(6, Math.round(10.5f * d));
         int trackBgColor = ColorUtils.setAlphaComponent(accent, 65);
 
         sb.setProgressDrawable(new StickSeekTrackDrawable(trackBgColor, accent, trackH, showTickDots, d));
@@ -794,9 +834,9 @@ public class ThemeHelper {
         stickThumb.setShape(GradientDrawable.RECTANGLE);
         stickThumb.setCornerRadius(999f);
         stickThumb.setColor(accent);
-        int rawW = Math.max(6, Math.round(5.8f * d));
+        int rawW = Math.max(6, Math.round(6.2f * d));
         int thumbW = (rawW % 2 == 0) ? rawW : rawW + 1;
-        int thumbH = Math.max(18, Math.round(25f * d));
+        int thumbH = Math.max(20, Math.round(26f * d));
         stickThumb.setSize(thumbW, thumbH);
 
         sb.setThumb(stickThumb);
@@ -857,7 +897,7 @@ public class ThemeHelper {
             }
 
             if (showTickDots && b.width() > 20f * density) {
-                float dotR = Math.max(1.3f, 1.2f * density);
+                float dotR = Math.max(1.3f, 1.25f * density);
                 for (int step = 1; step < 20; step++) {
                     float dx = b.left + b.width() * (step / 20f);
                     canvas.drawCircle(dx, cy, dotR, dx <= fillEnd ? dotFillPaint : dotTrackPaint);
@@ -921,7 +961,7 @@ public class ThemeHelper {
     }
 
     public static float spScaled(Context context, float baseSp) {
-        return baseSp * (context != null ? PrefsManager.getUiScale(context) : 1.0f);
+        return baseSp * (context != null ? PrefsManager.getUiScale(context) : 1.05f);
     }
 
     public static int dpScaled(Context context, int baseDp) {
@@ -929,6 +969,179 @@ public class ThemeHelper {
         float density = context.getResources().getDisplayMetrics().density;
         float scale = PrefsManager.getUiScale(context);
         return Math.round(baseDp * density * Math.max(0.85f, Math.min(1.25f, scale)));
+    }
+
+    public static boolean isCompactLandscape(Context context) {
+        if (context == null) return false;
+        android.util.DisplayMetrics dm = context.getResources().getDisplayMetrics();
+        float d = Math.max(1f, dm.density);
+        float wDp = dm.widthPixels / d;
+        float hDp = dm.heightPixels / d;
+        return wDp > hDp && hDp < 520f;
+    }
+
+    public static boolean isSmallScreen(Context context) {
+        if (context == null) return false;
+        android.util.DisplayMetrics dm = context.getResources().getDisplayMetrics();
+        float d = Math.max(1f, dm.density);
+        float minDp = Math.min(dm.widthPixels, dm.heightPixels) / d;
+        return minDp < 360f;
+    }
+
+    /**
+     * החלת כיוון טקסט RTL חכם על תווית כך שגם טקסט באנגלית או משולב עברית+אנגלית
+     * ייושר לימין בצורה תקינה וללא היפוך סימנים/נתיבים.
+     */
+    public static void applySmartRtlText(android.widget.TextView tv) {
+        if (tv == null) return;
+        tv.setTextDirection(View.TEXT_DIRECTION_RTL);
+        int g = tv.getGravity();
+        int horiz = g & Gravity.HORIZONTAL_GRAVITY_MASK;
+        if (horiz == Gravity.NO_GRAVITY || horiz == Gravity.LEFT) {
+            int vert = g & Gravity.VERTICAL_GRAVITY_MASK;
+            tv.setGravity(Gravity.RIGHT | (vert != 0 ? vert : Gravity.CENTER_VERTICAL));
+            tv.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
+        }
+    }
+
+    /**
+     * עיטוף מקטעי LTR (שמות קבצים באנגלית, נתיבים, סיומות, תאריכים ומידות) בסימני LRI/PDI (\u2066...\u2069)
+     * בתוך מחרוזת RTL: בשמות קבצים בעברית עם סיומת (.mp3 / .tar.gz), הנקודה נשארת צמודה לשם העברי והסיומת
+     * מוצגת מיד אחריה ללא היפוך.
+     */
+    public static String formatBidiRtlText(String raw) {
+        if (raw == null || raw.isEmpty()) return "";
+        if (raw.indexOf('\u2066') >= 0 || raw.indexOf('\u200F') >= 0) {
+            return raw;
+        }
+        StringBuilder out = new StringBuilder(raw.length() + 16);
+        out.append('\u200F');
+        int n = raw.length();
+        int i = 0;
+        while (i < n) {
+            char c = raw.charAt(i);
+            if (isLtrRunStart(raw, i)) {
+                int start = i;
+                while (i < n) {
+                    char cur = raw.charAt(i);
+                    if (isLtrCoreChar(cur)) {
+                        i++;
+                    } else if (cur == ' ' && i + 1 < n && isLtrRunContinuation(raw, i + 1)) {
+                        i++;
+                    } else if (isLtrAttachedPunct(cur) && hasMoreLtrOrDigitAhead(raw, i + 1)) {
+                        i++;
+                    } else if ((cur == ')' || cur == ']' || cur == '\'') && i > start && raw.charAt(i - 1) != ' ') {
+                        int closeIdx = i;
+                        boolean hasOpenInRun = false;
+                        for (int k = start; k < closeIdx; k++) {
+                            if (raw.charAt(k) == '(' || raw.charAt(k) == '[') {
+                                hasOpenInRun = true;
+                                break;
+                            }
+                        }
+                        if (hasOpenInRun) {
+                            i++;
+                        } else {
+                            break;
+                        }
+                    } else {
+                        break;
+                    }
+                }
+                while (i > start && raw.charAt(i - 1) == ' ') {
+                    i--;
+                }
+                out.append('\u2066').append(raw, start, i).append('\u2069');
+            } else {
+                out.append(c);
+                i++;
+            }
+        }
+        return out.toString();
+    }
+
+    private static boolean isAsciiAlphaNum(char c) {
+        return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9');
+    }
+
+    private static boolean isLtrCoreChar(char c) {
+        if (isAsciiAlphaNum(c)) {
+            return true;
+        }
+        return c == '/' || c == '\\' || c == '_' || c == '.' || c == ':' || c == '+' || c == '-' || c == '@' || c == '%';
+    }
+
+    private static boolean isLtrAttachedPunct(char c) {
+        return c == '(' || c == '[' || c == '#' || c == '&' || c == '=' || c == '?' || c == ',';
+    }
+
+    private static boolean isDotStartBoundary(char prev) {
+        return prev == ' ' || prev == '\t' || prev == '\n'
+                || prev == '/' || prev == '\\' || prev == '(' || prev == '['
+                || prev == '"' || prev == '\'' || prev == ':';
+    }
+
+    private static boolean isLtrParenRunStart(String s, int idx) {
+        char open = s.charAt(idx);
+        char close = (open == '(') ? ')' : (open == '[' ? ']' : '\0');
+        if (close == '\0') return false;
+        boolean hasAlnum = false;
+        for (int k = idx + 1; k < s.length(); k++) {
+            char ch = s.charAt(k);
+            if (isHebrewChar(ch)) return false;
+            if (isAsciiAlphaNum(ch)) hasAlnum = true;
+            if (ch == close) {
+                return hasAlnum;
+            }
+            if (!(isLtrCoreChar(ch) || ch == ' ')) {
+                return false;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isLtrRunStart(String s, int idx) {
+        char c = s.charAt(idx);
+        if (isAsciiAlphaNum(c)) {
+            return true;
+        }
+        if ((c == '(' || c == '[') && isLtrParenRunStart(s, idx)) {
+            return true;
+        }
+        if (c == '.' && idx + 1 < s.length()) {
+            // שמירת נקודה מובילה לקובצי-נקודה (כגון .nomedia או /.git), אך לא נקודת סיומת אחרי שם עברי (שיר.mp3)
+            if (idx == 0 || isDotStartBoundary(s.charAt(idx - 1))) {
+                char next = s.charAt(idx + 1);
+                return isAsciiAlphaNum(next) || next == '/';
+            }
+            return false;
+        }
+        if ((c == '/' || c == '~') && idx + 1 < s.length()) {
+            char next = s.charAt(idx + 1);
+            return isLtrCoreChar(next) || (next == '-' || next == '(');
+        }
+        return false;
+    }
+
+    private static boolean isLtrRunContinuation(String s, int idx) {
+        if (idx >= s.length()) return false;
+        char c = s.charAt(idx);
+        return isLtrRunStart(s, idx) || (c == '(' && idx + 1 < s.length() && isLtrCoreChar(s.charAt(idx + 1)));
+    }
+
+    private static boolean hasMoreLtrOrDigitAhead(String s, int idx) {
+        for (int i = idx; i < Math.min(s.length(), idx + 3); i++) {
+            char c = s.charAt(i);
+            if (isAsciiAlphaNum(c) || c == '/') {
+                return true;
+            }
+            if (isHebrewChar(c)) return false;
+        }
+        return false;
+    }
+
+    private static boolean isHebrewChar(char c) {
+        return c >= '\u0590' && c <= '\u05FF';
     }
 
     public static String getThemeNameHe(int theme) {

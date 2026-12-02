@@ -15,8 +15,8 @@ import android.widget.TextView;
 import androidx.appcompat.app.AppCompatActivity;
 
 /**
- * מדריך למשתמש בעיצוב זכוכית אטומה ונוחה לקריאה מעל רקע מטושטש,
- * עם כותרת מעוגלת כלפי מעלה, מקש חזרה באייקון SVG בלבד ומספר גירסה אמיתי.
+ * מדריך למשתמש קליל וברור בעיצוב זכוכית נקייה מעל רקע מותאם,
+ * עם כותרת מיושרת לימין (כולל שם האפליקציה ומספר הגרסה) ומחרוזות מ-strings.xml.
  */
 public class UserGuideActivity extends AppCompatActivity {
 
@@ -35,15 +35,15 @@ public class UserGuideActivity extends AppCompatActivity {
         root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         ThemeHelper.applyWallpaperBackdrop(this, root, theme);
 
-        // כותרת מעוגלת כלפי מעלה ללא תמונת רקע בתוכה
         LinearLayout topBar = new LinearLayout(this);
         topBar.setOrientation(LinearLayout.HORIZONTAL);
+        topBar.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         topBar.setGravity(Gravity.CENTER_VERTICAL);
         topBar.setPadding(dp(10), dp(10), dp(14), dp(12));
         ThemeHelper.applyCurvedHeaderStyle(this, topBar, theme);
 
         ImageButton btnBack = ThemeHelper.createBorderlessSvgButton(
-                this, R.drawable.ic_arrow_back, accent, "חזרה", 40, 8, v -> finish());
+                this, R.drawable.ic_arrow_back, accent, getString(R.string.cd_back_to_about), 40, 8, v -> finish());
         topBar.addView(btnBack);
 
         ImageView heroIcon = new ImageView(this);
@@ -56,60 +56,61 @@ public class UserGuideActivity extends AppCompatActivity {
 
         LinearLayout headerText = new LinearLayout(this);
         headerText.setOrientation(LinearLayout.VERTICAL);
+        headerText.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        headerText.setGravity(Gravity.RIGHT);
 
         TextView tvHeader = new TextView(this);
-        tvHeader.setText("מדריך למשתמש");
+        tvHeader.setText(ThemeHelper.formatBidiRtlText(getString(R.string.user_guide_header_title)));
         tvHeader.setTextSize(ThemeHelper.spScaled(this, 17f));
         tvHeader.setTypeface(Typeface.DEFAULT_BOLD);
         tvHeader.setTextColor(textPrimary);
-        headerText.addView(tvHeader);
+        ThemeHelper.applySmartRtlText(tvHeader);
+        tvHeader.setGravity(Gravity.RIGHT);
+        tvHeader.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
+        headerText.addView(tvHeader, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         TextView tvSub = new TextView(this);
-        tvSub.setText("File Manager Pro " + BuildConfig.VERSION_NAME);
+        tvSub.setText(ThemeHelper.formatBidiRtlText(getString(R.string.app_name) + " " + BuildConfig.VERSION_NAME));
         tvSub.setTextSize(ThemeHelper.spScaled(this, 12.5f));
         tvSub.setTextColor(textSecondary);
-        headerText.addView(tvSub);
+        ThemeHelper.applySmartRtlText(tvSub);
+        tvSub.setGravity(Gravity.RIGHT);
+        tvSub.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
+        headerText.addView(tvSub, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         topBar.addView(headerText, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         root.addView(topBar);
 
         ScrollView mainScroll = new ScrollView(this);
+        LinearLayout bodyOuter = new LinearLayout(this);
+        bodyOuter.setOrientation(LinearLayout.VERTICAL);
+        bodyOuter.setGravity(Gravity.CENTER_HORIZONTAL);
+        bodyOuter.setPadding(dp(14), dp(12), dp(14), dp(24));
+
         LinearLayout body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
-        body.setPadding(dp(14), dp(12), dp(14), dp(24));
+        int screenW = getResources().getDisplayMetrics().widthPixels;
+        int bodyW = ThemeHelper.isCompactLandscape(this)
+                ? Math.min(screenW - dp(28), dp(680))
+                : ViewGroup.LayoutParams.MATCH_PARENT;
+        bodyOuter.addView(body, new LinearLayout.LayoutParams(bodyW, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         addGuideCard(body, theme, textPrimary, accent,
-                "1. ניווט מהיר, כניסה מהירה ו-USB OTG",
-                "• הקש על כל חלק בשורת הנתיב העליונה כדי לקפוץ ישר לתיקיית האב.\n"
-                        + "• כניסה מהירה במסך הבית מחזירה אותך מיידית לתיקייה האחרונה.\n"
-                        + "• בחיבור דיסק-און-קי (USB OTG) תופיע אוטומטית כרטיסייה לגישה ישירה.");
-
+                getString(R.string.guide_sec1_title), getString(R.string.guide_sec1_body));
         addGuideCard(body, theme, textPrimary, accent,
-                "2. תפריט המבורגר, בחירה מרובה, שינוי שם ואפליקציות",
-                "• כל הכלים מרוכזים בכפתור ההמבורגר למעלה: חיפוש, מיון (שם/יצירה/שינוי/גודל/סוג), יצירה, גזירה, העתקה, דחיסה ומחיקה.\n"
-                        + "• בחירה מרובה בלחיצה ארוכה מאפשרת גם שינוי שם אצוותי של קבצים ותיקיות.\n"
-                        + "• קטגוריית אפליקציות מחולקת לקובצי APK מול אפליקציות מותקנות (משתמש/מערכת) עם אפשרות גיבוי וצפייה בקוד המקור.");
-
+                getString(R.string.guide_sec2_title), getString(R.string.guide_sec2_body));
         addGuideCard(body, theme, textPrimary, accent,
-                "3. עורך קוד מתקדם (20+ שפות) וארכיונים מוגני סיסמה",
-                "• פתיחת קובצי קוד, קונפיגורציה ו-Markdown עם מספרי שורות מדויקים בגלישה, Undo/Redo, חיפוש והחלפה וזום באצבעות.\n"
-                        + "• גיבוי אוטומטי (.bak) נשמר לפני שמירה לשחזור מהיר.\n"
-                        + "• צפייה ועריכת קבצים ישירות בתוך ZIP/TAR/TAR.GZ בעץ תיקיות מלא, כולל דחיסה ופתיחה עם סיסמה.");
-
+                getString(R.string.guide_sec3_title), getString(R.string.guide_sec3_body));
         addGuideCard(body, theme, textPrimary, accent,
-                "4. נגנים, מצב מחוות, אקולייזר, חותכים, GIF וטפט",
-                "• בווידאו (מצב מחוות): הקשה כפולה בימין/שמאל לקפיצה של 10 שנ', לחיצה ארוכה בצדדים להרצה ב-2x, והקשה במרכז להסתרה.\n"
-                        + "• בשמע: תור ניגון עריכה, טיימר שינה, אקולייזר מובנה והתרעת מדיה נקייה.\n"
-                        + "• תמיכה ביצירה ופירוק GIF, תצוגת SVG + קוד מקור, והגדרת טפט בחיתוך.\n"
-                        + "• חותך אודיו ווידאו עם פס טווח אחיד ונוח (התחלה+סיום יחד).");
-
+                getString(R.string.guide_sec4_title), getString(R.string.guide_sec4_body));
         addGuideCard(body, theme, textPrimary, accent,
-                "5. התאמה אישית, תמונת רקע, נטפרי ודיווח תקלות",
-                "• בהגדרות ניתן לבחור תמונת רקע מטושטשת לדף הבית ולתיקיות, להציג אייקוני קטגוריות בלבד, לסדר בגרירה את כפתורי הבית, ולבחור מ-12 ערכות נושא ו-16 צבעים.\n"
-                        + "• עדכונים מ-GitHub תומכים אוטומטית בתעודת נטפרי (מוגבל מאובטחת לדומייני GitHub בלבד).\n"
-                        + "• במסך 'יומן שגיאות' באודות ניתן לסנן לוגים ולשלוח דיווח ל-GitHub עם הסרה מלאה של פרטים אישיים.");
+                getString(R.string.guide_sec5_title), getString(R.string.guide_sec5_body));
+        addGuideCard(body, theme, textPrimary, accent,
+                getString(R.string.guide_sec6_title), getString(R.string.guide_sec6_body));
 
-        mainScroll.addView(body);
+        mainScroll.addView(bodyOuter);
         root.addView(mainScroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         setContentView(root);
     }
@@ -131,18 +132,20 @@ public class UserGuideActivity extends AppCompatActivity {
         card.setElevation(dp(2));
 
         TextView tvHdr = new TextView(this);
-        tvHdr.setText(title);
+        tvHdr.setText(ThemeHelper.formatBidiRtlText(title));
         tvHdr.setTextColor(accent);
         tvHdr.setTextSize(ThemeHelper.spScaled(this, 15f));
         tvHdr.setTypeface(Typeface.DEFAULT_BOLD);
         tvHdr.setPadding(0, 0, 0, dp(6));
+        ThemeHelper.applySmartRtlText(tvHdr);
         card.addView(tvHdr);
 
         TextView tvBody = new TextView(this);
-        tvBody.setText(content);
+        tvBody.setText(ThemeHelper.formatBidiRtlText(content));
         tvBody.setTextColor(textPrimary);
         tvBody.setTextSize(ThemeHelper.spScaled(this, 13.5f));
         tvBody.setLineSpacing(dp(2), 1.2f);
+        ThemeHelper.applySmartRtlText(tvBody);
         card.addView(tvBody);
 
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(

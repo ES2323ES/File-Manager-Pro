@@ -237,6 +237,7 @@ public class ArchiveUtils {
 
     private static void zipDirectoryRecursive(File folder, String parentEntryPath, ZipOutputStream zos,
                                               ArchiveProgressCallback cb, int[] doneCount, int totalCount) throws IOException {
+        OperationProgressHelper.throwIfCancelled();
         File[] children = folder.listFiles();
         if (children == null || children.length == 0) {
             zos.putNextEntry(new ZipEntry(parentEntryPath + "/"));
@@ -244,6 +245,7 @@ public class ArchiveUtils {
             return;
         }
         for (File child : children) {
+            OperationProgressHelper.throwIfCancelled();
             String entryName = parentEntryPath + "/" + child.getName();
             if (child.isDirectory()) {
                 zipDirectoryRecursive(child, entryName, zos, cb, doneCount, totalCount);
@@ -334,15 +336,69 @@ public class ArchiveUtils {
         return false;
     }
 
+    public static int countExtractableFiles(File archiveFile, String password) {
+        if (archiveFile == null || !archiveFile.exists()) return 0;
+        try {
+            List<ArchiveEntryInfo> list = (password != null && !password.isEmpty())
+                    ? listArchiveEntries(archiveFile, password)
+                    : listArchiveEntries(archiveFile);
+            int files = 0;
+            for (ArchiveEntryInfo info : list) {
+                if (info != null && !info.directory) files++;
+            }
+            if (files > 0) return files;
+            return list.isEmpty() ? 1 : list.size();
+        } catch (Exception ignored) {
+            return -1;
+        }
+    }
+
+    public interface ConflictResolver {
+        FileConflictDialogHelper.Resolution resolve(File existingTarget, boolean isDirectory);
+    }
+
+    /**
+     * Resolves an extraction target when it already exists:
+     * returns null when the caller should skip this entry, throws OperationCancelledException on cancel,
+     * returns a unique renamed File on RENAME, or deletes the existing file on REPLACE.
+     */
+    private static File resolveExtractOutputTarget(File outFile, ConflictResolver resolver) throws IOException {
+        if (outFile == null || resolver == null || !outFile.exists()) {
+            return outFile;
+        }
+        FileConflictDialogHelper.Resolution choice = resolver.resolve(outFile, outFile.isDirectory());
+        if (choice == FileConflictDialogHelper.Resolution.CANCEL) {
+            throw new OperationProgressHelper.OperationCancelledException();
+        }
+        if (choice == FileConflictDialogHelper.Resolution.SKIP) {
+            return null;
+        }
+        if (choice == FileConflictDialogHelper.Resolution.RENAME) {
+            File parent = outFile.getParentFile();
+            return parent != null ? StorageUtils.uniqueDestinationFile(parent, outFile.getName()) : outFile;
+        }
+        if (outFile.isDirectory()) {
+            StorageUtils.deleteRecursively(outFile);
+        } else {
+            outFile.delete();
+        }
+        return outFile;
+    }
+
     public static int extractZip(File zipFile, File destinationDir) throws IOException {
         return extractArchive(zipFile, destinationDir, null);
     }
 
     public static int extractArchive(File archiveFile, File destinationDir, String password) throws IOException {
-        return extractArchive(archiveFile, destinationDir, password, null);
+        return extractArchive(archiveFile, destinationDir, password, null, null);
     }
 
     public static int extractArchive(File archiveFile, File destinationDir, String password, ArchiveProgressCallback cb) throws IOException {
+        return extractArchive(archiveFile, destinationDir, password, cb, null);
+    }
+
+    public static int extractArchive(File archiveFile, File destinationDir, String password,
+                                     ArchiveProgressCallback cb, ConflictResolver resolver) throws IOException {
         if (!destinationDir.exists() && !destinationDir.mkdirs()) {
             throw new IOException("לא ניתן ליצור תיקיית יעד לחילוץ");
         }
@@ -364,16 +420,16 @@ public class ArchiveUtils {
         }
 
         if (MediaFormatHelper.isRarArchive(name) || MediaFormatHelper.isSevenZipArchive(name)) {
-            return extractSevenZipOrRarArchive(archiveFile, destinationDir, canonicalDestDir, password, null, false, cb);
+            return extractSevenZipOrRarArchive(archiveFile, destinationDir, canonicalDestDir, password, null, false, cb, resolver);
         }
         if (MediaFormatHelper.isTarGzArchive(name)) {
             try (InputStream is = new GZIPInputStream(new BufferedInputStream(new FileInputStream(archiveFile), COPY_BUFFER_SIZE))) {
-                return extractTarStream(is, destinationDir, canonicalDestDir, cb, estTotal);
+                return extractTarStream(is, destinationDir, canonicalDestDir, cb, estTotal, resolver);
             }
         }
         if (MediaFormatHelper.isTarArchive(name)) {
             try (InputStream is = new BufferedInputStream(new FileInputStream(archiveFile), COPY_BUFFER_SIZE)) {
-                return extractTarStream(is, destinationDir, canonicalDestDir, cb, estTotal);
+                return extractTarStream(is, destinationDir, canonicalDestDir, cb, estTotal, resolver);
             }
         }
         if (MediaFormatHelper.isGzArchive(name)) {
@@ -384,18 +440,20 @@ public class ArchiveUtils {
             if (!isSafeEntryName(outName)) {
                 throw new SecurityException("שם קובץ לא חוקי בארכיון GZ");
             }
-            if (cb != null) cb.onProgress(outName, 0, 1);
             File outFile = safeResolve(destinationDir, canonicalDestDir, outName);
+            outFile = resolveExtractOutputTarget(outFile, resolver);
+            if (outFile == null) return 0;
+            if (cb != null) cb.onProgress(outFile.getName(), 0, 1);
             try (GZIPInputStream gis = new GZIPInputStream(new BufferedInputStream(new FileInputStream(archiveFile), COPY_BUFFER_SIZE));
                  BufferedOutputStream bos = new BufferedOutputStream(new FileOutputStream(outFile), COPY_BUFFER_SIZE)) {
                 copyStream(gis, bos);
             }
-            if (cb != null) cb.onProgress(outName, 1, 1);
+            if (cb != null) cb.onProgress(outFile.getName(), 1, 1);
             return 1;
         }
 
         if ((password != null && !password.isEmpty()) || archiveRequiresPassword(archiveFile)) {
-            return extractRawZipWithOptionalPassword(archiveFile, destinationDir, canonicalDestDir, password, cb, estTotal);
+            return extractRawZipWithOptionalPassword(archiveFile, destinationDir, canonicalDestDir, password, cb, estTotal, resolver);
         }
 
         try (ZipFile zf = new ZipFile(archiveFile)) {
@@ -403,11 +461,17 @@ public class ArchiveUtils {
             int extractedCount = 0;
             Enumeration<? extends ZipEntry> entries = zf.entries();
             while (entries.hasMoreElements()) {
+                OperationProgressHelper.throwIfCancelled();
                 ZipEntry entry = entries.nextElement();
                 File outFile = safeResolve(destinationDir, canonicalDestDir, entry.getName());
                 if (entry.isDirectory()) {
                     outFile.mkdirs();
                 } else {
+                    outFile = resolveExtractOutputTarget(outFile, resolver);
+                    if (outFile == null) {
+                        extractedCount++;
+                        continue;
+                    }
                     if (cb != null) cb.onProgress(outFile.getName(), extractedCount, zfTotal);
                     File parent = outFile.getParentFile();
                     if (parent != null && !parent.exists()) parent.mkdirs();
@@ -422,15 +486,24 @@ public class ArchiveUtils {
             return extractedCount;
         } catch (SecurityException se) {
             throw se;
+        } catch (OperationProgressHelper.OperationCancelledException oce) {
+            throw oce;
         } catch (IOException zfErr) {
             int extractedCount = 0;
             try (ZipInputStream zis = new ZipInputStream(new BufferedInputStream(new FileInputStream(archiveFile), COPY_BUFFER_SIZE))) {
                 ZipEntry entry;
                 while ((entry = zis.getNextEntry()) != null) {
+                    OperationProgressHelper.throwIfCancelled();
                     File outFile = safeResolve(destinationDir, canonicalDestDir, entry.getName());
                     if (entry.isDirectory()) {
                         outFile.mkdirs();
                     } else {
+                        outFile = resolveExtractOutputTarget(outFile, resolver);
+                        if (outFile == null) {
+                            extractedCount++;
+                            zis.closeEntry();
+                            continue;
+                        }
                         if (cb != null) cb.onProgress(outFile.getName(), extractedCount, estTotal);
                         File parent = outFile.getParentFile();
                         if (parent != null && !parent.exists()) parent.mkdirs();
@@ -522,6 +595,12 @@ public class ArchiveUtils {
      */
     public static int extractSingleOrFolder(File archiveFile, String targetEntryPath, boolean isDirectory,
                                             File destinationDir, String password, ArchiveProgressCallback cb) throws IOException {
+        return extractSingleOrFolder(archiveFile, targetEntryPath, isDirectory, destinationDir, password, cb, null);
+    }
+
+    public static int extractSingleOrFolder(File archiveFile, String targetEntryPath, boolean isDirectory,
+                                            File destinationDir, String password, ArchiveProgressCallback cb,
+                                            ConflictResolver resolver) throws IOException {
         if (archiveFile == null || !archiveFile.exists()) {
             throw new IOException("קובץ הארכיון לא נמצא");
         }
@@ -536,7 +615,7 @@ public class ArchiveUtils {
         String name = archiveFile.getName().toLowerCase(Locale.ROOT);
 
         if (MediaFormatHelper.isRarArchive(name) || MediaFormatHelper.isSevenZipArchive(name)) {
-            return extractSevenZipOrRarArchive(archiveFile, destinationDir, canonicalDestDir, password, normTarget, isDirectory, cb);
+            return extractSevenZipOrRarArchive(archiveFile, destinationDir, canonicalDestDir, password, normTarget, isDirectory, cb, resolver);
         }
 
         if (MediaFormatHelper.isGzArchive(name)) {
@@ -545,10 +624,12 @@ public class ArchiveUtils {
             if (outName.toLowerCase(Locale.ROOT).endsWith(".gz")) {
                 outName = outName.substring(0, outName.length() - 3);
             }
-            if (cb != null) cb.onProgress(outName, 0, 1);
             File outFile = safeResolve(destinationDir, canonicalDestDir, outName);
+            outFile = resolveExtractOutputTarget(outFile, resolver);
+            if (outFile == null) return 0;
+            if (cb != null) cb.onProgress(outFile.getName(), 0, 1);
             extractEntryToFile(archiveFile, outName, password, outFile);
-            if (cb != null) cb.onProgress(outName, 1, 1);
+            if (cb != null) cb.onProgress(outFile.getName(), 1, 1);
             return 1;
         }
 
@@ -559,6 +640,7 @@ public class ArchiveUtils {
                  InputStream is = gzip ? new GZIPInputStream(raw, COPY_BUFFER_SIZE) : raw) {
                 byte[] hdr = new byte[512];
                 while (readExact(is, hdr, 512) == 512) {
+                    OperationProgressHelper.throwIfCancelled();
                     if (isAllZero(hdr)) break;
                     String entryName = readCString(hdr, 0, 100);
                     String prefix = readCString(hdr, 345, 155);
@@ -571,16 +653,21 @@ public class ArchiveUtils {
                         if (entryDir) {
                             outFile.mkdirs();
                         } else {
-                            if (cb != null) cb.onProgress(outFile.getName(), extracted, Math.max(1, extracted + 1));
-                            File p = outFile.getParentFile();
-                            if (p != null && !p.exists()) p.mkdirs();
-                            try (BufferedOutputStream bos = new BufferedOutputStream(new FileOutputStream(outFile), COPY_BUFFER_SIZE)) {
-                                copyFixed(is, bos, size);
+                            outFile = resolveExtractOutputTarget(outFile, resolver);
+                            if (outFile != null) {
+                                if (cb != null) cb.onProgress(outFile.getName(), extracted, Math.max(1, extracted + 1));
+                                File p = outFile.getParentFile();
+                                if (p != null && !p.exists()) p.mkdirs();
+                                try (BufferedOutputStream bos = new BufferedOutputStream(new FileOutputStream(outFile), COPY_BUFFER_SIZE)) {
+                                    copyFixed(is, bos, size);
+                                }
+                                if (cb != null) cb.onProgress(outFile.getName(), extracted + 1, extracted + 1);
+                            } else {
+                                skipFully(is, size);
                             }
                             int mod = (int) (size % 512L);
                             if (mod > 0) skipFully(is, 512L - mod);
                             extracted++;
-                            if (cb != null) cb.onProgress(outFile.getName(), extracted, extracted);
                             continue;
                         }
                     }
@@ -600,7 +687,7 @@ public class ArchiveUtils {
 
         // ZIP / encrypted ZIP
         if ((password != null && !password.isEmpty()) || archiveRequiresPassword(archiveFile)) {
-            return extractRawZipSelection(archiveFile, destinationDir, canonicalDestDir, password, normTarget, isDirectory, cb);
+            return extractRawZipSelection(archiveFile, destinationDir, canonicalDestDir, password, normTarget, isDirectory, cb, resolver);
         }
 
         int extracted = 0;
@@ -609,6 +696,7 @@ public class ArchiveUtils {
             int totalHint = isDirectory ? Math.max(1, zf.size() / 4) : 1;
             Enumeration<? extends ZipEntry> entries = zf.entries();
             while (entries.hasMoreElements()) {
+                OperationProgressHelper.throwIfCancelled();
                 ZipEntry entry = entries.nextElement();
                 String relOut = mapSelectionOutputPath(entry.getName(), entry.isDirectory(), normTarget, isDirectory);
                 if (relOut == null) continue;
@@ -617,6 +705,11 @@ public class ArchiveUtils {
                 if (entry.isDirectory()) {
                     outFile.mkdirs();
                 } else {
+                    outFile = resolveExtractOutputTarget(outFile, resolver);
+                    if (outFile == null) {
+                        extracted++;
+                        continue;
+                    }
                     if (cb != null) cb.onProgress(outFile.getName(), extracted, Math.max(totalHint, extracted + 1));
                     File p = outFile.getParentFile();
                     if (p != null && !p.exists()) p.mkdirs();
@@ -869,7 +962,8 @@ public class ArchiveUtils {
     }
 
     private static int extractRawZipWithOptionalPassword(File zipFile, File destDir, String canonicalDestDir,
-                                                         String password, ArchiveProgressCallback cb, int totalCount) throws IOException {
+                                                         String password, ArchiveProgressCallback cb, int totalCount,
+                                                         ConflictResolver resolver) throws IOException {
         int extracted = 0;
         try (RandomAccessFile raf = new RandomAccessFile(zipFile, "r")) {
             byte[] cdBytes = readCentralDirectoryBytes(raf);
@@ -878,6 +972,7 @@ public class ArchiveUtils {
             int end = cdBytes.length;
 
             while (pos + 46 <= end) {
+                OperationProgressHelper.throwIfCancelled();
                 if (bb.getInt(pos) != 0x02014b50) break;
                 int flags = bb.getShort(pos + 8) & 0xFFFF;
                 int method = bb.getShort(pos + 10) & 0xFFFF;
@@ -898,6 +993,11 @@ public class ArchiveUtils {
                 File outFile = safeResolve(destDir, canonicalDestDir, name);
                 if (name.endsWith("/")) {
                     outFile.mkdirs();
+                    continue;
+                }
+                outFile = resolveExtractOutputTarget(outFile, resolver);
+                if (outFile == null) {
+                    extracted++;
                     continue;
                 }
                 if (cb != null) cb.onProgress(outFile.getName(), extracted, Math.max(1, totalCount));
@@ -1537,10 +1637,12 @@ public class ArchiveUtils {
     }
 
     private static int extractTarStream(InputStream is, File destDir, String canonicalDestDir,
-                                        ArchiveProgressCallback cb, int totalCount) throws IOException {
+                                        ArchiveProgressCallback cb, int totalCount,
+                                        ConflictResolver resolver) throws IOException {
         int count = 0;
         byte[] hdr = new byte[512];
         while (readExact(is, hdr, 512) == 512) {
+            OperationProgressHelper.throwIfCancelled();
             if (isAllZero(hdr)) break;
             String name = readCString(hdr, 0, 100);
             String prefix = readCString(hdr, 345, 155);
@@ -1551,16 +1653,21 @@ public class ArchiveUtils {
             if (isDir) {
                 outFile.mkdirs();
             } else {
-                if (cb != null) cb.onProgress(outFile.getName(), count, Math.max(1, totalCount));
-                File parent = outFile.getParentFile();
-                if (parent != null && !parent.exists()) parent.mkdirs();
-                try (BufferedOutputStream bos = new BufferedOutputStream(new FileOutputStream(outFile))) {
-                    copyFixed(is, bos, size);
+                outFile = resolveExtractOutputTarget(outFile, resolver);
+                if (outFile != null) {
+                    if (cb != null) cb.onProgress(outFile.getName(), count, Math.max(1, totalCount));
+                    File parent = outFile.getParentFile();
+                    if (parent != null && !parent.exists()) parent.mkdirs();
+                    try (BufferedOutputStream bos = new BufferedOutputStream(new FileOutputStream(outFile))) {
+                        copyFixed(is, bos, size);
+                    }
+                    if (cb != null) cb.onProgress(outFile.getName(), count + 1, Math.max(1, totalCount));
+                } else {
+                    skipFully(is, size);
                 }
                 int mod = (int) (size % 512L);
                 if (mod > 0) skipFully(is, 512L - mod);
                 count++;
-                if (cb != null) cb.onProgress(outFile.getName(), count, Math.max(1, totalCount));
             }
         }
         return count;
@@ -1653,6 +1760,7 @@ public class ArchiveUtils {
         byte[] buf = new byte[COPY_BUFFER_SIZE];
         long rem = len;
         while (rem > 0) {
+            OperationProgressHelper.throwIfCancelled();
             int r = is.read(buf, 0, (int) Math.min(buf.length, rem));
             if (r < 0) throw new EOFException();
             os.write(buf, 0, r);
@@ -1664,6 +1772,7 @@ public class ArchiveUtils {
         byte[] buf = new byte[COPY_BUFFER_SIZE];
         int r;
         while ((r = is.read(buf)) != -1) {
+            OperationProgressHelper.throwIfCancelled();
             os.write(buf, 0, r);
         }
     }
@@ -1677,7 +1786,13 @@ public class ArchiveUtils {
     }
 
     public static String extractOfficeDocumentText(File file) {
+        if (file == null || !file.exists()) {
+            return "הקובץ אינו זמין לקריאה.";
+        }
         String name = file.getName().toLowerCase(Locale.ROOT);
+        if (name.endsWith(".tok")) {
+            return TokDocumentParser.extractReadableText(file);
+        }
         StringBuilder result = new StringBuilder();
         try (ZipInputStream zis = new ZipInputStream(new BufferedInputStream(new FileInputStream(file)))) {
             ZipEntry entry;
@@ -1685,7 +1800,8 @@ public class ArchiveUtils {
                 String entryName = entry.getName();
                 boolean relevant = (name.endsWith(".docx") && "word/document.xml".equals(entryName))
                         || (name.endsWith(".xlsx") && ("xl/sharedStrings.xml".equals(entryName) || entryName.startsWith("xl/worksheets/sheet")))
-                        || (name.endsWith(".pptx") && entryName.startsWith("ppt/slides/slide") && entryName.endsWith(".xml"));
+                        || (name.endsWith(".pptx") && entryName.startsWith("ppt/slides/slide") && entryName.endsWith(".xml"))
+                        || ((name.endsWith(".odt") || name.endsWith(".ods") || name.endsWith(".odp")) && "content.xml".equals(entryName));
                 if (relevant) {
                     ByteArrayOutputStream baos = new ByteArrayOutputStream();
                     copyStream(zis, baos);
@@ -1782,7 +1898,7 @@ public class ArchiveUtils {
 
     private static int extractRawZipSelection(File zipFile, File destDir, String canonicalDestDir,
                                               String password, String normTarget, boolean isDirectory,
-                                              ArchiveProgressCallback cb) throws IOException {
+                                              ArchiveProgressCallback cb, ConflictResolver resolver) throws IOException {
         int extracted = 0;
         boolean matched = false;
         try (RandomAccessFile raf = new RandomAccessFile(zipFile, "r")) {
@@ -1792,6 +1908,7 @@ public class ArchiveUtils {
             int end = cdBytes.length;
 
             while (pos + 46 <= end) {
+                OperationProgressHelper.throwIfCancelled();
                 if (bb.getInt(pos) != 0x02014b50) break;
                 int flags = bb.getShort(pos + 8) & 0xFFFF;
                 int method = bb.getShort(pos + 10) & 0xFFFF;
@@ -1816,6 +1933,11 @@ public class ArchiveUtils {
                 File outFile = safeResolve(destDir, canonicalDestDir, relOut);
                 if (entryDir) {
                     outFile.mkdirs();
+                    continue;
+                }
+                outFile = resolveExtractOutputTarget(outFile, resolver);
+                if (outFile == null) {
+                    extracted++;
                     continue;
                 }
                 if (cb != null) cb.onProgress(outFile.getName(), extracted, Math.max(1, extracted + 1));
@@ -1915,7 +2037,7 @@ public class ArchiveUtils {
 
     private static int extractSevenZipOrRarArchive(File archiveFile, File destDir, String canonicalDestDir,
                                                    String password, String normTarget, boolean targetIsDir,
-                                                   ArchiveProgressCallback cb) throws IOException {
+                                                   ArchiveProgressCallback cb, ConflictResolver resolver) throws IOException {
         if (ensureSevenZipReady()) {
             try (RandomAccessFile raf = new RandomAccessFile(archiveFile, "r");
                  RandomAccessFileInStream inStream = new RandomAccessFileInStream(raf);
@@ -1926,6 +2048,7 @@ public class ArchiveUtils {
                 int fileTotalCount = 0;
 
                 for (int i = 0; i < totalItems; i++) {
+                    OperationProgressHelper.throwIfCancelled();
                     Object pathObj = inArchive.getProperty(i, PropID.PATH);
                     String rawPath = pathObj != null ? String.valueOf(pathObj).replace('\\', '/') : ("entry_" + i);
                     while (rawPath.startsWith("/")) rawPath = rawPath.substring(1);
@@ -1945,13 +2068,16 @@ public class ArchiveUtils {
                         resolved.mkdirs();
                         if (normTarget != null) targetIndices.add(i);
                     } else {
-                        targetIndices.add(i);
-                        outFileMap.put(i, resolved);
-                        fileTotalCount++;
+                        resolved = resolveExtractOutputTarget(resolved, resolver);
+                        if (resolved != null) {
+                            targetIndices.add(i);
+                            outFileMap.put(i, resolved);
+                            fileTotalCount++;
+                        }
                     }
                 }
 
-                if (normTarget != null && targetIndices.isEmpty()) {
+                if (normTarget != null && targetIndices.isEmpty() && resolver == null) {
                     throw new IOException("הפריט לא נמצא בארכיון: " + normTarget);
                 }
 
@@ -1987,9 +2113,9 @@ public class ArchiveUtils {
         }
 
         if (MediaFormatHelper.isRarArchive(archiveFile.getName())) {
-            return extractWithJunrarFallback(archiveFile, destDir, canonicalDestDir, password, normTarget, targetIsDir, cb);
+            return extractWithJunrarFallback(archiveFile, destDir, canonicalDestDir, password, normTarget, targetIsDir, cb, resolver);
         }
-        throw new IOException("לא ניתן לחלץ ארכיון זה בסביבה הנוכחית");
+        throw new IOException("לא ניתן לחלץ ארכיון זה בסביבה הנוכית");
     }
 
     private static void extractSevenZipOrRarSingleEntryToFile(File archiveFile, String targetEntryName,
@@ -2175,6 +2301,10 @@ public class ArchiveUtils {
         @Override
         public ISequentialOutStream getStream(int index, ExtractAskMode extractAskMode) throws SevenZipException {
             closeCurrentStream();
+            if (OperationProgressHelper.isCurrentThreadCancelled()) {
+                errorHolder[0] = new OperationProgressHelper.OperationCancelledException();
+                return null;
+            }
             if (extractAskMode != ExtractAskMode.EXTRACT) return null;
             File target = outFileMap.get(index);
             if (target == null) return null;
@@ -2189,6 +2319,10 @@ public class ArchiveUtils {
                 return null;
             }
             return data -> {
+                if (OperationProgressHelper.isCurrentThreadCancelled()) {
+                    errorHolder[0] = new OperationProgressHelper.OperationCancelledException();
+                    return 0;
+                }
                 try {
                     if (currentOut != null) {
                         currentOut.write(data);
@@ -2285,7 +2419,7 @@ public class ArchiveUtils {
 
     private static int extractWithJunrarFallback(File archiveFile, File destDir, String canonicalDestDir,
                                                  String password, String normTarget, boolean targetIsDir,
-                                                 ArchiveProgressCallback cb) throws IOException {
+                                                 ArchiveProgressCallback cb, ConflictResolver resolver) throws IOException {
         int extracted = 0;
         boolean matched = false;
         try (Archive rar = (password != null && !password.isEmpty())
@@ -2294,6 +2428,7 @@ public class ArchiveUtils {
             List<FileHeader> headers = rar.getFileHeaders();
             int totalHint = Math.max(1, headers.size());
             for (FileHeader fh : headers) {
+                OperationProgressHelper.throwIfCancelled();
                 String path = fh.getFileName() == null ? "" : fh.getFileName().replace('\\', '/');
                 while (path.startsWith("/")) path = path.substring(1);
                 boolean isDir = fh.isDirectory();
@@ -2306,6 +2441,11 @@ public class ArchiveUtils {
                 if (isDir) {
                     outFile.mkdirs();
                 } else {
+                    outFile = resolveExtractOutputTarget(outFile, resolver);
+                    if (outFile == null) {
+                        extracted++;
+                        continue;
+                    }
                     if (cb != null) cb.onProgress(outFile.getName(), extracted, totalHint);
                     File p = outFile.getParentFile();
                     if (p != null && !p.exists()) p.mkdirs();
