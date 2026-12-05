@@ -11,11 +11,13 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
-import java.text.SimpleDateFormat;
+import java.nio.file.Files;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
-import java.util.Date;
 import java.util.List;
 import java.util.Locale;
 import java.util.regex.Pattern;
@@ -33,6 +35,10 @@ public final class AppLogger {
     private static final int RETENTION_DAYS = 14;
     private static final int MAX_CRASH_TRACE_CHARS = 12_000;
     private static final Object FILE_LOCK = new Object();
+    private static final DateTimeFormatter FORMAT_DAY = DateTimeFormatter.ofPattern("yyyy-MM-dd", Locale.US);
+    private static final DateTimeFormatter FORMAT_TIME = DateTimeFormatter.ofPattern("HH:mm:ss", Locale.US);
+    private static final DateTimeFormatter FORMAT_EXPORT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss", Locale.US);
+    private static final DateTimeFormatter FORMAT_STAMP = DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss", Locale.US);
     private static volatile File cachedLogsDir;
 
     private static final class CrashUncaughtHandler implements Thread.UncaughtExceptionHandler {
@@ -201,9 +207,10 @@ public final class AppLogger {
     public static void appendToDir(File logsDir, String level, String tag, String message, long nowMs) {
         if (logsDir == null) return;
         if (!logsDir.exists()) logsDir.mkdirs();
-        String dayName = "log_" + new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date(nowMs)) + ".jsonl";
+        ZoneId zone = ZoneId.systemDefault();
+        String dayName = "log_" + FORMAT_DAY.format(Instant.ofEpochMilli(nowMs).atZone(zone)) + ".jsonl";
         File target = new File(logsDir, dayName);
-        String timeStr = new SimpleDateFormat("HH:mm:ss", Locale.US).format(new Date(nowMs));
+        String timeStr = FORMAT_TIME.format(Instant.ofEpochMilli(nowMs).atZone(zone));
         String safeLevel = level == null ? LEVEL_INFO : level;
         String safeTag = tag == null ? "App" : tag;
         String safeMsg = message == null ? "" : message;
@@ -270,7 +277,10 @@ public final class AppLogger {
         long cutoff = nowMs - (RETENTION_DAYS * 24L * 3600L * 1000L);
         for (File f : files) {
             if (f.isFile() && f.getName().startsWith("log_") && f.lastModified() > 0 && f.lastModified() < cutoff) {
-                f.delete();
+                try {
+                    Files.deleteIfExists(f.toPath());
+                } catch (Exception ignored) {
+                }
             }
         }
     }
@@ -322,7 +332,12 @@ public final class AppLogger {
             File[] files = getLogsDir(context).listFiles();
             if (files != null) {
                 for (File f : files) {
-                    if (f.isFile()) f.delete();
+                    if (f.isFile()) {
+                        try {
+                            Files.deleteIfExists(f.toPath());
+                        } catch (Exception ignored) {
+                        }
+                    }
                 }
             }
         }
@@ -355,7 +370,7 @@ public final class AppLogger {
         StringBuilder sb = new StringBuilder(4096);
         sb.append("=== File Manager Pro - Diagnostic Log Export ===\n");
         sb.append("Exported: ")
-                .append(new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(new Date()))
+                .append(FORMAT_EXPORT.format(Instant.now().atZone(ZoneId.systemDefault())))
                 .append('\n');
         sb.append(buildDeviceSummary(context)).append("\n\n");
 
@@ -393,7 +408,7 @@ public final class AppLogger {
         if (dir == null || (!dir.exists() && !dir.mkdirs())) {
             throw new java.io.IOException("Unable to create export directory");
         }
-        String stamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date());
+        String stamp = FORMAT_STAMP.format(Instant.now().atZone(ZoneId.systemDefault()));
         File outFile = new File(dir, "FileManagerPro_logs_" + stamp + ".txt");
         String content = buildExportReportText(context);
         try (FileOutputStream fos = new FileOutputStream(outFile)) {
