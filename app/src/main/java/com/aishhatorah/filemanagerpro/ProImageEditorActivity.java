@@ -1232,12 +1232,17 @@ public class ProImageEditorActivity extends AppCompatActivity {
         final ColorMatrix cm = buildColorMatrix(presetFilter, brightnessOffset, contrastFactor, saturationFactor);
         final List<BrushStroke> strokesCopy = new ArrayList<>(strokes.size());
         for (BrushStroke s : strokes) strokesCopy.add(s.copy());
+        final OperationProgressHelper.Handle progress = OperationProgressHelper.show(
+                this, "שמירת תמונה ערוכה", sourceFile.getName(), true);
 
         executor.execute(() -> {
-            try {
+            Bitmap outBitmap = null;
+            File outFile = null;
+            try (OperationProgressHelper.ThreadScope ignored = progress.bindWorkerThread()) {
+                progress.updatePercent(sourceFile.getName(), 20, "מעבד תמונה");
                 int w = Math.max(1, base.getWidth());
                 int h = Math.max(1, base.getHeight());
-                Bitmap outBitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+                outBitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
                 Canvas c = new Canvas(outBitmap);
 
                 Paint imgPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
@@ -1250,11 +1255,14 @@ public class ProImageEditorActivity extends AppCompatActivity {
                 strokePaint.setStrokeJoin(Paint.Join.ROUND);
                 int minDim = Math.min(w, h);
                 for (BrushStroke s : strokesCopy) {
+                    OperationProgressHelper.throwIfCancelled();
                     strokePaint.setColor(s.color);
                     strokePaint.setStrokeWidth(Math.max(4f, minDim * s.widthFraction));
                     c.drawPath(s.path, strokePaint);
                 }
 
+                OperationProgressHelper.throwIfCancelled();
+                progress.updatePercent(sourceFile.getName(), 70, "שומר לקובץ");
                 File outDir = sourceFile.getParentFile();
                 if (outDir == null || !outDir.canWrite()) {
                     outDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES);
@@ -1262,19 +1270,29 @@ public class ProImageEditorActivity extends AppCompatActivity {
                 if (!outDir.exists()) outDir.mkdirs();
 
                 String baseName = sourceFile.getName().replaceAll("\\.[^.]+$", "");
-                File outFile = StorageUtils.uniqueDestinationFile(outDir, baseName + "_ערוך.jpg");
+                outFile = StorageUtils.uniqueDestinationFile(outDir, baseName + "_ערוך.jpg");
                 try (FileOutputStream fos = new FileOutputStream(outFile)) {
                     outBitmap.compress(Bitmap.CompressFormat.JPEG, 94, fos);
                 }
                 outBitmap.recycle();
+                outBitmap = null;
 
+                OperationProgressHelper.throwIfCancelled();
+                progress.updatePercent(outFile.getName(), 100, "הושלם");
+                progress.finish();
+                final File finalOut = outFile;
                 runOnUiThread(() -> {
-                    lastSavedFile = outFile;
+                    lastSavedFile = finalOut;
                     btnShareSaved.setVisibility(View.VISIBLE);
-                    Toast.makeText(this, "נשמר בהצלחה: " + outFile.getName(), Toast.LENGTH_LONG).show();
+                    Toast.makeText(this, "נשמר בהצלחה: " + finalOut.getName(), Toast.LENGTH_LONG).show();
                 });
             } catch (Exception e) {
-                runOnUiThread(() -> Toast.makeText(this, "שגיאה בשמירה: " + e.getMessage(), Toast.LENGTH_LONG).show());
+                if (outBitmap != null && !outBitmap.isRecycled()) outBitmap.recycle();
+                if (outFile != null && outFile.exists()) outFile.delete();
+                progress.finish();
+                final boolean cancelled = OperationProgressHelper.isCancellationException(e);
+                runOnUiThread(() -> Toast.makeText(this,
+                        cancelled ? "שמירת התמונה בוטלה" : ("שגיאה בשמירה: " + e.getMessage()), Toast.LENGTH_LONG).show());
             }
         });
     }
@@ -1282,12 +1300,14 @@ public class ProImageEditorActivity extends AppCompatActivity {
     private void shareSavedFile() {
         if (lastSavedFile != null && lastSavedFile.exists()) {
             try {
-                Uri uri = FileProvider.getUriForFile(this, getPackageName() + ".fileprovider", lastSavedFile);
+                Uri uri = ShareUriHelper.getUriForAllowedFile(this, lastSavedFile);
                 Intent share = new Intent(Intent.ACTION_SEND);
                 share.setType("image/*");
                 share.putExtra(Intent.EXTRA_STREAM, uri);
                 share.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
                 startActivity(Intent.createChooser(share, "שיתוף תמונה ערוכה"));
+            } catch (IllegalArgumentException scopeEx) {
+                ShareUriHelper.notifyShareUnavailable(this);
             } catch (Exception e) {
                 Toast.makeText(this, "שגיאה בשיתוף: " + e.getMessage(), Toast.LENGTH_SHORT).show();
             }

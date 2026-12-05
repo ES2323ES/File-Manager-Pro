@@ -9,23 +9,23 @@
         android:fillColor="#E0E7FF"
         android:pathData="M9,8h30c2.2,0 4,1.8 4,4v24c0,2.2 -1.8,4 -4,4H9c-2.2,0 -4,-1.8 -4,-4V12C5,9.8 6.8,8 9,8z" />
     <path
-        android:fillColor="#4F46E5"
+        android:fillColor="#5B58C9"
         android:pathData="M9,8h30v2H9c-1.1,0 -2,0.9 -2,2v24c0,1.1 0.9,2 2,2h30c1.1,0 2,-0.9 2,-2V12c0,-1.1 -0.9,-2 -2,-2V8c2.2,0 4,1.8 4,4v24c0,2.2 -1.8,4 -4,4H9c-2.2,0 -4,-1.8 -4,-4V12C5,9.8 6.8,8 9,8z" />
     <!-- פלטת כונן קשיח פנימית -->
     <path
-        android:fillColor="#312E81"
+        android:fillColor="#3F3D8A"
         android:pathData="M24,13a9.5,9.5 0 1,0 0,19a9.5,9.5 0 1,0 0,-19z" />
     <path
-        android:fillColor="#818CF8"
+        android:fillColor="#8E95E6"
         android:pathData="M24,18.5a4,4 0 1,0 0,8a4,4 0 1,0 0,-8z" />
     <path
         android:fillColor="#FFFFFF"
         android:pathData="M24,21a1.5,1.5 0 1,0 0,3a1.5,1.5 0 1,0 0,-3z" />
     <!-- פס נורית תחתון של הכונן -->
     <path
-        android:fillColor="#6366F1"
+        android:fillColor="#6C71D9"
         android:pathData="M11,34h16v2.2H11z" />
     <path
-        android:fillColor="#10B981"
+        android:fillColor="#2AA87B"
         android:pathData="M34,33.6a1.6,1.6 0 1,0 0,3.2a1.6,1.6 0 1,0 0,-3.2z" />
 </vector>

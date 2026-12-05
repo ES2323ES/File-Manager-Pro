@@ -26,13 +26,14 @@ import android.widget.HorizontalScrollView;
 import android.widget.ImageButton;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
-import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.FileProvider;
+
+import com.google.android.material.materialswitch.MaterialSwitch;
 
 import java.io.File;
 import java.nio.ByteBuffer;
@@ -52,10 +53,7 @@ public class ProVideoEditorActivity extends AppCompatActivity {
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
 
     private File sourceVideo;
-    private boolean isMtsOrTsSource = false;
     private TextureView textureView;
-    private Surface previewSurface;
-    private VlcMtsPlayerHelper vlcPreviewPlayer;
     private MediaPlayer previewPlayer;
     private int durationMs = 1000;
     private int trimStartMs = 0;
@@ -63,8 +61,6 @@ public class ProVideoEditorActivity extends AppCompatActivity {
     private int rotationDegrees = 0;
     private int previewVideoWidth = 0;
     private int previewVideoHeight = 0;
-    private float previewPixelRatio = 1.0f;
-    private long lastPreviewSeekMs = 0L;
     private boolean muteAudio = false;
     private float previewSpeed = 1.0f;
     private VideoCompressor.QualityPreset selectedPreset = VideoCompressor.QualityPreset.ORIGINAL;
@@ -92,8 +88,6 @@ public class ProVideoEditorActivity extends AppCompatActivity {
             finish();
             return;
         }
-        isMtsOrTsSource = MpegTsNormalizer.isLikelyMpegTsName(sourceVideo.getName())
-                || MpegTsNormalizer.detectTsLayoutCached(sourceVideo).packetStride > 0;
 
         int theme = PrefsManager.getThemeMode(this);
         ThemeHelper.applyWindowStatusBar(this, theme);
@@ -153,12 +147,7 @@ public class ProVideoEditorActivity extends AppCompatActivity {
         previewBox.setBackgroundColor(Color.BLACK);
         textureView = new TextureView(this);
         textureView.addOnLayoutChangeListener((v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
-            int nw = right - left;
-            int nh = bottom - top;
-            if (nw != (oldRight - oldLeft) || nh != (oldBottom - oldTop)) {
-                if (vlcPreviewPlayer != null && nw > 0 && nh > 0) {
-                    vlcPreviewPlayer.updateWindowSize(nw, nh);
-                }
+            if ((right - left) != (oldRight - oldLeft) || (bottom - top) != (oldBottom - oldTop)) {
                 updatePreviewTransform();
             }
         });
@@ -189,19 +178,8 @@ public class ProVideoEditorActivity extends AppCompatActivity {
             trimStartMs = (int) s;
             trimEndMs = (int) e;
             updateSummaryLabel();
-            if (movingStart && (vlcPreviewPlayer != null || previewPlayer != null)) {
-                long now = System.currentTimeMillis();
-                if (now - lastPreviewSeekMs >= 160L) {
-                    lastPreviewSeekMs = now;
-                    try {
-                        if (vlcPreviewPlayer != null) {
-                            vlcPreviewPlayer.seekTo(trimStartMs);
-                        } else if (previewPlayer != null) {
-                            previewPlayer.seekTo(trimStartMs);
-                        }
-                    } catch (Exception ignored) {
-                    }
-                }
+            if (previewPlayer != null && movingStart) {
+                try { previewPlayer.seekTo(trimStartMs); } catch (Exception ignored) {}
             }
         });
         tools.addView(rangeTrimView);
@@ -254,14 +232,6 @@ public class ProVideoEditorActivity extends AppCompatActivity {
         chipsRow.setPadding(0, 12, 0, 8);
 
         addChip(chipsRow, "נגן / השהה מקטע", theme, () -> {
-            if (vlcPreviewPlayer != null) {
-                if (vlcPreviewPlayer.isPlaying()) vlcPreviewPlayer.pause();
-                else {
-                    vlcPreviewPlayer.seekTo(trimStartMs);
-                    vlcPreviewPlayer.play();
-                }
-                return;
-            }
             if (previewPlayer == null) return;
             try {
                 if (previewPlayer.isPlaying()) previewPlayer.pause();
@@ -284,9 +254,7 @@ public class ProVideoEditorActivity extends AppCompatActivity {
         for (float sp : speeds) {
             addChip(chipsRow, String.format(Locale.US, "מהירות %.1fx", sp), theme, () -> {
                 previewSpeed = sp;
-                if (vlcPreviewPlayer != null) {
-                    vlcPreviewPlayer.setPlaybackSpeed(previewSpeed);
-                } else if (previewPlayer != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                if (previewPlayer != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                     try {
                         PlaybackParams p = previewPlayer.getPlaybackParams();
                         if (p == null) p = new PlaybackParams();
@@ -313,14 +281,11 @@ public class ProVideoEditorActivity extends AppCompatActivity {
         tvMute.setTypeface(Typeface.DEFAULT_BOLD);
         muteRow.addView(tvMute, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        Switch swMute = new Switch(this);
+        MaterialSwitch swMute = ThemeHelper.createThemedSwitch(this, theme);
         swMute.setChecked(false);
-        ThemeHelper.applySwitchTint(this, swMute, theme);
         swMute.setOnCheckedChangeListener((btn, checked) -> {
             muteAudio = checked;
-            if (vlcPreviewPlayer != null) {
-                vlcPreviewPlayer.setMuted(checked);
-            } else if (previewPlayer != null) {
+            if (previewPlayer != null) {
                 float vol = checked ? 0f : 1f;
                 previewPlayer.setVolume(vol, vol);
             }
@@ -338,12 +303,14 @@ public class ProVideoEditorActivity extends AppCompatActivity {
         btnShareOutput.setOnClickListener(v -> {
             if (lastExportedFile != null && lastExportedFile.exists()) {
                 try {
-                    Uri uri = FileProvider.getUriForFile(this, getPackageName() + ".fileprovider", lastExportedFile);
+                    Uri uri = ShareUriHelper.getUriForAllowedFile(this, lastExportedFile);
                     Intent share = new Intent(Intent.ACTION_SEND);
                     share.setType(lastExportedFile.getName().endsWith(".gif") ? "image/gif" : "video/*");
                     share.putExtra(Intent.EXTRA_STREAM, uri);
                     share.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
                     startActivity(Intent.createChooser(share, "שיתוף קובץ ערוך"));
+                } catch (IllegalArgumentException scopeEx) {
+                    ShareUriHelper.notifyShareUnavailable(this);
                 } catch (Exception e) {
                     Toast.makeText(this, "שגיאה בשיתוף: " + e.getMessage(), Toast.LENGTH_SHORT).show();
                 }
@@ -390,143 +357,41 @@ public class ProVideoEditorActivity extends AppCompatActivity {
         textureView.setSurfaceTextureListener(new TextureView.SurfaceTextureListener() {
             @Override
             public void onSurfaceTextureAvailable(@NonNull SurfaceTexture surface, int width, int height) {
-                previewSurface = new Surface(surface);
-                if (isMtsOrTsSource) {
-                    startVlcPreview(width, height);
-                    return;
+                try {
+                    previewPlayer = new MediaPlayer();
+                    previewPlayer.setDataSource(sourceVideo.getAbsolutePath());
+                    previewPlayer.setSurface(new Surface(surface));
+                    previewPlayer.setLooping(true);
+                    previewPlayer.setOnVideoSizeChangedListener((mp, w, h) -> {
+                        if (w > 0 && h > 0) {
+                            previewVideoWidth = w;
+                            previewVideoHeight = h;
+                            updatePreviewTransform();
+                        }
+                    });
+                    previewPlayer.prepare();
+                    previewVideoWidth = previewPlayer.getVideoWidth();
+                    previewVideoHeight = previewPlayer.getVideoHeight();
+                    updatePreviewTransform();
+                    durationMs = Math.max(1000, previewPlayer.getDuration());
+                    trimStartMs = 0;
+                    trimEndMs = durationMs;
+                    rangeTrimView.setDurationAndRange(durationMs, trimStartMs, trimEndMs);
+                    updateSummaryLabel();
+                    previewPlayer.start();
+                } catch (Exception e) {
+                    Toast.makeText(ProVideoEditorActivity.this, "שגיאה בטעינת תצוגה מקדימה: " + e.getMessage(), Toast.LENGTH_LONG).show();
                 }
-                startMediaPlayerPreview();
             }
             @Override public void onSurfaceTextureSizeChanged(@NonNull SurfaceTexture surface, int width, int height) {
-                if (vlcPreviewPlayer != null) {
-                    vlcPreviewPlayer.updateWindowSize(width, height);
-                }
                 updatePreviewTransform();
             }
             @Override public boolean onSurfaceTextureDestroyed(@NonNull SurfaceTexture surface) {
-                if (vlcPreviewPlayer != null) {
-                    vlcPreviewPlayer.detachSurface();
-                }
                 releasePreview();
-                previewSurface = null;
                 return true;
             }
-            @Override public void onSurfaceTextureUpdated(@NonNull SurfaceTexture surface) {
-                if (vlcPreviewPlayer != null) {
-                    vlcPreviewPlayer.notifyExternalFrameRendered();
-                }
-            }
+            @Override public void onSurfaceTextureUpdated(@NonNull SurfaceTexture surface) {}
         });
-    }
-
-    private void startVlcPreview(int width, int height) {
-        releasePreview();
-        try {
-            vlcPreviewPlayer = new VlcMtsPlayerHelper(this, new VlcMtsPlayerHelper.Callback() {
-                @Override
-                public void onPrepared(int durMs) {
-                    if (vlcPreviewPlayer == null || isFinishing() || isDestroyed()) return;
-                    if (durMs > 1000 && (durationMs <= 1000 || Math.abs(durationMs - durMs) > 500)) {
-                        boolean firstInit = durationMs <= 1000;
-                        durationMs = durMs;
-                        if (firstInit) {
-                            trimStartMs = 0;
-                            trimEndMs = durationMs;
-                            rangeTrimView.setDurationAndRange(durationMs, trimStartMs, trimEndMs);
-                        } else {
-                            trimEndMs = Math.min(trimEndMs <= 1000 ? durationMs : trimEndMs, durationMs);
-                            rangeTrimView.setDurationAndRange(durationMs, trimStartMs, trimEndMs);
-                        }
-                        updateSummaryLabel();
-                    }
-                }
-
-                @Override
-                public void onVideoSizeChanged(int w, int h, float sar) {
-                    if (vlcPreviewPlayer == null || w <= 0 || h <= 0) return;
-                    previewVideoWidth = w;
-                    previewVideoHeight = h;
-                    previewPixelRatio = sar > 0f ? sar : 1.0f;
-                    updatePreviewTransform();
-                }
-
-                @Override
-                public void onFirstFrameRendered() {
-                }
-
-                @Override
-                public void onPlayingChanged(boolean isPlaying) {
-                }
-
-                @Override
-                public void onEndReached() {
-                }
-
-                @Override
-                public void onError() {
-                    if (vlcPreviewPlayer != null && !isFinishing() && !isDestroyed()) {
-                        startMediaPlayerPreview();
-                    }
-                }
-            });
-            vlcPreviewPlayer.setLooping(true);
-            if (previewSurface != null) {
-                vlcPreviewPlayer.attachSurface(previewSurface, width, height);
-            }
-            vlcPreviewPlayer.load(sourceVideo, true, muteAudio);
-
-            executor.execute(() -> {
-                long tsDur = MpegTsNormalizer.extractTsDurationMs(sourceVideo);
-                if (tsDur > 1000L) {
-                    final int finalDur = (int) Math.min(Integer.MAX_VALUE, tsDur);
-                    runOnUiThread(() -> {
-                        if (!isFinishing() && !isDestroyed() && durationMs <= 1000) {
-                            durationMs = finalDur;
-                            trimStartMs = 0;
-                            trimEndMs = durationMs;
-                            rangeTrimView.setDurationAndRange(durationMs, trimStartMs, trimEndMs);
-                            updateSummaryLabel();
-                        }
-                    });
-                }
-            });
-        } catch (Throwable ignored) {
-            startMediaPlayerPreview();
-        }
-    }
-
-    private void startMediaPlayerPreview() {
-        releasePreview();
-        if (previewSurface == null) return;
-        try {
-            previewPlayer = new MediaPlayer();
-            previewPlayer.setDataSource(sourceVideo.getAbsolutePath());
-            previewPlayer.setSurface(previewSurface);
-            previewPlayer.setLooping(true);
-            float vol = muteAudio ? 0f : 1f;
-            previewPlayer.setVolume(vol, vol);
-            previewPlayer.setOnVideoSizeChangedListener((mp, w, h) -> {
-                if (w > 0 && h > 0) {
-                    previewVideoWidth = w;
-                    previewVideoHeight = h;
-                    previewPixelRatio = 1.0f;
-                    updatePreviewTransform();
-                }
-            });
-            previewPlayer.prepare();
-            previewVideoWidth = previewPlayer.getVideoWidth();
-            previewVideoHeight = previewPlayer.getVideoHeight();
-            previewPixelRatio = 1.0f;
-            updatePreviewTransform();
-            durationMs = Math.max(1000, previewPlayer.getDuration());
-            trimStartMs = 0;
-            trimEndMs = durationMs;
-            rangeTrimView.setDurationAndRange(durationMs, trimStartMs, trimEndMs);
-            updateSummaryLabel();
-            previewPlayer.start();
-        } catch (Exception e) {
-            Toast.makeText(ProVideoEditorActivity.this, "שגיאה בטעינת תצוגה מקדימה: " + e.getMessage(), Toast.LENGTH_LONG).show();
-        }
     }
 
     private void updatePreviewTransform() {
@@ -538,15 +403,12 @@ public class ProVideoEditorActivity extends AppCompatActivity {
         float cx = vw * 0.5f;
         float cy = vh * 0.5f;
         int rot = ((rotationDegrees % 360) + 360) % 360;
-        float sar = previewPixelRatio > 0.1f ? previewPixelRatio : 1.0f;
-        float rawW = (rot == 90 || rot == 270) ? (float) previewVideoHeight : ((float) previewVideoWidth * sar);
-        float rawH = (rot == 90 || rot == 270) ? ((float) previewVideoWidth * sar) : (float) previewVideoHeight;
-        float effW = (rot == 90 || rot == 270) ? rawH : rawW;
-        float effH = (rot == 90 || rot == 270) ? rawW : rawH;
+        float effW = (rot == 90 || rot == 270) ? (float) previewVideoHeight : (float) previewVideoWidth;
+        float effH = (rot == 90 || rot == 270) ? (float) previewVideoWidth : (float) previewVideoHeight;
         float fitScale = Math.min((float) vw / effW, (float) vh / effH);
 
         Matrix m = new Matrix();
-        m.setScale(rawW / (float) vw, rawH / (float) vh, cx, cy);
+        m.setScale((float) previewVideoWidth / (float) vw, (float) previewVideoHeight / (float) vh, cx, cy);
         if (rot != 0) {
             m.postRotate(rot, cx, cy);
         }
@@ -586,24 +448,30 @@ public class ProVideoEditorActivity extends AppCompatActivity {
         final OperationProgressHelper.Handle progress = OperationProgressHelper.show(
                 this, "ייצוא GIF מונפש", sourceVideo.getName(), false);
         executor.execute(() -> {
-            try {
+            File outGif = null;
+            try (OperationProgressHelper.ThreadScope ignored = progress.bindWorkerThread()) {
                 File outDir = sourceVideo.getParentFile();
                 if (outDir == null || !outDir.canWrite()) {
                     outDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES);
                 }
                 String base = sourceVideo.getName().replaceAll("\\.[^.]+$", "");
-                File outGif = StorageUtils.uniqueDestinationFile(outDir, base + ".gif");
-                progress.updateIndeterminate(outGif.getName(), "מעבד פריימים ל-GIF...");
-                GifToolsHelper.videoToGif(this, sourceVideo, outGif, 420, 10);
+                outGif = StorageUtils.uniqueDestinationFile(outDir, base + ".gif");
+                final File finalOutGif = outGif;
+                progress.updatePercent(outGif.getName(), 0, "GIF");
+                GifToolsHelper.videoToGif(this, sourceVideo, outGif, 420, 10, (done, total) ->
+                        progress.updateCounts(finalOutGif.getName(), done, Math.max(1, total), "פריימים"));
                 progress.finish();
                 runOnUiThread(() -> {
-                    lastExportedFile = outGif;
+                    lastExportedFile = finalOutGif;
                     btnShareOutput.setVisibility(View.VISIBLE);
-                    Toast.makeText(this, "ה-GIF נשמר: " + outGif.getName(), Toast.LENGTH_LONG).show();
+                    Toast.makeText(this, "ה-GIF נשמר: " + finalOutGif.getName(), Toast.LENGTH_LONG).show();
                 });
             } catch (Exception e) {
                 progress.finish();
-                runOnUiThread(() -> Toast.makeText(this, "שגיאה ביצירת GIF: " + e.getMessage(), Toast.LENGTH_LONG).show());
+                if (outGif != null && outGif.exists()) outGif.delete();
+                final boolean cancelled = OperationProgressHelper.isCancellationException(e);
+                runOnUiThread(() -> Toast.makeText(this,
+                        cancelled ? "ייצוא ה-GIF בוטל" : ("שגיאה ביצירת GIF: " + e.getMessage()), Toast.LENGTH_LONG).show());
             }
         });
     }
@@ -619,8 +487,7 @@ public class ProVideoEditorActivity extends AppCompatActivity {
                 true);
 
         final long startUs = trimStartMs * 1000L;
-        final long rawEndUs = Math.max(startUs + 500_000L, trimEndMs * 1000L);
-        final long endUs = (durationMs > 0 && trimEndMs >= durationMs - 250) ? Long.MAX_VALUE : rawEndUs;
+        final long endUs = Math.max(startUs + 500_000L, trimEndMs * 1000L);
         final int rot = rotationDegrees;
         final boolean dropAudio = muteAudio;
         final float speedVal = previewSpeed;
@@ -637,7 +504,7 @@ public class ProVideoEditorActivity extends AppCompatActivity {
             File outFile = StorageUtils.uniqueDestinationFile(outDir, base + suffix);
 
             if (compress) {
-                try {
+                try (OperationProgressHelper.ThreadScope ignored = progress.bindWorkerThread()) {
                     VideoCompressor.compressVideo(
                             sourceVideo,
                             outFile,
@@ -669,43 +536,11 @@ public class ProVideoEditorActivity extends AppCompatActivity {
                 } catch (Exception e) {
                     progress.finish();
                     if (outFile.exists()) outFile.delete();
+                    final boolean cancelled = OperationProgressHelper.isCancellationException(e);
                     runOnUiThread(() -> {
                         btnExport.setText("ייצא ושמור");
                         btnExport.setEnabled(true);
-                        Toast.makeText(this, "שגיאה בדחיסה: " + e.getMessage(), Toast.LENGTH_LONG).show();
-                    });
-                }
-                return;
-            }
-
-            if (isMtsOrTsSource && !dropAudio && rot == 0 && Math.abs(speedVal - 1.0f) < 0.02f) {
-                try {
-                    TsToMp4Remuxer.remuxToMp4(
-                            sourceVideo,
-                            outFile,
-                            startUs,
-                            endUs,
-                            pct -> {
-                                progress.updatePercent(outFile.getName(), pct, "המרת MTS");
-                                runOnUiThread(() -> btnExport.setText("מייצא MTS " + pct + "%"));
-                            }
-                    );
-                    progress.finish();
-                    final File saved = outFile;
-                    runOnUiThread(() -> {
-                        btnExport.setText("ייצא ושמור");
-                        btnExport.setEnabled(true);
-                        lastExportedFile = saved;
-                        btnShareOutput.setVisibility(View.VISIBLE);
-                        Toast.makeText(this, "הסרטון הערוך נשמר: " + saved.getName(), Toast.LENGTH_LONG).show();
-                    });
-                } catch (Exception e) {
-                    progress.finish();
-                    if (outFile.exists()) outFile.delete();
-                    runOnUiThread(() -> {
-                        btnExport.setText("ייצא ושמור");
-                        btnExport.setEnabled(true);
-                        Toast.makeText(this, "שגיאה בייצוא MTS: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                        Toast.makeText(this, cancelled ? "ייצוא הווידאו בוטל" : ("שגיאה בדחיסה: " + e.getMessage()), Toast.LENGTH_LONG).show();
                     });
                 }
                 return;
@@ -713,33 +548,14 @@ public class ProVideoEditorActivity extends AppCompatActivity {
 
             MediaExtractor extractor = new MediaExtractor();
             MediaMuxer muxer = null;
-            File tempMtsRemux = null;
-            try {
-                File mp4Input = sourceVideo;
-                long extStartUs = startUs;
-                long extEndUs = endUs;
-                if (isMtsOrTsSource) {
-                    tempMtsRemux = new File(getCacheDir(), "pro_edit_mts_" + System.currentTimeMillis() + ".mp4");
-                    TsToMp4Remuxer.remuxToMp4(
-                            sourceVideo,
-                            tempMtsRemux,
-                            startUs,
-                            endUs,
-                            pct -> progress.updatePercent(outFile.getName(), pct / 2, "הכנת MTS")
-                    );
-                    mp4Input = tempMtsRemux;
-                    extStartUs = 0L;
-                    extEndUs = Long.MAX_VALUE;
-                }
-
-                extractor.setDataSource(mp4Input.getAbsolutePath());
+            try (OperationProgressHelper.ThreadScope ignored = progress.bindWorkerThread()) {
+                extractor.setDataSource(sourceVideo.getAbsolutePath());
                 int trackCount = extractor.getTrackCount();
                 muxer = new MediaMuxer(outFile.getAbsolutePath(), MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
+                muxer.setOrientationHint(rot);
 
                 Map<Integer, Integer> indexMap = new HashMap<>();
                 int maxBufSize = 1024 * 1024;
-                int srcRot = 0;
-                int srcVideoTrackIdx = -1;
 
                 for (int i = 0; i < trackCount; i++) {
                     MediaFormat fmt = extractor.getTrackFormat(i);
@@ -747,12 +563,6 @@ public class ProVideoEditorActivity extends AppCompatActivity {
                     if (mime == null) continue;
                     if (mime.startsWith("video/") || (!dropAudio && mime.startsWith("audio/"))) {
                         extractor.selectTrack(i);
-                        if (mime.startsWith("video/")) {
-                            if (srcVideoTrackIdx < 0) srcVideoTrackIdx = i;
-                            if (fmt.containsKey(MediaFormat.KEY_ROTATION)) {
-                                srcRot = fmt.getInteger(MediaFormat.KEY_ROTATION);
-                            }
-                        }
                         int dstIdx = muxer.addTrack(fmt);
                         indexMap.put(i, dstIdx);
                         if (fmt.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE)) {
@@ -760,45 +570,31 @@ public class ProVideoEditorActivity extends AppCompatActivity {
                         }
                     }
                 }
-                muxer.setOrientationHint(((srcRot + rot) % 360 + 360) % 360);
 
-                extractor.seekTo(extStartUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC);
+                extractor.seekTo(startUs, MediaExtractor.SEEK_TO_CLOSEST_SYNC);
                 ByteBuffer buf = ByteBuffer.allocate(maxBufSize);
                 MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
                 muxer.start();
 
-                long spanBaseUs = extEndUs == Long.MAX_VALUE
-                        ? Math.max(500_000L, (long) (trimEndMs - trimStartMs) * 1000L)
-                        : Math.max(1L, extEndUs - extStartUs);
+                long totalSpanUs = Math.max(1L, endUs - startUs);
                 int lastPct = -1;
-                long cutOriginUs = -1L;
                 while (true) {
+                    OperationProgressHelper.throwIfCancelled();
                     info.offset = 0;
                     info.size = extractor.readSampleData(buf, 0);
                     if (info.size < 0) break;
                     long pts = extractor.getSampleTime();
-                    if (pts > extEndUs) break;
+                    if (pts > endUs) break;
 
                     int srcTrack = extractor.getSampleTrackIndex();
-                    int sampleFlags = extractor.getSampleFlags();
-                    if (cutOriginUs < 0L) {
-                        boolean isSync = (sampleFlags & MediaExtractor.SAMPLE_FLAG_SYNC) != 0;
-                        boolean isPrimaryTrack = (srcVideoTrackIdx < 0 || srcTrack == srcVideoTrackIdx);
-                        if (isPrimaryTrack && (isSync || extStartUs <= 0L || pts >= extStartUs)) {
-                            cutOriginUs = pts;
-                        } else {
-                            extractor.advance();
-                            continue;
-                        }
-                    }
                     Integer dstTrack = indexMap.get(srcTrack);
-                    if (dstTrack != null && pts >= cutOriginUs) {
-                        info.presentationTimeUs = Math.max(0L, (long) ((pts - cutOriginUs) / speedVal));
+                    if (dstTrack != null && pts >= startUs) {
+                        info.presentationTimeUs = Math.max(0L, (long) ((pts - startUs) / previewSpeed));
+                        int sampleFlags = extractor.getSampleFlags();
                         info.flags = (sampleFlags & MediaExtractor.SAMPLE_FLAG_SYNC) != 0
                                 ? MediaCodec.BUFFER_FLAG_KEY_FRAME : 0;
                         muxer.writeSampleData(dstTrack, buf, info);
-                        int pct = (int) Math.min(99L, ((pts - cutOriginUs) * 100L) / spanBaseUs);
-                        if (isMtsOrTsSource) pct = 50 + (pct / 2);
+                        int pct = (int) Math.min(99L, ((pts - startUs) * 100L) / totalSpanUs);
                         if (pct != lastPct) {
                             lastPct = pct;
                             progress.updatePercent(outFile.getName(), pct, "ייצוא מהיר");
@@ -812,7 +608,6 @@ public class ProVideoEditorActivity extends AppCompatActivity {
                 progress.finish();
                 final File saved = outFile;
                 runOnUiThread(() -> {
-                    btnExport.setText("ייצא ושמור");
                     btnExport.setEnabled(true);
                     lastExportedFile = saved;
                     btnShareOutput.setVisibility(View.VISIBLE);
@@ -821,41 +616,23 @@ public class ProVideoEditorActivity extends AppCompatActivity {
             } catch (Exception e) {
                 progress.finish();
                 if (outFile.exists()) outFile.delete();
+                final boolean cancelled = OperationProgressHelper.isCancellationException(e);
                 runOnUiThread(() -> {
-                    btnExport.setText("ייצא ושמור");
                     btnExport.setEnabled(true);
-                    Toast.makeText(this, "שגיאה בייצוא הסרטון: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                    Toast.makeText(this, cancelled ? "ייצוא הווידאו בוטל" : ("שגיאה בייצוא הסרטון: " + e.getMessage()), Toast.LENGTH_LONG).show();
                 });
             } finally {
                 try { extractor.release(); } catch (Exception ignored) {}
                 if (muxer != null) try { muxer.release(); } catch (Exception ignored) {}
-                if (tempMtsRemux != null && tempMtsRemux.exists()) {
-                    try { tempMtsRemux.delete(); } catch (Throwable ignored) {}
-                }
             }
         });
     }
 
     private void releasePreview() {
-        if (vlcPreviewPlayer != null) {
-            try { vlcPreviewPlayer.release(); } catch (Exception ignored) {}
-            vlcPreviewPlayer = null;
-        }
         if (previewPlayer != null) {
             try { previewPlayer.stop(); } catch (Exception ignored) {}
             try { previewPlayer.release(); } catch (Exception ignored) {}
             previewPlayer = null;
-        }
-    }
-
-    @Override
-    protected void onPause() {
-        super.onPause();
-        if (vlcPreviewPlayer != null) {
-            try { vlcPreviewPlayer.pause(); } catch (Throwable ignored) {}
-        }
-        if (previewPlayer != null) {
-            try { if (previewPlayer.isPlaying()) previewPlayer.pause(); } catch (Throwable ignored) {}
         }
     }
 

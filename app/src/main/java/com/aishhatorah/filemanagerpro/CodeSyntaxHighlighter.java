@@ -931,7 +931,7 @@ public final class CodeSyntaxHighlighter {
                     if (taskM.matches()) {
                         boolean checked = "x".equalsIgnoreCase(taskM.group(1));
                         body.append("<li class='task-li'><span class='task-box")
-                                .append(checked ? " checked'>✓" : "'>")
+                                .append(checked ? " checked'><svg viewBox='0 0 24 24' width='12' height='12' fill='none' stroke='currentColor' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'><polyline points='20 6 9 17 4 12'/></svg>" : "'>")
                                 .append("</span><span>")
                                 .append(inlineMd(taskM.group(2)))
                                 .append("</span></li>");
@@ -1046,7 +1046,7 @@ public final class CodeSyntaxHighlighter {
                 + ".badge-chip{display:inline-block;padding:2px 8px;border-radius:9px;background:" + inlineCodeBg + ";border:1px solid " + cardBorder + ";font-size:12px;}"
                 + "</style>"
                 + "<script>"
-                + "function copyCodeBlock(idx,btn){try{if(window.MdBridge&&window.MdBridge.copyCode){window.MdBridge.copyCode(idx);if(btn){var prev=btn.textContent;btn.textContent='הועתק ✓';setTimeout(function(){btn.textContent=prev;},1400);}}}catch(e){}}"
+                + "function copyCodeBlock(idx,btn){try{if(window.MdBridge&&window.MdBridge.copyCode){window.MdBridge.copyCode(idx);if(btn){var prev=btn.textContent;btn.textContent='הועתק';setTimeout(function(){btn.textContent=prev;},1400);}}}catch(e){}}"
                 + "</script>"
                 + "</head><body>" + body + "</body></html>";
 
@@ -1134,27 +1134,27 @@ public final class CodeSyntaxHighlighter {
                 case "TIP":
                     cls = "gh-tip";
                     label = "טיפ • TIP";
-                    glyph = "💡";
+                    glyph = "<svg width='14' height='14' viewBox='0 0 24 24' fill='currentColor'><path d='M9 21c0 .55.45 1 1 1h4c.55 0 1-.45 1-1v-1H9v1zm3-19C8.14 2 5 5.14 5 9c0 2.38 1.19 4.47 3 5.74V17c0 .55.45 1 1 1h6c.55 0 1-.45 1-1v-2.26c1.81-1.27 3-3.36 3-5.74 0-3.86-3.14-7-7-7z'/></svg>";
                     break;
                 case "IMPORTANT":
                     cls = "gh-important";
                     label = "חשוב • IMPORTANT";
-                    glyph = "◆";
+                    glyph = "<svg width='14' height='14' viewBox='0 0 24 24' fill='currentColor'><path d='M12 2L2 12l10 10 10-10L12 2zm0 5a1.25 1.25 0 110 2.5A1.25 1.25 0 0112 7zm-1 4h2v6h-2v-6z'/></svg>";
                     break;
                 case "WARNING":
                     cls = "gh-warning";
                     label = "אזהרה • WARNING";
-                    glyph = "⚠";
+                    glyph = "<svg width='14' height='14' viewBox='0 0 24 24' fill='currentColor'><path d='M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z'/></svg>";
                     break;
                 case "CAUTION":
                     cls = "gh-caution";
                     label = "זהירות • CAUTION";
-                    glyph = "⛔";
+                    glyph = "<svg width='14' height='14' viewBox='0 0 24 24' fill='currentColor'><path d='M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z'/></svg>";
                     break;
                 default:
                     cls = "gh-note";
                     label = "הערה • NOTE";
-                    glyph = "ℹ";
+                    glyph = "<svg width='14' height='14' viewBox='0 0 24 24' fill='currentColor'><path d='M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z'/></svg>";
                     break;
             }
             body.append("<div class='gh-alert ").append(cls).append("'>")
@@ -1278,7 +1278,7 @@ public final class CodeSyntaxHighlighter {
             if (isSafeExternalUrl(url)) {
                 imgM.appendReplacement(imgSb, Matcher.quoteReplacement("<img src='" + escapeAttr(url) + "' alt='" + escapeAttr(unescapeBasic(alt)) + "'/>"));
             } else {
-                imgM.appendReplacement(imgSb, Matcher.quoteReplacement("<span class='badge-chip'>🖼 " + alt + "</span>"));
+                imgM.appendReplacement(imgSb, Matcher.quoteReplacement("<span class='badge-chip'>[IMG] " + alt + "</span>"));
             }
         }
         imgM.appendTail(imgSb);

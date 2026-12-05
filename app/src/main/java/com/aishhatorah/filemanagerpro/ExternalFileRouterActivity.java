@@ -18,6 +18,7 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -30,18 +31,58 @@ import java.util.concurrent.Executors;
 public class ExternalFileRouterActivity extends AppCompatActivity {
 
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
+    private boolean intentHandled = false;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        handleIncomingIntent(getIntent());
+        if (StoragePermissionHelper.hasFullStorageAccess(this)
+                || PrefsManager.isStorageOnboardingHandled(this)) {
+            intentHandled = true;
+            handleIncomingIntent(getIntent());
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        StoragePermissionHelper.onActivityResumed(this, null, 0, () -> {
+            if (!intentHandled) {
+                intentHandled = true;
+                handleIncomingIntent(getIntent());
+            }
+        });
+    }
+
+    public void onRestrictedModeChosenFromOnboarding() {
+        if (!intentHandled) {
+            intentHandled = true;
+            handleIncomingIntent(getIntent());
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        StoragePermissionHelper.onRequestPermissionsResult(this, null, 0, requestCode, () -> {
+            if (!intentHandled) {
+                intentHandled = true;
+                handleIncomingIntent(getIntent());
+            }
+        });
     }
 
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
-        handleIncomingIntent(intent);
+        if (StoragePermissionHelper.hasFullStorageAccess(this)
+                || PrefsManager.isStorageOnboardingHandled(this)) {
+            intentHandled = true;
+            handleIncomingIntent(intent);
+        } else {
+            intentHandled = false;
+        }
     }
 
     private void handleIncomingIntent(Intent intent) {
@@ -79,7 +120,8 @@ public class ExternalFileRouterActivity extends AppCompatActivity {
                 this, "טוען קובץ לפתיחה", resolveDisplayName(uri, mimeHint), true);
 
         executor.execute(() -> {
-            try {
+            File tempOut = null;
+            try (OperationProgressHelper.ThreadScope ignored = progress.bindWorkerThread()) {
                 cleanupOldExternalCache();
                 ContentResolver cr = getContentResolver();
                 String rawName = resolveDisplayName(uri, mimeHint);
@@ -89,7 +131,7 @@ public class ExternalFileRouterActivity extends AppCompatActivity {
                 File sessionDir = new File(extRoot, String.valueOf(System.currentTimeMillis()));
                 if (!sessionDir.exists()) sessionDir.mkdirs();
 
-                File tempOut = new File(sessionDir, sanitizeFileName(rawName));
+                tempOut = new File(sessionDir, sanitizeFileName(rawName));
                 byte[] headerPeek = new byte[128];
                 int headerRead = 0;
 
@@ -104,6 +146,7 @@ public class ExternalFileRouterActivity extends AppCompatActivity {
                         long lastProgMs = 0L;
                         int r;
                         while ((r = bis.read(buf)) != -1) {
+                            OperationProgressHelper.throwIfCancelled();
                             if (headerRead == 0) {
                                 int copyLen = Math.min(r, headerPeek.length);
                                 System.arraycopy(buf, 0, headerPeek, 0, copyLen);
@@ -136,9 +179,20 @@ public class ExternalFileRouterActivity extends AppCompatActivity {
                 });
             } catch (Exception e) {
                 progress.finish();
-                AppLogger.error(this, "ExternalRouter", "Failed opening external URI: " + uri, e);
+                if (tempOut != null) {
+                    try {
+                        Files.deleteIfExists(tempOut.toPath());
+                    } catch (Exception delEx) {
+                        AppLogger.warn(this, "ExternalRouter", "Failed deleting temp external cache: " + delEx.getMessage());
+                    }
+                }
+                final boolean cancelled = OperationProgressHelper.isCancellationException(e);
+                if (!cancelled) {
+                    AppLogger.error(this, "ExternalRouter", "Failed opening external URI: " + uri, e);
+                }
                 runOnUiThread(() -> {
-                    Toast.makeText(this, "לא ניתן לפתוח קובץ זה: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                    Toast.makeText(this, cancelled ? "הטעינה בוטלה" : ("לא ניתן לפתוח קובץ זה: " + e.getMessage()),
+                            Toast.LENGTH_LONG).show();
                     finish();
                 });
             }

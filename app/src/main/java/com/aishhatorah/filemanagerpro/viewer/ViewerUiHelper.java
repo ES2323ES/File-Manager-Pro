@@ -212,7 +212,7 @@ public final class ViewerUiHelper {
                 return true;
             }
         };
-        tv.setText(text == null ? "" : text);
+        tv.setText(ThemeHelper.formatBidiRtlText(text == null ? "" : text));
         tv.setTextSize(textSizeSp);
         tv.setTypeface(Typeface.DEFAULT_BOLD);
         tv.setTextColor(textColor);
@@ -221,6 +221,7 @@ public final class ViewerUiHelper {
         tv.setMarqueeRepeatLimit(-1);
         tv.setHorizontallyScrolling(true);
         tv.setSelected(true);
+        ThemeHelper.applySmartRtlText(tv);
         tv.setGravity(Gravity.CENTER);
         return tv;
     }
@@ -469,12 +470,14 @@ public final class ViewerUiHelper {
     public static void shareFile(Context ctx, File targetFile) {
         if (targetFile == null) return;
         try {
-            Uri uri = FileProvider.getUriForFile(ctx, ctx.getPackageName() + ".fileprovider", targetFile);
+            Uri uri = com.aishhatorah.filemanagerpro.ShareUriHelper.getUriForAllowedFile(ctx, targetFile);
             Intent share = new Intent(Intent.ACTION_SEND);
             share.setType("*/*");
             share.putExtra(Intent.EXTRA_STREAM, uri);
             share.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             ctx.startActivity(Intent.createChooser(share, "שיתוף קובץ"));
+        } catch (IllegalArgumentException scopeEx) {
+            com.aishhatorah.filemanagerpro.ShareUriHelper.notifyShareUnavailable(ctx);
         } catch (Exception e) {
             Toast.makeText(ctx, "שגיאה בשיתוף הקובץ: " + e.getMessage(), Toast.LENGTH_SHORT).show();
         }

@@ -8,3 +8,13 @@
 /captures/
 .externalNativeBuild/
 .cxx/
+.aistudio/
+.build-outputs/
+/public/
+/metadata.json
+/dist-artifacts/
+/release-notes.md
+/debug.keystore
+/debug.keystore.base64
+
+

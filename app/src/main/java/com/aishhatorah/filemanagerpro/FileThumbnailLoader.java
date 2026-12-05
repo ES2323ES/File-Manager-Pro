@@ -344,8 +344,8 @@ public class FileThumbnailLoader {
         if (MediaFormatHelper.isAudioFile(lower)) return R.drawable.ic_audio;
         if (MediaFormatHelper.isVideoFile(lower)) return R.drawable.ic_video;
         if (MediaFormatHelper.isInstallableAppPackage(lower)) return R.drawable.ic_apps;
-        if (MediaFormatHelper.isFontFile(lower)
-                || endsWithAny(lower, ".woff", ".woff2")) {
+        if (MediaFormatHelper.isContactFile(lower)) return R.drawable.ic_contacts;
+        if (MediaFormatHelper.isFontFile(lower)) {
             return R.drawable.ic_file_font;
         }
         if (endsWithAny(lower, ".bin", ".img", ".iso", ".rom", ".nrg", ".mdf", ".vmdk", ".ova", ".dmg")) {
@@ -363,6 +363,9 @@ public class FileThumbnailLoader {
         }
         if (MediaFormatHelper.isBackupFile(lower)) {
             return R.drawable.ic_text_file;
+        }
+        if (MediaFormatHelper.isTokDocument(lower)) {
+            return R.drawable.ic_documents;
         }
         if (MediaFormatHelper.isCodeOrSyntaxFile(lower)) {
             return R.drawable.ic_code;

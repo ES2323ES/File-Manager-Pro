@@ -33,6 +33,7 @@ import androidx.appcompat.app.AppCompatActivity;
 import androidx.cardview.widget.CardView;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
+import androidx.core.graphics.ColorUtils;
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
 
 import java.io.File;
@@ -91,6 +92,7 @@ public class MainActivity extends AppCompatActivity {
     private Button btnShowAllCategories;
     private TextView tvPullHint;
     private AudioPlayerManager.PlaybackListener miniAudioListener;
+    private StorageHotplugMonitor hotplugMonitor;
 
     private static class HomeCategory {
         final String id;
@@ -113,21 +115,32 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        if (FirstLaunchOnboardingActivity.shouldShowFirstLaunchOnboarding(this)) {
+            startActivity(new Intent(this, FirstLaunchOnboardingActivity.class));
+            finish();
+            return;
+        }
         setContentView(R.layout.activity_main);
 
         StorageUtils.CategoryBytesSummary prewarmed = FileScanCache.getCached();
         if (prewarmed != null) {
             cachedSizes = prewarmed;
         }
+        FileScanCache.ensureObserverRegistered(this);
+        FileIndexDatabase.getInstance(this).ensurePopulatedAsync(this);
 
         bindViews();
         setupDoubleBackToExit();
-        ensureStorageAndMediaPermissions();
+        StoragePermissionHelper.requestAuxiliaryMediaAndNotifications(
+                this, StoragePermissionHelper.REQ_AUX_MEDIA_PERMS);
         checkPostUpdateConfirmation();
 
         if (PrefsManager.isAutoCheckUpdates(this)) {
             UpdateChecker.checkForUpdates(this, false);
         }
+
+        hotplugMonitor = new StorageHotplugMonitor(this, () -> applyCurrentThemeAndRefresh(false));
+        hotplugMonitor.register();
     }
 
     private void setupDoubleBackToExit() {
@@ -175,6 +188,7 @@ public class MainActivity extends AppCompatActivity {
     protected void onResume() {
         super.onResume();
         ThemeHelper.invalidateSystemPaletteCache();
+        StoragePermissionHelper.onActivityResumed(this, homeContentBody, 0, () -> applyCurrentThemeAndRefresh(true));
         applyCurrentThemeAndRefresh(false);
     }
 
@@ -303,6 +317,7 @@ public class MainActivity extends AppCompatActivity {
         if (miniAudioListener != null) {
             miniAudioListener.onPlaybackStateChanged();
         }
+        FontManager.applyToActivity(this);
         refreshCategoryVolumesAsync(fromUserPullToRefresh);
     }
 
@@ -347,26 +362,41 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void refreshCategoryVolumesAsync(final boolean notifyWhenScanFinished) {
+        final boolean showHidden = PrefsManager.isShowHidden(this);
         bgExecutor.execute(() -> {
+            if (!notifyWhenScanFinished) {
+                StorageUtils.CategoryIndexSnapshot instant = FileScanCache.peekInstantSnapshot(this, showHidden);
+                if (instant != null) {
+                    runOnUiThread(() -> {
+                        if (isFinishing() || isDestroyed()) return;
+                        applyUpdatedCategorySizesUi(instant.summary);
+                    });
+                }
+            }
             StorageUtils.CategoryBytesSummary fresh = FileScanCache
-                    .getSnapshot(this, PrefsManager.isShowHidden(this), notifyWhenScanFinished)
+                    .getSnapshot(this, showHidden, notifyWhenScanFinished)
                     .summary;
             runOnUiThread(() -> {
-                cachedSizes = fresh;
-                boolean showLabelsNow = PrefsManager.isShowHomeCategoryLabels(this);
-                for (Map.Entry<String, TextView> entry : subtitleViewsById.entrySet()) {
-                    String catId = entry.getKey();
-                    String sub = getCategorySubtitle(catId, null);
-                    TextView tv = entry.getValue();
-                    tv.setText(ThemeHelper.formatBidiRtlText(sub));
-                    tv.setVisibility((showLabelsNow && !sub.isEmpty()) ? View.VISIBLE : View.GONE);
-                }
+                if (isFinishing() || isDestroyed()) return;
+                applyUpdatedCategorySizesUi(fresh);
                 if (notifyWhenScanFinished) {
                     swipeRefreshHome.setRefreshing(false);
                     Toast.makeText(this, "כל הקבצים רועננו בהצלחה", Toast.LENGTH_SHORT).show();
                 }
             });
         });
+    }
+
+    private void applyUpdatedCategorySizesUi(StorageUtils.CategoryBytesSummary fresh) {
+        cachedSizes = fresh;
+        boolean showLabelsNow = PrefsManager.isShowHomeCategoryLabels(this);
+        for (Map.Entry<String, TextView> entry : subtitleViewsById.entrySet()) {
+            String catId = entry.getKey();
+            String sub = getCategorySubtitle(catId, null);
+            TextView tv = entry.getValue();
+            tv.setText(ThemeHelper.formatBidiRtlText(sub));
+            tv.setVisibility((showLabelsNow && !sub.isEmpty()) ? View.VISIBLE : View.GONE);
+        }
     }
 
     private String formatRtlStorageStats(long usedBytes, long totalBytes, double usedPercent) {
@@ -462,7 +492,7 @@ public class MainActivity extends AppCompatActivity {
                 pb.setProgress((int) Math.round(usb.usedPercent));
                 ThemeHelper.styleHorizontalProgressBar(pb, accent);
                 LinearLayout.LayoutParams pbLp = new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, Math.round(6 * d));
+                        ViewGroup.LayoutParams.MATCH_PARENT, Math.round(8 * d));
                 pbLp.topMargin = Math.round(5 * d);
                 row.addView(pb, pbLp);
 
@@ -571,50 +601,71 @@ public class MainActivity extends AppCompatActivity {
     private HomeCategory mapIdToHomeCategory(String key) {
         switch (key) {
             case "internal":
-                return new HomeCategory(FileBrowserActivity.MODE_INTERNAL, "אחסון ראשי", R.drawable.ic_storage_internal);
+                return new HomeCategory(FileBrowserActivity.MODE_INTERNAL, getString(R.string.cat_internal), R.drawable.ic_cat_storage_internal);
             case "sd_card":
-                return new HomeCategory(FileBrowserActivity.MODE_SD_CARD, "כרטיס SD", R.drawable.ic_sd_card);
+                return new HomeCategory(FileBrowserActivity.MODE_SD_CARD, getString(R.string.cat_sd_card), R.drawable.ic_cat_sd_card);
             case "downloads":
-                return new HomeCategory(FileBrowserActivity.MODE_DOWNLOADS, "הורדות", R.drawable.ic_downloads);
+                return new HomeCategory(FileBrowserActivity.MODE_DOWNLOADS, getString(R.string.cat_downloads), R.drawable.ic_cat_downloads);
             case "images":
-                return new HomeCategory(FileBrowserActivity.MODE_IMAGES, "תמונות", R.drawable.ic_images);
+                return new HomeCategory(FileBrowserActivity.MODE_IMAGES, getString(R.string.cat_images), R.drawable.ic_cat_images);
             case "audio":
-                return new HomeCategory(FileBrowserActivity.MODE_AUDIO, "שמע", R.drawable.ic_audio);
+                return new HomeCategory(FileBrowserActivity.MODE_AUDIO, getString(R.string.cat_audio), R.drawable.ic_cat_audio);
             case "videos":
-                return new HomeCategory(FileBrowserActivity.MODE_VIDEOS, "סירטונים", R.drawable.ic_video);
+                return new HomeCategory(FileBrowserActivity.MODE_VIDEOS, getString(R.string.cat_videos), R.drawable.ic_cat_video);
             case "documents":
-                return new HomeCategory(FileBrowserActivity.MODE_DOCUMENTS, "מסמכים", R.drawable.ic_documents);
+                return new HomeCategory(FileBrowserActivity.MODE_DOCUMENTS, getString(R.string.cat_documents), R.drawable.ic_cat_documents);
             case "apps":
-                return new HomeCategory(FileBrowserActivity.MODE_APPS, "אפליקציות", R.drawable.ic_apps);
+                return new HomeCategory(FileBrowserActivity.MODE_APPS, getString(R.string.cat_apps), R.drawable.ic_cat_apps);
             case "recent":
-                return new HomeCategory(FileBrowserActivity.MODE_RECENT, "קבצים חדשים", R.drawable.ic_recent);
+                return new HomeCategory(FileBrowserActivity.MODE_RECENT, getString(R.string.cat_recent), R.drawable.ic_cat_recent);
             case "recycle_bin":
-                return new HomeCategory(FileBrowserActivity.MODE_RECYCLE_BIN, "סל מיחזור", R.drawable.ic_recycle_bin);
+                return new HomeCategory(FileBrowserActivity.MODE_RECYCLE_BIN, getString(R.string.cat_recycle_bin), R.drawable.ic_cat_recycle_bin);
             case "audio_cutter":
-                return new HomeCategory("TOOL_AUDIO_CUTTER", "חותך אודיו", R.drawable.ic_audio_cutter);
+                return new HomeCategory("TOOL_AUDIO_CUTTER", getString(R.string.cat_audio_cutter), R.drawable.ic_cat_audio_cutter);
             case "video_cutter":
-                return new HomeCategory("TOOL_VIDEO_CUTTER", "חותך וידאו", R.drawable.ic_video_cutter);
+                return new HomeCategory("TOOL_VIDEO_CUTTER", getString(R.string.cat_video_cutter), R.drawable.ic_cat_video_cutter);
             default:
                 return null;
         }
     }
 
-    private boolean isMultiColorCategoryIcon(int iconRes) {
-        return iconRes == R.drawable.ic_apps
-                || iconRes == R.drawable.ic_audio
-                || iconRes == R.drawable.ic_video
-                || iconRes == R.drawable.ic_images
-                || iconRes == R.drawable.ic_documents
-                || iconRes == R.drawable.ic_downloads
-                || iconRes == R.drawable.ic_analyzer;
-    }
-
-    private int resolveSoftCategoryTint(String id, int accent) {
-        if (FileBrowserActivity.MODE_RECENT.equals(id)) return 0xFFF59E0B;
-        if (FileBrowserActivity.MODE_RECYCLE_BIN.equals(id)) return 0xFF10B981;
-        if ("TOOL_AUDIO_CUTTER".equals(id)) return 0xFF8B5CF6;
-        if ("TOOL_VIDEO_CUTTER".equals(id)) return 0xFFF43F5E;
-        return accent;
+    private int resolveSoftCategoryTint(String id, int accent, int textPrimary) {
+        int mutedBase = ColorUtils.blendARGB(accent, textPrimary, 0.14f);
+        float[] hsl = new float[3];
+        ColorUtils.colorToHSL(accent, hsl);
+        float shift;
+        if (FileBrowserActivity.MODE_INTERNAL.equals(id) || FileBrowserActivity.MODE_SD_CARD.equals(id)
+                || FileBrowserActivity.MODE_USB_OTG.equals(id)) {
+            return accent;
+        } else if (FileBrowserActivity.MODE_DOWNLOADS.equals(id)) {
+            shift = -18f;
+        } else if (FileBrowserActivity.MODE_IMAGES.equals(id)) {
+            shift = 22f;
+        } else if (FileBrowserActivity.MODE_AUDIO.equals(id)) {
+            shift = -32f;
+        } else if (FileBrowserActivity.MODE_VIDEOS.equals(id)) {
+            shift = 34f;
+        } else if (FileBrowserActivity.MODE_DOCUMENTS.equals(id)) {
+            shift = 12f;
+        } else if (FileBrowserActivity.MODE_APPS.equals(id)) {
+            shift = -26f;
+        } else if (FileBrowserActivity.MODE_RECENT.equals(id)) {
+            shift = 16f;
+        } else if (FileBrowserActivity.MODE_RECYCLE_BIN.equals(id)) {
+            shift = -12f;
+        } else if ("TOOL_AUDIO_CUTTER".equals(id)) {
+            shift = 28f;
+        } else if ("TOOL_VIDEO_CUTTER".equals(id)) {
+            shift = -22f;
+        } else if ("TOOL_ANALYZER".equals(id)) {
+            shift = 18f;
+        } else {
+            return mutedBase;
+        }
+        hsl[0] = (hsl[0] + shift + 360f) % 360f;
+        hsl[1] = Math.max(0.28f, Math.min(0.72f, hsl[1]));
+        int companion = ColorUtils.HSLToColor(hsl);
+        return ColorUtils.blendARGB(accent, companion, 0.42f);
     }
 
     private void buildHomeGrid(int theme, int cardBg, int textPrimary, int textSecondary, int accent) {
@@ -632,7 +683,7 @@ public class MainActivity extends AppCompatActivity {
                 if (sd.available) {
                     ordered.add(mapIdToHomeCategory(key));
                 } else if (!hasRemovable) {
-                    ordered.add(new HomeCategory("TOOL_ANALYZER", "ניתוח", R.drawable.ic_analyzer));
+                    ordered.add(new HomeCategory("TOOL_ANALYZER", getString(R.string.analyzer_title), R.drawable.ic_cat_analyzer));
                 }
                 continue;
             }
@@ -646,7 +697,7 @@ public class MainActivity extends AppCompatActivity {
                 ordered.add(otgInsertIdx++, new HomeCategory(
                         FileBrowserActivity.MODE_USB_OTG,
                         usb.label.isEmpty() ? "כונן USB" : usb.label,
-                        R.drawable.ic_usb_otg,
+                        R.drawable.ic_cat_usb_otg,
                         usb.root.getAbsolutePath()
                 ));
             }
@@ -728,11 +779,7 @@ public class MainActivity extends AppCompatActivity {
                 }
 
                 iv.setImageResource(item.iconRes);
-                if (isMultiColorCategoryIcon(item.iconRes)) {
-                    iv.clearColorFilter();
-                } else {
-                    iv.setColorFilter(resolveSoftCategoryTint(item.id, accent));
-                }
+                iv.setColorFilter(resolveSoftCategoryTint(item.id, accent, textPrimary));
 
                 tvTitle.setText(ThemeHelper.formatBidiRtlText(item.titleHe));
                 tvTitle.setTextDirection(View.TEXT_DIRECTION_RTL);
@@ -869,67 +916,20 @@ public class MainActivity extends AppCompatActivity {
         ThemeHelper.overrideOpenTransition(this);
     }
 
-    private void ensureStorageAndMediaPermissions() {
-        List<String> perms = new ArrayList<>();
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_MEDIA_IMAGES) != PackageManager.PERMISSION_GRANTED) {
-                perms.add(Manifest.permission.READ_MEDIA_IMAGES);
-            }
-            if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_MEDIA_VIDEO) != PackageManager.PERMISSION_GRANTED) {
-                perms.add(Manifest.permission.READ_MEDIA_VIDEO);
-            }
-            if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_MEDIA_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-                perms.add(Manifest.permission.READ_MEDIA_AUDIO);
-            }
-            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-                perms.add(Manifest.permission.POST_NOTIFICATIONS);
-            }
-        } else {
-            if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
-                perms.add(Manifest.permission.READ_EXTERNAL_STORAGE);
-            }
-            if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.Q &&
-                    ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
-                perms.add(Manifest.permission.WRITE_EXTERNAL_STORAGE);
-            }
-        }
-
-        if (!perms.isEmpty()) {
-            ActivityCompat.requestPermissions(this, perms.toArray(new String[0]), REQ_MEDIA_PERMS);
-        }
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !Environment.isExternalStorageManager()) {
-            ThemedDialogHelper.showCustomDialog(
-                    this,
-                    "גישה מלאה לעריכת כל הקבצים",
-                    "כדי לאפשר פתיחת קבצים, חילוץ, העתקה, העברה ומחיקה באחסון הראשי ובכרטיס ה-SD, אנא אשר הרשאת גישה לכל הקבצים עבור File Manager Pro.",
-                    null,
-                    "אשר הרשאה",
-                    () -> {
-                        try {
-                            Intent intent = new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-                                    Uri.parse("package:" + getPackageName()));
-                            startActivity(intent);
-                        } catch (Exception e) {
-                            startActivity(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
-                        }
-                    },
-                    "סגור",
-                    null,
-                    false
-            );
-        }
-    }
-
     @Override
     public void onRequestPermissionsResult(int requestCode, @NonNull String[] permissions, @NonNull int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        StoragePermissionHelper.onRequestPermissionsResult(
+                this, homeContentBody, 0, requestCode, () -> applyCurrentThemeAndRefresh(true));
         applyCurrentThemeAndRefresh(false);
     }
 
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        if (hotplugMonitor != null) {
+            hotplugMonitor.unregister();
+        }
         if (miniAudioListener != null) {
             AudioPlayerManager.getInstance().removeListener(miniAudioListener);
         }

@@ -2,7 +2,9 @@ package com.aishhatorah.filemanagerpro;
 
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
+import android.app.PendingIntent;
 import android.content.Context;
+import android.content.Intent;
 import android.os.Handler;
 import android.os.Looper;
 
@@ -141,10 +143,21 @@ public final class FileOperationNotificationHelper {
             NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
             if (nm == null) return;
             boolean indet = total <= 0;
+            Intent reopenIntent = new Intent(context, ReopenProgressActivity.class);
+            reopenIntent.putExtra(ReopenProgressActivity.EXTRA_OP_ID, opId);
+            reopenIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            PendingIntent reopenPi = PendingIntent.getActivity(
+                    context,
+                    opId,
+                    reopenIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+            );
+
             NotificationCompat.Builder b = new NotificationCompat.Builder(context, CHANNEL_ID)
                     .setSmallIcon(R.drawable.ic_app_logo_notif)
                     .setContentTitle(title != null ? title : "פעולת קבצים")
                     .setContentText(detail != null ? detail : "")
+                    .setContentIntent(reopenPi)
                     .setOnlyAlertOnce(true)
                     .setOngoing(true)
                     .setSilent(true)

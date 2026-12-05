@@ -7,16 +7,16 @@
     <path
         android:pathData="M15.5,9.5 L19,14.5"
         android:strokeWidth="2.4"
-        android:strokeColor="#22C55E"
+        android:strokeColor="#3BA968"
         android:strokeLineCap="round" />
     <path
         android:pathData="M32.5,9.5 L29,14.5"
         android:strokeWidth="2.4"
-        android:strokeColor="#22C55E"
+        android:strokeColor="#3BA968"
         android:strokeLineCap="round" />
     <!-- Head dome -->
     <path
-        android:fillColor="#22C55E"
+        android:fillColor="#3BA968"
         android:pathData="M15,20.5 C15,15.3 19.0,11.5 24,11.5 C29.0,11.5 33,15.3 33,20.5 Z" />
     <!-- Eyes -->
     <path
@@ -27,26 +27,26 @@
         android:pathData="M28.2,15.6 A1.4,1.4 0 1,0 28.2,18.4 A1.4,1.4 0 1,0 28.2,15.6 Z" />
     <!-- Body torso -->
     <path
-        android:fillColor="#16A34A"
+        android:fillColor="#2D8C56"
         android:pathData="M15,22 H33 V32.8 C33,34.6 31.6,36 29.8,36 H18.2 C16.4,36 15,34.6 15,32.8 Z" />
     <!-- Subtle chest accent pill -->
     <path
-        android:fillColor="#4ADE80"
+        android:fillColor="#6CC68D"
         android:pathData="M18.5,25.5 C18.5,24.7 19.2,24 20,24 H28 C28.8,24 29.5,24.7 29.5,25.5 C29.5,26.3 28.8,27 28,27 H20 C19.2,27 18.5,26.3 18.5,25.5 Z" />
     <!-- Left Arm -->
     <path
-        android:fillColor="#4ADE80"
+        android:fillColor="#6CC68D"
         android:pathData="M11.2,22 C12.4,22 13.4,23.0 13.4,24.2 V31.8 C13.4,33.0 12.4,34 11.2,34 C10.0,34 9,33.0 9,31.8 V24.2 C9,23.0 10.0,22 11.2,22 Z" />
     <!-- Right Arm -->
     <path
-        android:fillColor="#4ADE80"
+        android:fillColor="#6CC68D"
         android:pathData="M36.8,22 C38.0,22 39,23.0 39,24.2 V31.8 C39,33.0 38.0,34 36.8,34 C35.6,34 34.6,33.0 34.6,31.8 V24.2 C34.6,23.0 35.6,22 36.8,22 Z" />
     <!-- Left Leg -->
     <path
-        android:fillColor="#15803D"
+        android:fillColor="#267346"
         android:pathData="M18,36 H22.2 V41.2 C22.2,42.4 21.2,43.4 20.1,43.4 C19.0,43.4 18,42.4 18,41.2 Z" />
     <!-- Right Leg -->
     <path
-        android:fillColor="#15803D"
+        android:fillColor="#267346"
         android:pathData="M25.8,36 H30 V41.2 C30,42.4 29.0,43.4 27.9,43.4 C26.8,43.4 25.8,42.4 25.8,41.2 Z" />
 </vector>

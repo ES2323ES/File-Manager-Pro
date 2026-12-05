@@ -26,23 +26,28 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.FloatBuffer;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Deque;
 import java.util.List;
 
 /**
- * סעיף 9: מנוע GIF מובנה ומהיר ב-Java טהורה (ללא ספריות NDK כבדות):
- * - פירוק GIF לתמונות PNG נפרדות
- * - יצירת GIF מתמונות מרובות או מתוך קטע וידאו
- * - המרת GIF לקובץ וידאו MP4 תקני במהירות זהה לחלוטין למקור
+ * מנוע GIF מתקדם ב-Java טהורה (ללא ספריות NDK כבדות):
+ * - פירוק GIF לתמונות PNG נפרדות עם תמיכה בשקיפות ותזמון מדויק
+ * - יצירת GIF עם דחיסת LZW אמיתית, פלטה אדפטיבית (Median-Cut) ו-Floyd-Steinberg Dithering
+ * - יצירת GIF מסרטון וידאו או מסדרת תמונות עם דיווח התקדמות וביטול שיתופי
+ * - המרת GIF לקובץ וידאו MP4 תקני במהירות זהה למקור
  */
 public final class GifToolsHelper {
+
+    public interface GifProgressCallback {
+        void onProgress(int done, int total);
+    }
 
     public static final class GifFrameTiming {
         public final long startMs;
@@ -138,19 +143,28 @@ public final class GifToolsHelper {
     }
 
     private static byte[] readFileBytes(File file) throws IOException {
-        ByteArrayOutputStream baos = new ByteArrayOutputStream((int) Math.min(file.length(), 32 * 1024 * 1024L));
+        ByteArrayOutputStream baos = new ByteArrayOutputStream((int) Math.min(file.length(), 48 * 1024 * 1024L));
         byte[] buf = new byte[16 * 1024];
         try (FileInputStream fis = new FileInputStream(file)) {
             int r;
             while ((r = fis.read(buf)) != -1) {
+                OperationProgressHelper.throwIfCancelled();
                 baos.write(buf, 0, r);
             }
         }
         return baos.toByteArray();
     }
 
-    private static List<DecodedGifFrame> decodeGifTimeline(File gifFile, int maxFrames) throws IOException {
+    private static List<DecodedGifFrame> decodeGifTimeline(
+            File gifFile,
+            int maxFrames,
+            int maxWidth,
+            boolean preserveTransparency,
+            GifProgressCallback cb
+    ) throws IOException {
+        OperationProgressHelper.throwIfCancelled();
         byte[] gifBytes = readFileBytes(gifFile);
+        @SuppressWarnings("deprecation")
         Movie movie = Movie.decodeByteArray(gifBytes, 0, gifBytes.length);
         if (movie == null || movie.width() <= 0 || movie.height() <= 0) {
             throw new IOException("לא ניתן לפענח קובץ GIF");
@@ -184,21 +198,31 @@ public final class GifToolsHelper {
             }
         }
 
-        int w = Math.min(movie.width(), 720);
+        int w = Math.min(movie.width(), maxWidth);
         int h = Math.max(1, Math.round((float) movie.height() * w / movie.width()));
         float scale = (float) w / movie.width();
 
         List<DecodedGifFrame> frames = new ArrayList<>(chosenTimeline.size());
         long movieDuration = Math.max(1, movie.duration());
-        for (GifFrameTiming timing : chosenTimeline) {
+        int totalSteps = Math.max(1, chosenTimeline.size());
+        for (int i = 0; i < chosenTimeline.size(); i++) {
+            OperationProgressHelper.throwIfCancelled();
+            GifFrameTiming timing = chosenTimeline.get(i);
             Bitmap bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+            if (preserveTransparency) {
+                bmp.eraseColor(Color.TRANSPARENT);
+            } else {
+                bmp.eraseColor(Color.BLACK);
+            }
             Canvas canvas = new Canvas(bmp);
-            canvas.drawColor(Color.BLACK);
             canvas.scale(scale, scale);
             int sampleTime = (int) Math.min(Math.max(0L, timing.startMs), movieDuration - 1L);
             movie.setTime(sampleTime);
             movie.draw(canvas, 0, 0);
             frames.add(new DecodedGifFrame(bmp, timing.startMs, timing.delayMs));
+            if (cb != null) {
+                cb.onProgress(i + 1, totalSteps * 2);
+            }
         }
 
         if (frames.isEmpty()) {
@@ -208,7 +232,7 @@ public final class GifToolsHelper {
     }
 
     public static List<Bitmap> decodeGifFrames(File gifFile, int maxFrames) throws IOException {
-        List<DecodedGifFrame> timeline = decodeGifTimeline(gifFile, maxFrames);
+        List<DecodedGifFrame> timeline = decodeGifTimeline(gifFile, maxFrames, 720, false, null);
         List<Bitmap> frames = new ArrayList<>(timeline.size());
         for (DecodedGifFrame f : timeline) {
             frames.add(f.bitmap);
@@ -217,97 +241,100 @@ public final class GifToolsHelper {
     }
 
     public static int splitGifToPngs(File gifFile, File outDir) throws IOException {
+        return splitGifToPngs(gifFile, outDir, null);
+    }
+
+    public static int splitGifToPngs(File gifFile, File outDir, GifProgressCallback cb) throws IOException {
         if (!outDir.exists() && !outDir.mkdirs()) {
             throw new IOException("לא ניתן ליצור תיקיית פלט");
         }
-        List<Bitmap> frames = decodeGifFrames(gifFile, 120);
+        List<DecodedGifFrame> timeline = decodeGifTimeline(gifFile, 300, 1080, true, cb);
         int count = 0;
         String base = gifFile.getName().replaceAll("(?i)\\.gif$", "");
-        for (int i = 0; i < frames.size(); i++) {
-            File out = new File(outDir, base + "_frame_" + (i + 1) + ".png");
-            try (FileOutputStream fos = new FileOutputStream(out)) {
-                frames.get(i).compress(Bitmap.CompressFormat.PNG, 95, fos);
-                count++;
+        int total = timeline.size();
+        try {
+            for (int i = 0; i < total; i++) {
+                OperationProgressHelper.throwIfCancelled();
+                File out = new File(outDir, String.format(java.util.Locale.US, "%s_frame_%03d.png", base, i + 1));
+                try (FileOutputStream fos = new FileOutputStream(out)) {
+                    timeline.get(i).bitmap.compress(Bitmap.CompressFormat.PNG, 100, fos);
+                    count++;
+                }
+                if (cb != null) {
+                    cb.onProgress(total + i + 1, total * 2);
+                }
             }
-            frames.get(i).recycle();
+        } finally {
+            for (DecodedGifFrame f : timeline) {
+                if (f.bitmap != null && !f.bitmap.isRecycled()) {
+                    f.bitmap.recycle();
+                }
+            }
         }
         return count;
     }
 
     public static File videoToGif(Context context, File videoFile, File outGif, int maxWidth, int fps) throws IOException {
-        List<Bitmap> frames = extractFramesForGif(videoFile, maxWidth, fps);
-        boolean isTs = MpegTsNormalizer.isLikelyMpegTsName(videoFile.getName())
-                || MpegTsNormalizer.detectTsLayoutCached(videoFile).packetStride > 0;
-        if (frames.isEmpty() && isTs && context != null) {
-            File tmpMp4 = new File(context.getCacheDir(), "gif_mts_tmp_" + System.currentTimeMillis() + ".mp4");
-            try {
-                TsToMp4Remuxer.remuxToMp4(videoFile, tmpMp4, 0L, 11_000_000L, null);
-                frames = extractFramesForGif(tmpMp4, maxWidth, fps);
-            } catch (Throwable ignored) {
-            } finally {
-                if (tmpMp4.exists()) {
-                    try { tmpMp4.delete(); } catch (Throwable ignored) {}
-                }
-            }
-        }
-        if (frames.isEmpty()) throw new IOException("לא ניתן לחלץ פריימים מהוידאו");
-        try {
-            encodeBitmapsToGif(frames, Math.max(40, 1000 / Math.max(1, fps)), outGif);
-        } finally {
-            for (Bitmap b : frames) b.recycle();
-        }
-        return outGif;
+        return videoToGif(context, videoFile, outGif, maxWidth, fps, null);
     }
 
-    private static List<Bitmap> extractFramesForGif(File videoFile, int maxWidth, int fps) {
+    public static File videoToGif(Context context, File videoFile, File outGif, int maxWidth, int fps, GifProgressCallback cb) throws IOException {
         MediaMetadataRetriever mmr = new MediaMetadataRetriever();
-        java.io.Closeable tsDs = null;
         List<Bitmap> frames = new ArrayList<>();
         try {
-            tsDs = MpegTsNormalizer.setMediaMetadataRetrieverSource(mmr, videoFile);
+            mmr.setDataSource(videoFile.getAbsolutePath());
             String durStr = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION);
-            long durMs = (durStr != null && !durStr.trim().isEmpty()) ? Long.parseLong(durStr.trim()) : 0L;
-            if (durMs <= 0L && MpegTsNormalizer.isLikelyMpegTsName(videoFile.getName())) {
-                durMs = MpegTsNormalizer.extractTsDurationMs(videoFile);
-            }
-            if (durMs <= 0L) durMs = 4000L;
+            long durMs = durStr != null ? Long.parseLong(durStr) : 4000L;
             long clipMs = Math.min(durMs, 10_000L);
-            int totalFrames = Math.max(4, Math.min(60, (int) ((clipMs * fps) / 1000L)));
+            int totalFrames = Math.max(4, Math.min(72, (int) ((clipMs * fps) / 1000L)));
             long stepUs = (clipMs * 1000L) / totalFrames;
             for (int i = 0; i < totalFrames; i++) {
+                OperationProgressHelper.throwIfCancelled();
                 Bitmap raw = mmr.getFrameAtTime(i * stepUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
                 if (raw != null) {
                     Bitmap scaled = scaleDown(raw, maxWidth);
                     if (scaled != raw) raw.recycle();
                     frames.add(scaled);
                 }
+                if (cb != null) {
+                    cb.onProgress(i + 1, totalFrames * 2);
+                }
             }
-        } catch (Throwable ignored) {
         } finally {
             try {
                 mmr.release();
             } catch (Throwable ignored) {
             }
-            if (tsDs != null) {
-                try {
-                    tsDs.close();
-                } catch (Throwable ignored) {
-                }
+        }
+        if (frames.isEmpty()) throw new IOException("לא ניתן לחלץ פריימים מהוידאו");
+        try {
+            int encodedTotal = frames.size();
+            encodeBitmapsToGif(frames, Math.max(40, 1000 / Math.max(1, fps)), outGif, (done, tot) -> {
+                if (cb != null) cb.onProgress(encodedTotal + done, encodedTotal * 2);
+            });
+        } finally {
+            for (Bitmap b : frames) {
+                if (b != null && !b.isRecycled()) b.recycle();
             }
         }
-        return frames;
+        return outGif;
     }
 
     public static File imagesToGif(List<Bitmap> bitmaps, int delayMs, int maxWidth, File outGif) throws IOException {
+        return imagesToGif(bitmaps, delayMs, maxWidth, outGif, null);
+    }
+
+    public static File imagesToGif(List<Bitmap> bitmaps, int delayMs, int maxWidth, File outGif, GifProgressCallback cb) throws IOException {
         List<Bitmap> normalized = new ArrayList<>();
         for (Bitmap b : bitmaps) {
+            OperationProgressHelper.throwIfCancelled();
             normalized.add(scaleDown(b, maxWidth));
         }
         try {
-            encodeBitmapsToGif(normalized, delayMs, outGif);
+            encodeBitmapsToGif(normalized, delayMs, outGif, cb);
         } finally {
             for (int i = 0; i < normalized.size(); i++) {
-                if (normalized.get(i) != bitmaps.get(i)) {
+                if (normalized.get(i) != bitmaps.get(i) && !normalized.get(i).isRecycled()) {
                     normalized.get(i).recycle();
                 }
             }
@@ -316,7 +343,11 @@ public final class GifToolsHelper {
     }
 
     public static File convertGifToMp4(File gifFile, File outMp4) throws IOException {
-        List<DecodedGifFrame> frames = decodeGifTimeline(gifFile, 240);
+        return convertGifToMp4(gifFile, outMp4, null);
+    }
+
+    public static File convertGifToMp4(File gifFile, File outMp4, GifProgressCallback cb) throws IOException {
+        List<DecodedGifFrame> frames = decodeGifTimeline(gifFile, 240, 720, false, cb);
         Bitmap first = frames.get(0).bitmap;
         int width = first.getWidth() & ~1;
         int height = first.getHeight() & ~1;
@@ -355,8 +386,10 @@ public final class GifToolsHelper {
         try {
             MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
             long cursorUs = 0L;
+            int total = frames.size();
 
-            for (int i = 0; i < frames.size(); i++) {
+            for (int i = 0; i < total; i++) {
+                OperationProgressHelper.throwIfCancelled();
                 DecodedGifFrame gf = frames.get(i);
                 long ptsUs = cursorUs;
                 long frameDurUs = Math.max(20_000L, gf.delayMs * 1000L);
@@ -371,6 +404,9 @@ public final class GifToolsHelper {
                 }
                 drainEncoderOutput(codec, muxer, info, trackState, lastPtsState, eglRenderer == null ? scheduledPtsUs : null, false);
                 cursorUs += frameDurUs;
+                if (cb != null) {
+                    cb.onProgress(total + i + 1, total * 2);
+                }
             }
 
             // פריים סיום להחזקת משך ההשהיה של הפריים האחרון במלואו בכל נגני ה-MP4
@@ -388,7 +424,9 @@ public final class GifToolsHelper {
             codec.signalEndOfInputStream();
             drainEncoderOutput(codec, muxer, info, trackState, lastPtsState, eglRenderer == null ? scheduledPtsUs : null, true);
         } finally {
-            for (DecodedGifFrame f : frames) f.bitmap.recycle();
+            for (DecodedGifFrame f : frames) {
+                if (f.bitmap != null && !f.bitmap.isRecycled()) f.bitmap.recycle();
+            }
             if (eglRenderer != null) {
                 try { eglRenderer.release(); } catch (Throwable ignored) {}
             }
@@ -516,8 +554,7 @@ public final class GifToolsHelper {
         }
 
         private static int compileShader(int type, String src) {
-            int s = GLES20.GL_NONE;
-            s = GLES20.glCreateShader(type);
+            int s = GLES20.glCreateShader(type);
             GLES20.glShaderSource(s, src);
             GLES20.glCompileShader(s);
             return s;
@@ -560,10 +597,17 @@ public final class GifToolsHelper {
         return Bitmap.createScaledBitmap(src, w, h, true);
     }
 
-    /**
-     * מקודד GIF89a מהיר ונקי (6x6x6 Web-Safe + 40 Grayscale 256-color fixed LUT + LZW Encoder)
-     */
     public static void encodeBitmapsToGif(List<Bitmap> frames, int delayMs, File outFile) throws IOException {
+        encodeBitmapsToGif(frames, delayMs, outFile, null);
+    }
+
+    /**
+     * מקודד GIF89a איכותי ודחוס:
+     * - פלטה אדפטיבית לכל פריים (Median-Cut 255 צבעים + אינדקס 255 לשקיפות)
+     * - Floyd-Steinberg Error Diffusion למניעת Banding וגרדיאנטים חלקים
+     * - דחיסת LZW אמיתית עם טבלת מחרוזות עד 4096 ערכים (9->12 ביט)
+     */
+    public static void encodeBitmapsToGif(List<Bitmap> frames, int delayMs, File outFile, GifProgressCallback cb) throws IOException {
         if (frames == null || frames.isEmpty()) throw new IOException("אין פריימים לקידוד");
         int w = frames.get(0).getWidth();
         int h = frames.get(0).getHeight();
@@ -575,7 +619,7 @@ public final class GifToolsHelper {
             writeShortLE(out, w);
             writeShortLE(out, h);
             out.write(0xF7); // Global color table flag + 8-bit color (256 colors)
-            out.write(0);    // Background index
+            out.write(255);  // Background index
             out.write(0);    // Pixel aspect ratio
             out.write(gct);  // 256 * 3 = 768 bytes
 
@@ -585,40 +629,269 @@ public final class GifToolsHelper {
             int delayCentis = Math.max(2, delayMs / 10);
             int[] pixels = new int[w * h];
             byte[] indexed = new byte[w * h];
+            int totalFrames = frames.size();
 
-            for (Bitmap bmp : frames) {
+            for (int fIdx = 0; fIdx < totalFrames; fIdx++) {
+                OperationProgressHelper.throwIfCancelled();
+                Bitmap bmp = frames.get(fIdx);
                 Bitmap target = (bmp.getWidth() == w && bmp.getHeight() == h)
                         ? bmp : Bitmap.createScaledBitmap(bmp, w, h, true);
                 target.getPixels(pixels, 0, w, 0, 0, w, h);
                 if (target != bmp) target.recycle();
 
-                for (int i = 0; i < pixels.length; i++) {
-                    indexed[i] = quantizeColorIndex(pixels[i]);
-                }
+                AdaptivePalette palette = buildAdaptivePalette(pixels, w, h);
+                quantizeWithDither(pixels, w, h, palette, indexed);
 
-                // Graphic Control Extension
+                // Graphic Control Extension (supports transparency via index 255 + clean disposal)
                 out.write(0x21);
                 out.write(0xF9);
                 out.write(0x04);
-                out.write(0x04);
+                out.write(palette.hasTransparency ? 0x09 : 0x04);
                 writeShortLE(out, delayCentis);
-                out.write(0x00);
+                out.write(palette.hasTransparency ? 255 : 0x00);
                 out.write(0x00);
 
-                // Image Descriptor
+                // Image Descriptor with Local Color Table (bit 7 = 1, 256 entries -> 0x87)
                 out.write(0x2C);
                 writeShortLE(out, 0);
                 writeShortLE(out, 0);
                 writeShortLE(out, w);
                 writeShortLE(out, h);
-                out.write(0x00);
+                out.write(0x87);
+                out.write(palette.colorTableBytes);
 
-                // LZW minimum code size 8
+                // LZW minimum code size 8 + compressed sub-blocks
                 out.write(0x08);
                 writeLzwData(out, indexed);
                 out.write(0x00); // Block terminator
+
+                if (cb != null) {
+                    cb.onProgress(fIdx + 1, totalFrames);
+                }
             }
             out.write(0x3B); // GIF Trailer
+        }
+    }
+
+    static final class AdaptivePalette {
+        final byte[] colorTableBytes = new byte[256 * 3];
+        final int[] rgbPalette = new int[256];
+        final int colorCount;
+        final boolean hasTransparency;
+        private final short[] rgb555Cache = new short[32768];
+
+        AdaptivePalette(int[] colors, boolean hasTransparency) {
+            this.hasTransparency = hasTransparency;
+            this.colorCount = Math.min(colors.length, 255);
+            Arrays.fill(rgb555Cache, (short) -1);
+            for (int i = 0; i < 256; i++) {
+                int rgb = i < colorCount ? colors[i] : 0;
+                rgbPalette[i] = rgb;
+                colorTableBytes[i * 3] = (byte) ((rgb >> 16) & 0xFF);
+                colorTableBytes[i * 3 + 1] = (byte) ((rgb >> 8) & 0xFF);
+                colorTableBytes[i * 3 + 2] = (byte) (rgb & 0xFF);
+            }
+        }
+
+        int nearestIndex(int r, int g, int b) {
+            int cr = Math.max(0, Math.min(255, r));
+            int cg = Math.max(0, Math.min(255, g));
+            int cb = Math.max(0, Math.min(255, b));
+            int key = ((cr >> 3) << 10) | ((cg >> 3) << 5) | (cb >> 3);
+            short cached = rgb555Cache[key];
+            if (cached >= 0) return cached;
+
+            int bestIdx = 0;
+            int bestDist = Integer.MAX_VALUE;
+            for (int i = 0; i < colorCount; i++) {
+                int p = rgbPalette[i];
+                int dr = cr - ((p >> 16) & 0xFF);
+                int dg = cg - ((p >> 8) & 0xFF);
+                int db = cb - (p & 0xFF);
+                int dist = dr * dr * 30 + dg * dg * 59 + db * db * 11;
+                if (dist < bestDist) {
+                    bestDist = dist;
+                    bestIdx = i;
+                    if (dist == 0) break;
+                }
+            }
+            rgb555Cache[key] = (short) bestIdx;
+            return bestIdx;
+        }
+    }
+
+    static AdaptivePalette buildAdaptivePalette(int[] pixels, int w, int h) {
+        int[] counts = new int[32768];
+        boolean hasTrans = false;
+        int totalPx = w * h;
+        int step = totalPx > 90_000 ? 2 : 1;
+        int nonZeroBuckets = 0;
+
+        for (int i = 0; i < totalPx; i += step) {
+            int argb = pixels[i];
+            int a = (argb >>> 24) & 0xFF;
+            if (a < 128) {
+                hasTrans = true;
+                continue;
+            }
+            int r5 = (argb >> 19) & 0x1F;
+            int g5 = (argb >> 11) & 0x1F;
+            int b5 = (argb >> 3) & 0x1F;
+            int idx = (r5 << 10) | (g5 << 5) | b5;
+            if (counts[idx] == 0) nonZeroBuckets++;
+            counts[idx]++;
+        }
+
+        if (nonZeroBuckets == 0) {
+            return new AdaptivePalette(new int[]{0x000000, 0xFFFFFF}, hasTrans);
+        }
+
+        int[] buckets = new int[nonZeroBuckets];
+        int p = 0;
+        for (int i = 0; i < 32768; i++) {
+            if (counts[i] > 0) buckets[p++] = i;
+        }
+
+        List<int[]> boxes = new ArrayList<>(255);
+        boxes.add(buckets);
+
+        while (boxes.size() < 255) {
+            int splitIdx = -1;
+            int bestScore = 0;
+            int splitAxis = 0;
+            for (int bIdx = 0; bIdx < boxes.size(); bIdx++) {
+                int[] box = boxes.get(bIdx);
+                if (box.length < 2) continue;
+                int minR = 31, maxR = 0, minG = 31, maxG = 0, minB = 31, maxB = 0;
+                for (int code : box) {
+                    int r = (code >> 10) & 0x1F;
+                    int g = (code >> 5) & 0x1F;
+                    int b = code & 0x1F;
+                    if (r < minR) minR = r;
+                    if (r > maxR) maxR = r;
+                    if (g < minG) minG = g;
+                    if (g > maxG) maxG = g;
+                    if (b < minB) minB = b;
+                    if (b > maxB) maxB = b;
+                }
+                int rSpan = maxR - minR;
+                int gSpan = maxG - minG;
+                int bSpan = maxB - minB;
+                int span = Math.max(rSpan, Math.max(gSpan, bSpan));
+                if (span == 0) continue;
+                int score = span * (box.length > 16 ? 2 : 1);
+                if (score > bestScore) {
+                    bestScore = score;
+                    splitIdx = bIdx;
+                    if (gSpan >= rSpan && gSpan >= bSpan) splitAxis = 1;
+                    else if (rSpan >= bSpan) splitAxis = 0;
+                    else splitAxis = 2;
+                }
+            }
+            if (splitIdx < 0) break;
+
+            int[] target = boxes.remove(splitIdx);
+            final int axisShift = splitAxis == 0 ? 10 : (splitAxis == 1 ? 5 : 0);
+            Integer[] boxed = new Integer[target.length];
+            long totalWeight = 0;
+            for (int i = 0; i < target.length; i++) {
+                boxed[i] = target[i];
+                totalWeight += counts[target[i]];
+            }
+            Arrays.sort(boxed, (a, b) -> Integer.compare((a >> axisShift) & 0x1F, (b >> axisShift) & 0x1F));
+            long acc = 0;
+            int mid = 1;
+            for (int i = 0; i < boxed.length - 1; i++) {
+                acc += counts[boxed[i]];
+                if (acc * 2 >= totalWeight) {
+                    mid = Math.max(1, i + 1);
+                    break;
+                }
+                mid = i + 1;
+            }
+            int[] left = new int[mid];
+            int[] right = new int[boxed.length - mid];
+            for (int i = 0; i < mid; i++) left[i] = boxed[i];
+            for (int i = mid; i < boxed.length; i++) right[i - mid] = boxed[i];
+            boxes.add(left);
+            boxes.add(right);
+        }
+
+        int[] paletteColors = new int[boxes.size()];
+        for (int i = 0; i < boxes.size(); i++) {
+            int[] box = boxes.get(i);
+            long sumR = 0, sumG = 0, sumB = 0, sumW = 0;
+            for (int code : box) {
+                int wCount = counts[code];
+                int r = ((code >> 10) & 0x1F) * 255 / 31;
+                int g = ((code >> 5) & 0x1F) * 255 / 31;
+                int b = (code & 0x1F) * 255 / 31;
+                sumR += (long) r * wCount;
+                sumG += (long) g * wCount;
+                sumB += (long) b * wCount;
+                sumW += wCount;
+            }
+            if (sumW <= 0) sumW = 1;
+            int ar = (int) (sumR / sumW);
+            int ag = (int) (sumG / sumW);
+            int ab = (int) (sumB / sumW);
+            paletteColors[i] = (ar << 16) | (ag << 8) | ab;
+        }
+        return new AdaptivePalette(paletteColors, hasTrans);
+    }
+
+    static void quantizeWithDither(int[] pixels, int w, int h, AdaptivePalette palette, byte[] outIndexed) {
+        // שורות שגיאה עבור Floyd-Steinberg (3 ערוצים: R, G, B)
+        int rowStride = (w + 2) * 3;
+        int[] curErr = new int[rowStride];
+        int[] nextErr = new int[rowStride];
+
+        for (int y = 0; y < h; y++) {
+            Arrays.fill(nextErr, 0);
+            int rowOff = y * w;
+            for (int x = 0; x < w; x++) {
+                int argb = pixels[rowOff + x];
+                if (palette.hasTransparency && ((argb >>> 24) & 0xFF) < 128) {
+                    outIndexed[rowOff + x] = (byte) 255;
+                    continue;
+                }
+                int eIdx = (x + 1) * 3;
+                int r = Math.max(0, Math.min(255, ((argb >> 16) & 0xFF) + (curErr[eIdx] >> 4)));
+                int g = Math.max(0, Math.min(255, ((argb >> 8) & 0xFF) + (curErr[eIdx + 1] >> 4)));
+                int b = Math.max(0, Math.min(255, (argb & 0xFF) + (curErr[eIdx + 2] >> 4)));
+
+                int pIdx = palette.nearestIndex(r, g, b);
+                outIndexed[rowOff + x] = (byte) pIdx;
+
+                int prgb = palette.rgbPalette[pIdx];
+                int er = r - ((prgb >> 16) & 0xFF);
+                int eg = g - ((prgb >> 8) & 0xFF);
+                int eb = b - (prgb & 0xFF);
+
+                // הגבלת שגיאה עדינה למניעת רעש קצוות
+                er = Math.max(-48, Math.min(48, er));
+                eg = Math.max(-48, Math.min(48, eg));
+                eb = Math.max(-48, Math.min(48, eb));
+
+                curErr[eIdx + 3] += er * 7;
+                curErr[eIdx + 4] += eg * 7;
+                curErr[eIdx + 5] += eb * 7;
+
+                nextErr[eIdx - 3] += er * 3;
+                nextErr[eIdx - 2] += eg * 3;
+                nextErr[eIdx - 1] += eb * 3;
+
+                nextErr[eIdx] += er * 5;
+                nextErr[eIdx + 1] += eg * 5;
+                nextErr[eIdx + 2] += eb * 5;
+
+                nextErr[eIdx + 3] += er;
+                nextErr[eIdx + 4] += eg;
+                nextErr[eIdx + 5] += eb;
+            }
+            int[] tmp = curErr;
+            curErr = nextErr;
+            nextErr = tmp;
         }
     }
 
@@ -645,70 +918,112 @@ public final class GifToolsHelper {
         return table;
     }
 
-    private static byte quantizeColorIndex(int argb) {
-        int r = (argb >> 16) & 0xFF;
-        int g = (argb >> 8) & 0xFF;
-        int b = argb & 0xFF;
-        if (Math.abs(r - g) < 10 && Math.abs(g - b) < 10) {
-            int grayIdx = (r * 39 + 127) / 255;
-            return (byte) (216 + grayIdx);
+    /**
+     * דחיסת LZW תקנית לפי מפרט GIF89a (קוד מינימום 8 ביט, מילון גדיל עד 4096 ערכים ברוחב משתנה 9..12 ביט).
+     */
+    public static byte[] encodeIndexedFrameLzw(byte[] indexedPixels) {
+        ByteArrayOutputStream blockBuf = new ByteArrayOutputStream(Math.max(256, indexedPixels.length / 2));
+        final int clearCode = 256;
+        final int eofCode = 257;
+        final int hashSize = 5003;
+        final int[] hashKeys = new int[hashSize];
+        final int[] hashCodes = new int[hashSize];
+        Arrays.fill(hashKeys, -1);
+
+        int nextCode = 258;
+        int codeBits = 9;
+        int maxCodeForBits = 1 << codeBits;
+        BitAccumulator bits = new BitAccumulator(blockBuf);
+
+        bits.write(clearCode, codeBits);
+        if (indexedPixels.length == 0) {
+            bits.write(eofCode, codeBits);
+            bits.flush();
+            return blockBuf.toByteArray();
         }
-        int ri = (r * 5 + 127) / 255;
-        int gi = (g * 5 + 127) / 255;
-        int bi = (b * 5 + 127) / 255;
-        return (byte) (ri * 36 + gi * 6 + bi);
+
+        int prefix = indexedPixels[0] & 0xFF;
+        for (int i = 1; i < indexedPixels.length; i++) {
+            int suffix = indexedPixels[i] & 0xFF;
+            int fCode = (suffix << 12) | prefix;
+            int hIdx = ((suffix << 5) ^ prefix) % hashSize;
+            if (hIdx < 0) hIdx += hashSize;
+            int disp = hIdx == 0 ? 1 : (hashSize - hIdx);
+
+            boolean found = false;
+            while (hashKeys[hIdx] != -1) {
+                if (hashKeys[hIdx] == fCode) {
+                    prefix = hashCodes[hIdx];
+                    found = true;
+                    break;
+                }
+                hIdx -= disp;
+                if (hIdx < 0) hIdx += hashSize;
+            }
+            if (found) continue;
+
+            bits.write(prefix, codeBits);
+            prefix = suffix;
+
+            if (nextCode < 4096) {
+                hashKeys[hIdx] = fCode;
+                hashCodes[hIdx] = nextCode++;
+                if (nextCode > maxCodeForBits && codeBits < 12) {
+                    codeBits++;
+                    maxCodeForBits = 1 << codeBits;
+                }
+            } else {
+                bits.write(clearCode, codeBits);
+                Arrays.fill(hashKeys, -1);
+                nextCode = 258;
+                codeBits = 9;
+                maxCodeForBits = 1 << codeBits;
+            }
+        }
+
+        bits.write(prefix, codeBits);
+        bits.write(eofCode, codeBits);
+        bits.flush();
+        return blockBuf.toByteArray();
     }
 
     private static void writeLzwData(OutputStream out, byte[] indexedPixels) throws IOException {
-        ByteArrayOutputStream blockBuf = new ByteArrayOutputStream();
-        int bitAccum = 0;
-        int bitCount = 0;
-        int clearCode = 256;
-        int eofCode = 257;
-        int nextCode = 258;
-        int codeBits = 9;
-
-        bitCount = writeBits(blockBuf, bitAccum, bitCount, clearCode, codeBits);
-        // Compact fast LZW stream with periodic table reset to guarantee zero dictionary bloat
-        for (int i = 0; i < indexedPixels.length; i++) {
-            int val = indexedPixels[i] & 0xFF;
-            bitCount = writeBits(blockBuf, bitAccum, bitCount, val, codeBits);
-            bitAccum = lastAccum;
-            nextCode++;
-            if (nextCode >= 510) {
-                bitCount = writeBits(blockBuf, bitAccum, bitCount, clearCode, codeBits);
-                bitAccum = lastAccum;
-                nextCode = 258;
-            }
-        }
-        bitCount = writeBits(blockBuf, bitAccum, bitCount, eofCode, codeBits);
-        bitAccum = lastAccum;
-        if (bitCount > 0) {
-            blockBuf.write(bitAccum & 0xFF);
-        }
-
-        byte[] raw = blockBuf.toByteArray();
+        byte[] raw = encodeIndexedFrameLzw(indexedPixels);
         int off = 0;
         while (off < raw.length) {
-            int chunk = Math.min(254, raw.length - off);
+            int chunk = Math.min(255, raw.length - off);
             out.write(chunk);
             out.write(raw, off, chunk);
             off += chunk;
         }
     }
 
-    private static int lastAccum = 0;
+    private static final class BitAccumulator {
+        private final ByteArrayOutputStream out;
+        private int accum = 0;
+        private int bitCount = 0;
 
-    private static int writeBits(ByteArrayOutputStream buf, int accum, int bitCount, int code, int bits) {
-        int a = accum | (code << bitCount);
-        int c = bitCount + bits;
-        while (c >= 8) {
-            buf.write(a & 0xFF);
-            a >>>= 8;
-            c -= 8;
+        BitAccumulator(ByteArrayOutputStream out) {
+            this.out = out;
         }
-        lastAccum = a;
-        return c;
+
+        void write(int code, int bits) {
+            accum |= (code << bitCount);
+            bitCount += bits;
+            while (bitCount >= 8) {
+                out.write(accum & 0xFF);
+                accum >>>= 8;
+                bitCount -= 8;
+            }
+        }
+
+        void flush() {
+            if (bitCount > 0) {
+                out.write(accum & 0xFF);
+                accum = 0;
+                bitCount = 0;
+            }
+        }
     }
 
     private static void writeShortLE(OutputStream out, int val) throws IOException {

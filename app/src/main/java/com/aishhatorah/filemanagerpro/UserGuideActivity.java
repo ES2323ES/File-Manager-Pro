@@ -15,8 +15,8 @@ import android.widget.TextView;
 import androidx.appcompat.app.AppCompatActivity;
 
 /**
- * מדריך למשתמש בעיצוב זכוכית אטומה ונוחה לקריאה מעל רקע מטושטש,
- * עם כותרת מעוגלת כלפי מעלה, מקש חזרה באייקון SVG בלבד ומספר גירסה אמיתי.
+ * מדריך למשתמש קליל וברור בעיצוב זכוכית נקייה מעל רקע מותאם,
+ * עם כותרת מיושרת לימין (כולל שם האפליקציה ומספר הגרסה) ומחרוזות מ-strings.xml.
  */
 public class UserGuideActivity extends AppCompatActivity {
 
@@ -35,15 +35,15 @@ public class UserGuideActivity extends AppCompatActivity {
         root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         ThemeHelper.applyWallpaperBackdrop(this, root, theme);
 
-        // כותרת מעוגלת כלפי מעלה ללא תמונת רקע בתוכה
         LinearLayout topBar = new LinearLayout(this);
         topBar.setOrientation(LinearLayout.HORIZONTAL);
+        topBar.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         topBar.setGravity(Gravity.CENTER_VERTICAL);
         topBar.setPadding(dp(10), dp(10), dp(14), dp(12));
         ThemeHelper.applyCurvedHeaderStyle(this, topBar, theme);
 
         ImageButton btnBack = ThemeHelper.createBorderlessSvgButton(
-                this, R.drawable.ic_arrow_back, accent, "חזרה", 40, 8, v -> finish());
+                this, R.drawable.ic_arrow_back, accent, getString(R.string.cd_back_to_about), 40, 8, v -> finish());
         topBar.addView(btnBack);
 
         ImageView heroIcon = new ImageView(this);
@@ -56,19 +56,29 @@ public class UserGuideActivity extends AppCompatActivity {
 
         LinearLayout headerText = new LinearLayout(this);
         headerText.setOrientation(LinearLayout.VERTICAL);
+        headerText.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        headerText.setGravity(Gravity.RIGHT);
 
         TextView tvHeader = new TextView(this);
-        tvHeader.setText("מדריך למשתמש");
+        tvHeader.setText(ThemeHelper.formatBidiRtlText(getString(R.string.user_guide_header_title)));
         tvHeader.setTextSize(ThemeHelper.spScaled(this, 17f));
         tvHeader.setTypeface(Typeface.DEFAULT_BOLD);
         tvHeader.setTextColor(textPrimary);
-        headerText.addView(tvHeader);
+        ThemeHelper.applySmartRtlText(tvHeader);
+        tvHeader.setGravity(Gravity.RIGHT);
+        tvHeader.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
+        headerText.addView(tvHeader, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         TextView tvSub = new TextView(this);
-        tvSub.setText("File Manager Pro " + BuildConfig.VERSION_NAME);
+        tvSub.setText(ThemeHelper.formatBidiRtlText(getString(R.string.app_name) + " " + BuildConfig.VERSION_NAME));
         tvSub.setTextSize(ThemeHelper.spScaled(this, 12.5f));
         tvSub.setTextColor(textSecondary);
-        headerText.addView(tvSub);
+        ThemeHelper.applySmartRtlText(tvSub);
+        tvSub.setGravity(Gravity.RIGHT);
+        tvSub.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
+        headerText.addView(tvSub, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         topBar.addView(headerText, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         root.addView(topBar);
@@ -88,37 +98,17 @@ public class UserGuideActivity extends AppCompatActivity {
         bodyOuter.addView(body, new LinearLayout.LayoutParams(bodyW, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         addGuideCard(body, theme, textPrimary, accent,
-                "1. ניווט מהיר, חיפוש ממוקד, כניסה מהירה ו-USB OTG",
-                "• הקש על כל חלק בשורת הנתיב העליונה כדי לקפוץ ישר לתיקיית האב.\n"
-                        + "• חיפוש בתוך תיקייה או קטגוריה סורק אך ורק את הפריטים באותה תיקייה או קטגוריה.\n"
-                        + "• בחיבור כונן USB OTG או כרטיס SD תופיע כרטיסייה מתאימה; בלחיצה ארוכה ייפתח תפריט צף לפתיחה או להוצאה בטוחה מבלי להזיז את הסמלים.\n"
-                        + "• צורת המיון שתבחר בתפריט נשמרת לכל תיקייה בנפרד; שינוי ברירת המחדל לכל המכשיר מתבצע במסך ההגדרות.");
-
+                getString(R.string.guide_sec1_title), getString(R.string.guide_sec1_body));
         addGuideCard(body, theme, textPrimary, accent,
-                "2. בחירה מרובה, אפליקציות, גיבוי APKS ואבחון",
-                "• לחיצה ארוכה על קובץ או החלקה לצד מכניסות למצב בחירה מרובה; את הווילון התחתון ניתן להרחיב בהחלקה למעלה ולצמצם בהחלקה למטה.\n"
-                        + "• קטגוריית האפליקציות מחולקת לשתי כרטיסיות: 'קבצי APK במכשיר' ו'אפליקציות מותקנות' (עם חץ לפתיחת בועת סינון 'הצג גם מערכת' ומיון לפי זמן התקנה/עדכון).\n"
-                        + "• גיבוי אפליקציות נשמר כברירת מחדל ל-backups/apps בכרטיס ה-SD (או באחסון הפנימי), תומך גם באפליקציות מפוצלות כ-.apks ומסמן תג גיבוי בפינת הסמל (ירוק לעדכני ואדום לגיבוי ישן).\n"
-                        + "• בלחיצה על APK או APKS תוצג השוואת גירסה מול הגירסה המותקנת (כולל חבילות מפוצלות), וכפתור 'הצג מקור' הפותח ישירות את עץ הקבצים.");
-
+                getString(R.string.guide_sec2_title), getString(R.string.guide_sec2_body));
         addGuideCard(body, theme, textPrimary, accent,
-                "3. מציג PDF, SVG, גופנים, אייקוני קבצים ועורך קוד",
-                "• מציג ה-PDF נפתח בתצוגה מלאה עם סרגלים צפים שמוסתרים וחוזרים בלחיצה במרכז המסך; בפתיחת מסמכים וקוד כבדים מוצג גלגל טעינה עם כפתור 'ביטול' צף.\n"
-                        + "• קובצי SVG מציגים תצוגה מקדימה ברשימה ותומכים במצב מחוות ובצפייה בקוד המקור; קובצי גופן (.ttf/.otf/.ttc) נפתחים בתצוגת גופנים ייעודית.\n"
-                        + "• אייקונים מותאמים לכל סוגי הקבצים כולל בינאריים (BIN/IMG/ISO, EXE/DLL ומסדי נתונים).\n"
-                        + "• עורך הקוד כולל צביעת תחביר משופרת לכל שפה, מספרי שורות, Undo/Redo, חיפוש והחלפה, זום באצבעות, Markdown וגיבוי אוטומטי (.bak).");
-
+                getString(R.string.guide_sec3_title), getString(R.string.guide_sec3_body));
         addGuideCard(body, theme, textPrimary, accent,
-                "4. נגנים, עריכת תמונה בחיתוך חופשי, בועת שמע ומחוות",
-                "• עורך התמונות כולל כלי חיתוך חופשי ע\"י אחיזה והזזה של קצוות ופינות התמונה.\n"
-                        + "• מציגי התמונות והווידאו פועלים בסגנון צף נקי על כל המסך והותאמו גם למסכים קטנים ולמסכים לרוחב (כולל בקרי רחפן DJI).\n"
-                        + "• ניתן לשלוט בנפרד בכל מחווה בהגדרות, לגרור את בועת המוזיקה התחתונה לפתיחה רציפה, ולסדר תור ניגון בגרירה.");
-
+                getString(R.string.guide_sec4_title), getString(R.string.guide_sec4_body));
         addGuideCard(body, theme, textPrimary, accent,
-                "5. הגדרות מאורגנות, אודות, נטפרי וייצוא לוגים",
-                "• מסך ההגדרות מאורגן באקורדיונים לפי קבוצות נושאיות, עם 12 ערכות נושא, 16 צבעי דגש וסידור קטגוריות הבית בגרירה ידנית.\n"
-                        + "• כלל הטקסטים באפליקציה מותאמים ביישור Smart RTL גם לאנגלית ושמות קבצים משולבים.\n"
-                        + "• עדכונים מ-GitHub תומכים בתעודת נטפרי (מוגבל מאובטחת לדומייני GitHub בלבד), וביומן האבחון ניתן לייצא קובץ לוג מרוכז או לשלוח דיווח נקי מפרטים מזהים.");
+                getString(R.string.guide_sec5_title), getString(R.string.guide_sec5_body));
+        addGuideCard(body, theme, textPrimary, accent,
+                getString(R.string.guide_sec6_title), getString(R.string.guide_sec6_body));
 
         mainScroll.addView(bodyOuter);
         root.addView(mainScroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));

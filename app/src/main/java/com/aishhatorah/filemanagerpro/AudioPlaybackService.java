@@ -275,7 +275,7 @@ public class AudioPlaybackService extends Service {
     @Override
     public void onDestroy() {
         super.onDestroy();
-        tickerHandler.removeCallbacks(progressTicker);
+        tickerHandler.removeCallbacksAndMessages(null);
         if (mediaSession != null) {
             try {
                 mediaSession.setActive(false);

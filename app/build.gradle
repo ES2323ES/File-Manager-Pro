@@ -4,17 +4,14 @@ plugins {
 
 android {
     namespace 'com.aishhatorah.filemanagerpro'
-    compileSdk 34
+    compileSdk 36
 
     defaultConfig {
         applicationId "com.aishhatorah.filemanagerpro"
         minSdk 26
         targetSdk 34
-        versionCode 42
-        versionName "0.3.8.3"
-        ndk {
-            abiFilters 'arm64-v8a', 'armeabi-v7a'
-        }
+        versionCode 44
+        versionName "0.3.88"
     }
 
     signingConfigs {
@@ -46,8 +43,9 @@ android {
     }
 
     lint {
-        abortOnError false
-        checkReleaseBuilds false
+        abortOnError true
+        checkReleaseBuilds true
+        baseline file('lint-baseline.xml')
     }
 
     testOptions {
@@ -57,12 +55,6 @@ android {
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
-    }
-
-    packaging {
-        jniLibs {
-            pickFirsts += ['**/libc++_shared.so']
-        }
     }
 }
 
@@ -74,14 +66,42 @@ dependencies {
     implementation 'androidx.cardview:cardview:1.0.0'
     implementation 'androidx.core:core:1.13.1'
 
-    implementation 'androidx.media3:media3-exoplayer:1.4.1'
-    implementation 'androidx.media3:media3-common:1.4.1'
-    implementation 'androidx.media3:media3-extractor:1.4.1'
-    implementation 'androidx.media3:media3-datasource:1.4.1'
-    implementation 'org.videolan.android:libvlc-all:3.7.2'
+    implementation 'androidx.media3:media3-exoplayer:1.11.1'
+    implementation 'androidx.media3:media3-common:1.11.1'
+    implementation 'androidx.media3:media3-extractor:1.11.1'
+    implementation 'androidx.media3:media3-datasource:1.11.1'
 
     implementation 'com.github.omicronapps:7-Zip-JBinding-4Android:Release-16.02-2.03'
     implementation 'com.github.junrar:junrar:7.5.5'
 
     testImplementation 'junit:junit:4.13.2'
 }
+
+tasks.register('generateChangelogAssets') {
+    inputs.file(rootProject.file('CHANGELOG.md'))
+    inputs.file(rootProject.file('scripts/changelog_tool.py'))
+    outputs.file(file('src/main/assets/changelog.json'))
+    doLast {
+        def scriptFile = rootProject.file('scripts/changelog_tool.py')
+        def jsonAsset = file('src/main/assets/changelog.json')
+        if (scriptFile.exists()) {
+            try {
+                def proc = ['python3', scriptFile.absolutePath, '--validate', '--generate-assets'].execute(null, rootProject.projectDir)
+                def out = new StringBuilder()
+                def err = new StringBuilder()
+                proc.consumeProcessOutput(out, err)
+                int exit = proc.waitFor()
+                if (exit != 0) {
+                    throw new GradleException("changelog_tool.py failed (exit ${exit}): ${err}")
+                }
+            } catch (IOException missingPy) {
+                if (!jsonAsset.exists()) {
+                    throw new GradleException("python3 is required to generate src/main/assets/changelog.json: ${missingPy.message}")
+                }
+                logger.warn("python3 unavailable; reusing committed changelog.json asset (${missingPy.message})")
+            }
+        }
+    }
+}
+
+preBuild.dependsOn(generateChangelogAssets)

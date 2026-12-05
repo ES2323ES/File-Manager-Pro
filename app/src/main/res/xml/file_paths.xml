@@ -2,7 +2,13 @@
 <paths>
     <external-path name="external_files" path="." />
     <external-cache-path name="external_cache" path="." />
-    <cache-path name="cache" path="." />
-    <files-path name="files" path="." />
-    <root-path name="root" path="." />
+    <cache-path name="arch_preview" path="arch_preview/" />
+    <cache-path name="external_open" path="external_open/" />
+    <cache-path name="open_with" path="open_with/" />
+    <cache-path name="vcf_import" path="vcf_import/" />
+    <cache-path name="shared_apks" path="shared_apks/" />
+    <cache-path name="pkg_stage" path="pkg_stage/" />
+    <cache-path name="diag_logs" path="diag_logs/" />
+    <cache-path name="updates" path="updates/" />
+    <cache-path name="share_tmp" path="share_tmp/" />
 </paths>

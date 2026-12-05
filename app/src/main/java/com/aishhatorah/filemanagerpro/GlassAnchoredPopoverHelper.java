@@ -219,7 +219,16 @@ public final class GlassAnchoredPopoverHelper {
         if (activity == null || activity.isFinishing() || activity.isDestroyed() || customContent == null) {
             return () -> { };
         }
-        View decor = activity.getWindow() != null ? activity.getWindow().getDecorView() : anchor;
+        View decor = null;
+        if (anchor != null && anchor.isAttachedToWindow()) {
+            decor = anchor.getRootView();
+        }
+        if (decor == null) {
+            decor = ThemedDialogHelper.getTopDialogDecorView(activity);
+        }
+        if (decor == null && activity.getWindow() != null) {
+            decor = activity.getWindow().getDecorView();
+        }
         if (decor == null) return () -> { };
 
         float d = activity.getResources().getDisplayMetrics().density;
@@ -260,7 +269,10 @@ public final class GlassAnchoredPopoverHelper {
 
         GradientDrawable glassBg = new GradientDrawable();
         glassBg.setCornerRadius((compactLand ? 16f : 20f) * d);
-        glassBg.setColor(ColorUtils.setAlphaComponent(cardBase, dark ? 236 : 244));
+        int fillColor = forceDarkGlass
+                ? ColorUtils.setAlphaComponent(cardBase, ThemeHelper.GLASS_ALPHA_READING_NO_WALLPAPER_DARK)
+                : ThemeHelper.getGlassCardFillColor(activity, theme, true);
+        glassBg.setColor(fillColor);
         glassBg.setStroke(Math.max(2, Math.round(1.2f * d)),
                 ColorUtils.setAlphaComponent(dark ? Color.WHITE : accent, dark ? 56 : 75));
         card.setBackground(glassBg);
@@ -470,6 +482,8 @@ public final class GlassAnchoredPopoverHelper {
                     .setInterpolator(new DecelerateInterpolator())
                     .start();
         }
+
+        FontManager.applyToViewTree(activity, overlay);
 
         return dismissAction::run;
     }
