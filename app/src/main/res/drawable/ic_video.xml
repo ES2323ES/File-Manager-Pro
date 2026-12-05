@@ -5,19 +5,19 @@
     android:viewportHeight="48">
     <!-- Film reel outer frame -->
     <path
-        android:fillColor="#F43F5E"
+        android:fillColor="#E25B70"
         android:pathData="M9,9 H39 C41.2,9 43,10.8 43,13 V35 C43,37.2 41.2,39 39,39 H9 C6.8,39 5,37.2 5,35 V13 C5,10.8 6.8,9 9,9 Z" />
     <!-- Inner screen frame -->
     <path
-        android:fillColor="#BE123C"
+        android:fillColor="#B8324B"
         android:pathData="M14.5,12.5 H33.5 C34.3,12.5 35,13.2 35,14 V34 C35,34.8 34.3,35.5 33.5,35.5 H14.5 C13.7,35.5 13,34.8 13,34 V14 C13,13.2 13.7,12.5 14.5,12.5 Z" />
     <!-- Left film sprocket holes -->
     <path
-        android:fillColor="#FFE4E6"
+        android:fillColor="#FCE7EA"
         android:pathData="M7.5,12.5 H10.8 V16.5 H7.5 Z M7.5,22 H10.8 V26 H7.5 Z M7.5,31.5 H10.8 V35.5 H7.5 Z" />
     <!-- Right film sprocket holes -->
     <path
-        android:fillColor="#FFE4E6"
+        android:fillColor="#FCE7EA"
         android:pathData="M37.2,12.5 H40.5 V16.5 H37.2 Z M37.2,22 H40.5 V26 H37.2 Z M37.2,31.5 H40.5 V35.5 H37.2 Z" />
     <!-- Center play triangle -->
     <path

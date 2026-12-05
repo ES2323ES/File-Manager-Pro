@@ -56,13 +56,17 @@ public final class MediaFormatHelper {
     };
 
     private static final String[] DOCUMENT_EXTS = {
-            ".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".odt", ".ods", ".odp",
+            ".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".odt", ".ods", ".odp", ".tok",
             ".txt", ".rtf", ".csv", ".tsv", ".md", ".markdown", ".log", ".json", ".xml", ".html", ".htm",
             ".yaml", ".yml", ".sql", ".java", ".kt", ".py", ".js", ".ts", ".css", ".php", ".smali", ".c", ".cpp"
     };
 
     private static final String[] FONT_EXTS = {
-            ".ttf", ".otf", ".ttc"
+            ".ttf", ".otf", ".ttc", ".woff", ".woff2"
+    };
+
+    private static final String[] CONTACT_EXTS = {
+            ".vcf", ".vcard"
     };
 
     public static boolean isImageFile(String fileName) {
@@ -93,8 +97,16 @@ public final class MediaFormatHelper {
         return fileName != null && fileName.toLowerCase(Locale.ROOT).endsWith(".pdf");
     }
 
+    public static boolean isTokDocument(String fileName) {
+        return fileName != null && fileName.toLowerCase(Locale.ROOT).endsWith(".tok");
+    }
+
     public static boolean isFontFile(String fileName) {
         return endsWithAny(fileName, FONT_EXTS);
+    }
+
+    public static boolean isContactFile(String fileName) {
+        return endsWithAny(fileName, CONTACT_EXTS);
     }
 
     public static boolean isAudioFile(String fileName) {
@@ -190,9 +202,14 @@ public final class MediaFormatHelper {
                 || isTextFile(lower)
                 || isPdfFile(lower)
                 || isFontFile(lower)
+                || isContactFile(lower)
                 || lower.endsWith(".docx")
                 || lower.endsWith(".xlsx")
-                || lower.endsWith(".pptx");
+                || lower.endsWith(".pptx")
+                || lower.endsWith(".odt")
+                || lower.endsWith(".ods")
+                || lower.endsWith(".odp")
+                || lower.endsWith(".tok");
     }
 
     private static boolean endsWithAny(String fileName, String... exts) {

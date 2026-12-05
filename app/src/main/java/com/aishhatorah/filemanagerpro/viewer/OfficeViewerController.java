@@ -39,7 +39,9 @@ public class OfficeViewerController {
         LinearLayout card = ViewerUiHelper.createSurfaceCard(activity, cardColor);
 
         TextView tvSub = new TextView(activity);
-        tvSub.setText("קורא מסמכים מובנה • " + StorageUtils.formatSize(targetFile.length()));
+        boolean isTok = targetFile.getName().toLowerCase(java.util.Locale.ROOT).endsWith(".tok");
+        tvSub.setText((isTok ? "מסמך עימוד TOK • " : "קורא מסמכים מובנה • ")
+                + StorageUtils.formatSize(targetFile.length()));
         tvSub.setTextColor(textSecondary);
         tvSub.setTextSize(12f);
         tvSub.setPadding(0, 0, 0, ViewerUiHelper.dp(activity, 10));
