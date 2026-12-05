@@ -256,13 +256,21 @@ public class AudioPlayerManager {
 
     // ==================== אקולייזר ובאס בוסט (סעיף 22) ====================
 
+    public static boolean shouldEnableEqualizer(int selectedPresetIndex, short[] customBandLevels) {
+        return selectedPresetIndex >= 0 || customBandLevels != null;
+    }
+
+    public boolean isEqualizerActive() {
+        return shouldEnableEqualizer(selectedPresetIndex, customBandLevels);
+    }
+
     private void attachAudioEffects() {
         releaseAudioEffects();
         if (mediaPlayer == null) return;
         try {
             int sessionId = mediaPlayer.getAudioSessionId();
             equalizer = new Equalizer(0, sessionId);
-            equalizer.setEnabled(true);
+            boolean eqActive = isEqualizerActive();
             short bands = equalizer.getNumberOfBands();
             if (customBandLevels != null && customBandLevels.length == bands) {
                 for (short i = 0; i < bands; i++) {
@@ -270,7 +278,13 @@ public class AudioPlayerManager {
                 }
             } else if (selectedPresetIndex >= 0 && selectedPresetIndex < equalizer.getNumberOfPresets()) {
                 equalizer.usePreset((short) selectedPresetIndex);
+            } else {
+                for (short i = 0; i < bands; i++) {
+                    equalizer.setBandLevel(i, (short) 0);
+                }
             }
+            equalizer.setEnabled(eqActive);
+
             bassBoost = new BassBoost(0, sessionId);
             bassBoost.setEnabled(bassStrength > 0);
             if (bassBoost.getStrengthSupported()) {
@@ -304,16 +318,37 @@ public class AudioPlayerManager {
     }
 
     public short getEqBandLevel(short band) {
-        try { return equalizer != null ? equalizer.getBandLevel(band) : 0; } catch (Throwable t) { return 0; }
+        try {
+            if (customBandLevels != null && band >= 0 && band < customBandLevels.length) {
+                return customBandLevels[band];
+            }
+            if (!isEqualizerActive()) {
+                return 0;
+            }
+            return equalizer != null ? equalizer.getBandLevel(band) : 0;
+        } catch (Throwable t) {
+            return 0;
+        }
     }
 
     public void setEqBandLevel(short band, short level) {
         try {
             if (equalizer != null) {
-                equalizer.setBandLevel(band, level);
                 short count = equalizer.getNumberOfBands();
-                customBandLevels = new short[count];
-                for (short i = 0; i < count; i++) customBandLevels[i] = equalizer.getBandLevel(i);
+                if (band < 0 || band >= count) return;
+                short min = getEqMinLevel();
+                short max = getEqMaxLevel();
+                short clamped = (short) Math.max(min, Math.min(max, level));
+                if (customBandLevels == null || customBandLevels.length != count) {
+                    customBandLevels = new short[count];
+                    for (short i = 0; i < count; i++) {
+                        customBandLevels[i] = selectedPresetIndex >= 0 ? equalizer.getBandLevel(i) : 0;
+                        equalizer.setBandLevel(i, customBandLevels[i]);
+                    }
+                }
+                customBandLevels[band] = clamped;
+                equalizer.setEnabled(true);
+                equalizer.setBandLevel(band, clamped);
                 selectedPresetIndex = -1;
             }
         } catch (Throwable ignored) {
@@ -337,6 +372,7 @@ public class AudioPlayerManager {
             if (equalizer != null && presetIdx >= 0 && presetIdx < equalizer.getNumberOfPresets()) {
                 selectedPresetIndex = presetIdx;
                 customBandLevels = null;
+                equalizer.setEnabled(true);
                 equalizer.usePreset((short) presetIdx);
             }
         } catch (Throwable ignored) {
@@ -371,6 +407,7 @@ public class AudioPlayerManager {
                 for (short i = 0; i < count; i++) {
                     equalizer.setBandLevel(i, (short) 0);
                 }
+                equalizer.setEnabled(false);
             }
         } catch (Throwable ignored) {
         }
