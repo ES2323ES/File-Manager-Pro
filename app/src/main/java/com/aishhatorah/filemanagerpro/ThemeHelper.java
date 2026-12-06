@@ -1213,7 +1213,13 @@ public class ThemeHelper {
                 while (i > start && raw.charAt(i - 1) == ' ') {
                     i--;
                 }
-                out.append('\u2066').append(raw, start, i).append('\u2069');
+                if (i <= start) {
+                    // שסתום ביטחון קשיח: לעולם לא נתקע בלולאה אינסופית על תו מפעיל ללא ריצה מתקדמת
+                    out.append(c);
+                    i = start + 1;
+                } else {
+                    out.append('\u2066').append(raw, start, i).append('\u2069');
+                }
             } else {
                 out.append(c);
                 i++;
@@ -1230,7 +1236,8 @@ public class ThemeHelper {
         if (isAsciiAlphaNum(c)) {
             return true;
         }
-        return c == '/' || c == '\\' || c == '_' || c == '.' || c == ':' || c == '+' || c == '-' || c == '@' || c == '%';
+        return c == '/' || c == '\\' || c == '_' || c == '.' || c == ':'
+                || c == '+' || c == '-' || c == '@' || c == '%' || c == '~';
     }
 
     private static boolean isLtrAttachedPunct(char c) {
@@ -1292,12 +1299,16 @@ public class ThemeHelper {
     }
 
     private static boolean hasMoreLtrOrDigitAhead(String s, int idx) {
-        for (int i = idx; i < Math.min(s.length(), idx + 3); i++) {
+        int seenNonSpace = 0;
+        for (int i = idx; i < s.length() && seenNonSpace < 3; i++) {
             char c = s.charAt(i);
+            if (isHebrewChar(c)) return false;
             if (isAsciiAlphaNum(c) || c == '/') {
                 return true;
             }
-            if (isHebrewChar(c)) return false;
+            if (c != ' ') {
+                seenNonSpace++;
+            }
         }
         return false;
     }

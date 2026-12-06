@@ -1069,29 +1069,25 @@ public class VideoCutterActivity extends AppCompatActivity {
                         runOnUiThread(() -> showLoadError(gen, getString(R.string.cutter_err_no_space)));
                         return;
                     }
+                    MediaUriCopyHelper.sweepStaleCacheFiles(getCacheDir());
                     String ext = resolvedDisplayName.contains(".")
                             ? resolvedDisplayName.substring(resolvedDisplayName.lastIndexOf('.'))
                             : ".mts";
                     if (ext.length() > 10 || ext.contains("/")) ext = ".mts";
-                    File cached = new File(getCacheDir(), "cut_src_" + System.currentTimeMillis() + ext);
-                    try (InputStream in = getContentResolver().openInputStream(uri);
-                         FileOutputStream out = new FileOutputStream(cached)) {
-                        if (in == null) throw new IllegalStateException("Cannot open input stream");
-                        byte[] buf = new byte[65536];
-                        long totalRead = 0L;
-                        long lastUi = 0L;
-                        int r;
-                        while ((r = in.read(buf)) > 0) {
-                            if (gen != loadGeneration.get() || Thread.currentThread().isInterrupted()) {
-                                deleteQuietlyLogged(cached, "cancelled cache copy");
-                                return;
-                            }
-                            out.write(buf, 0, r);
-                            totalRead += r;
-                            long now = System.currentTimeMillis();
-                            if (estSize > 0 && now - lastUi >= 80L) {
-                                lastUi = now;
-                                int pct = (int) Math.min(99L, (totalRead * 100L) / estSize);
+                    File cached = new File(getCacheDir(), MediaUriCopyHelper.CACHE_PREFIX + System.currentTimeMillis() + ext);
+                    final long[] uiLastTs = new long[]{0L};
+                    MediaUriCopyHelper.copyUriAtomically(
+                            VideoCutterActivity.this,
+                            uri,
+                            cached,
+                            estSize,
+                            () -> gen != loadGeneration.get() || Thread.currentThread().isInterrupted(),
+                            (copied, total) -> {
+                                if (total <= 0L) return;
+                                long now = System.currentTimeMillis();
+                                if (now - uiLastTs[0] < 90L) return;
+                                uiLastTs[0] = now;
+                                int pct = (int) Math.min(99L, (copied * 100L) / total);
                                 runOnUiThread(() -> {
                                     if (gen == loadGeneration.get() && loadingStrip != null && !isFinishing() && !isDestroyed()) {
                                         loadingProgressBar.setIndeterminate(false);
@@ -1099,9 +1095,7 @@ public class VideoCutterActivity extends AppCompatActivity {
                                         tvLoadingStatus.setText(getString(R.string.cutter_copying_media, resolvedDisplayName, pct));
                                     }
                                 });
-                            }
-                        }
-                    }
+                            });
                     if (cached.exists() && cached.length() > 0L) {
                         tempCopiedCacheFile = cached;
                         usableFile = cached;
@@ -1685,16 +1679,8 @@ public class VideoCutterActivity extends AppCompatActivity {
     }
 
     private void copyUriToFile(Uri uri, File dst) throws Exception {
-        try (InputStream in = getContentResolver().openInputStream(uri);
-             FileOutputStream out = new FileOutputStream(dst)) {
-            if (in == null) throw new IllegalStateException("Input stream unavailable");
-            byte[] buf = new byte[65536];
-            int r;
-            while ((r = in.read(buf)) > 0) {
-                OperationProgressHelper.throwIfCancelled();
-                out.write(buf, 0, r);
-            }
-        }
+        long est = queryUriSizeBytes(uri, null);
+        MediaUriCopyHelper.copyUriAtomically(this, uri, dst, est, null, null);
     }
 
     private int readVideoRotationDegrees(Uri uri, @Nullable File directFile) {

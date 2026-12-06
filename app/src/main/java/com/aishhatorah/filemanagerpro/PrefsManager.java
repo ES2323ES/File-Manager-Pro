@@ -350,9 +350,13 @@ public class PrefsManager {
     }
 
     // סעיף 26: תצוגה ליניארית (כל הקבצים) או מחולקת לפי תיקיות
+    public static boolean isDefaultLinearCategoryMode(String mode) {
+        return FileBrowserActivity.MODE_DOCUMENTS.equals(mode);
+    }
+
     public static boolean isCategoryLinearView(Context context, String mode) {
         String key = "linear_view_" + (mode == null ? "" : mode);
-        return prefs(context).getBoolean(key, false);
+        return prefs(context).getBoolean(key, isDefaultLinearCategoryMode(mode));
     }
 
     public static void setCategoryLinearView(Context context, String mode, boolean linear) {
