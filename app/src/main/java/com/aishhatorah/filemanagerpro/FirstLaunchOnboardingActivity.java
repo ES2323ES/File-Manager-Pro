@@ -632,35 +632,80 @@ public class FirstLaunchOnboardingActivity extends AppCompatActivity {
     }
 
     private LinearLayout buildCreditsCard(int theme, int textPrimary, int textSecondary, int accent, boolean dark) {
-        LinearLayout card = buildStageCard(
-                theme, textPrimary, textSecondary, accent,
-                R.drawable.ic_info,
-                getString(R.string.onboarding_credits_title),
-                getString(R.string.onboarding_credits_body)
-        );
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(ThemeHelper.createGlassCardBackground(this, theme, 20f, true, false));
+        card.setPadding(dp(16), dp(14), dp(16), dp(14));
+        card.setElevation(dp(2));
 
-        LinearLayout linksRow = new LinearLayout(this);
-        linksRow.setOrientation(LinearLayout.HORIZONTAL);
-        linksRow.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-        LinearLayout.LayoutParams lrLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lrLp.topMargin = dp(8);
-        linksRow.setLayoutParams(lrLp);
+        LinearLayout hdr = new LinearLayout(this);
+        hdr.setOrientation(LinearLayout.HORIZONTAL);
+        hdr.setGravity(Gravity.CENTER_VERTICAL);
+
+        ImageView iv = new ImageView(this);
+        iv.setImageResource(R.drawable.ic_info);
+        iv.setColorFilter(accent);
+        LinearLayout.LayoutParams ivLp = new LinearLayout.LayoutParams(dp(22), dp(22));
+        ivLp.setMarginEnd(dp(10));
+        hdr.addView(iv, ivLp);
+
+        TextView tvTitle = new TextView(this);
+        tvTitle.setText(ThemeHelper.formatBidiRtlText(getString(R.string.onboarding_credits_title)));
+        tvTitle.setTextColor(textPrimary);
+        tvTitle.setTextSize(ThemeHelper.spScaled(this, 14.5f));
+        tvTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        ThemeHelper.applySmartRtlText(tvTitle);
+        hdr.addView(tvTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        card.addView(hdr);
 
         int linkColor = dark
                 ? ColorUtils.blendARGB(accent, Color.parseColor("#60A5FA"), 0.35f)
                 : ColorUtils.blendARGB(accent, Color.parseColor("#1D4ED8"), 0.35f);
 
-        linksRow.addView(buildLinkText(getString(R.string.about_link_github), linkColor,
-                () -> openUrlSafe(getString(R.string.github_repo_url))));
-        TextView dot = new TextView(this);
-        dot.setText("  •  ");
-        dot.setTextColor(textSecondary);
-        linksRow.addView(dot);
-        linksRow.addView(buildLinkText(getString(R.string.about_link_mitmachim), linkColor,
-                () -> openUrlSafe(getString(R.string.mitmachim_url))));
+        // שורה 1: פיתוח ראשי: @אש התורה + קישור למתמחים טופ בלבד
+        LinearLayout mainDevRow = new LinearLayout(this);
+        mainDevRow.setOrientation(LinearLayout.HORIZONTAL);
+        mainDevRow.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        mainDevRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams r1Lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        r1Lp.topMargin = dp(8);
+        mainDevRow.setLayoutParams(r1Lp);
 
-        card.addView(linksRow);
+        TextView tvMainDev = new TextView(this);
+        tvMainDev.setText(ThemeHelper.formatBidiRtlText(getString(R.string.onboarding_main_dev_label)));
+        tvMainDev.setTextColor(textSecondary);
+        tvMainDev.setTextSize(ThemeHelper.spScaled(this, 12.8f));
+        ThemeHelper.applySmartRtlText(tvMainDev);
+        LinearLayout.LayoutParams mdLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        mdLp.setMarginEnd(dp(8));
+        mainDevRow.addView(tvMainDev, mdLp);
+        mainDevRow.addView(buildLinkText(getString(R.string.about_link_mitmachim), linkColor,
+                () -> openUrlSafe(getString(R.string.mitmachim_url))));
+        card.addView(mainDevRow);
+
+        // שורה 2: תורמים: YSmauas + קישור לפרופיל GitHub
+        LinearLayout contribRow = new LinearLayout(this);
+        contribRow.setOrientation(LinearLayout.HORIZONTAL);
+        contribRow.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        contribRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams r2Lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        r2Lp.topMargin = dp(2);
+        contribRow.setLayoutParams(r2Lp);
+
+        TextView tvContrib = new TextView(this);
+        tvContrib.setText(ThemeHelper.formatBidiRtlText(getString(R.string.onboarding_contributors_label)));
+        tvContrib.setTextColor(textSecondary);
+        tvContrib.setTextSize(ThemeHelper.spScaled(this, 12.8f));
+        ThemeHelper.applySmartRtlText(tvContrib);
+        LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        cLp.setMarginEnd(dp(8));
+        contribRow.addView(tvContrib, cLp);
+        contribRow.addView(buildLinkText(getString(R.string.onboarding_contributor_github_link), linkColor,
+                () -> openUrlSafe(getString(R.string.contributor_github_url))));
+        card.addView(contribRow);
+
         return card;
     }
 

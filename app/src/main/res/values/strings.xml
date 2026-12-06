@@ -31,6 +31,7 @@
     <string name="mitmachim_url">https://mitmachim.top/user/%D7%90%D7%A9-%D7%94%D7%AA%D7%95%D7%A8%D7%94</string>
     <string name="ogenplay_url">https://ogenplay.com/users/724ec656-a4a7-4d31-8ece-fa9938851704</string>
     <string name="github_profile_url">https://github.com/ES2323ES</string>
+    <string name="contributor_github_url">https://github.com/YSmauas</string>
     <string name="github_repo_slug">ES2323ES/File-Manager-Pro</string>
     <string name="github_repo_url">https://github.com/ES2323ES/File-Manager-Pro</string>
 
@@ -43,12 +44,17 @@
     <string name="about_link_github">ב-GitHub</string>
     <string name="about_check_updates">בדיקת עדכונים</string>
     <string name="about_check_updates_sub">בדוק אם קיימת גירסה חדשה ועדכוני אבטחה</string>
-    <string name="about_changelog">יומן שינויים ומה חדש</string>
+    <string name="about_changelog">יומן שינויים</string>
     <string name="about_changelog_sub">כל התכונות החדשות ותיקוני הבאגים בגירסה</string>
     <string name="about_user_guide">מדריך למשתמש</string>
     <string name="about_user_guide_sub">סקירה קצרה של כלי הניהול, הנגנים והמחוות</string>
     <string name="about_license">רשיון שימוש</string>
     <string name="about_license_sub">רשיון אישי ולא מסחרי ותנאי השימוש</string>
+    <string name="about_license_short_title">רשיון שימוש</string>
+    <string name="about_license_short_sub">שימוש אישי ולא מסחרי בלבד</string>
+    <string name="about_license_english_toggle">אנגלית</string>
+    <string name="about_license_english_title">LICENSE</string>
+    <string name="about_license_english_sub">Governing English Text</string>
     <string name="about_errors_report">שגיאות ודיווח</string>
     <string name="about_errors_report_sub">צפייה ביומן האפליקציה ושליחת דיווח תקלה</string>
     <string name="cd_back_to_about">חזרה לאודות</string>
@@ -152,7 +158,7 @@
     <string name="cutter_pro_editor_btn">עורך מתקדם</string>
     <string name="cutter_no_video_selected">לא נבחר סרטון עדיין</string>
     <string name="cutter_no_audio_selected">לא נבחר קובץ אודיו עדיין</string>
-    <string name="cutter_video_hint">בחר סרטון לחיתוך מהיר או מדויק (MP4 / MTS / M2TS / TS)</string>
+    <string name="cutter_video_hint">בחר סרטון לחיתוך מהיר או מדויק</string>
     <string name="cutter_audio_hint">בחר קובץ שמע לחיתוך נקי (MP3 / M4A / AAC / WAV / OGG / FLAC)</string>
     <string name="cutter_loading_media">טוען מדיה: %1$s</string>
     <string name="cutter_copying_media">מכין עותק זמני מהיר: %1$s (%2$d%%)</string>
@@ -276,6 +282,9 @@
     <string name="onboarding_overview_title">כל הכלים במקום אחד</string>
     <string name="onboarding_overview_body">ניהול מלא של אחסון פנימי, כרטיסי SD וכונני USB OTG, חילוץ ארכיונים, עורך קוד מתקדם, גוזרי אודיו ווידאו ונגן מדיה מובנה — ללא פרסומות וללא חיבור נדרש.</string>
     <string name="onboarding_credits_title">יוצר, תורמים וקרדיטים</string>
+    <string name="onboarding_main_dev_label">פיתוח ראשי: @אש התורה</string>
+    <string name="onboarding_contributors_label">תורמים: YSmauas</string>
+    <string name="onboarding_contributor_github_link">פרופיל GitHub</string>
     <string name="onboarding_credits_body">פיתוח מקורי ורעיון: @אש התורה\nתחזוקה ופיתוח קהילתי: קהילת קוד פתוח GitHub (ES2323ES/File-Manager-Pro)</string>
     <string name="onboarding_credits_repo">מאגר GitHub של הפרויקט</string>
     <string name="onboarding_credits_forum">לפורום הפיתוח וההצעות (מתמחים טופ)</string>
