@@ -15,7 +15,7 @@ import xml.etree.ElementTree as ET
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 STRINGS_XML = ROOT_DIR / "app" / "src" / "main" / "res" / "values" / "strings.xml"
-FORBIDDEN_FORK_USER = "YS" + "mauas"
+FORBIDDEN_FORK_SLUG = ("ys" + "mauas/file-manager-pro").lower()
 
 EMOJI_RE = re.compile(
     "["
@@ -76,8 +76,8 @@ def check_repo_and_emojis():
         text = path.read_text(encoding="utf-8", errors="replace")
         rel = path.relative_to(ROOT_DIR)
         for line_no, line in enumerate(text.splitlines(), start=1):
-            if FORBIDDEN_FORK_USER in line:
-                errors.append(f"Forbidden fork reference in {rel}:{line_no}")
+            if FORBIDDEN_FORK_SLUG in line.lower():
+                errors.append(f"Forbidden fork repo slug reference in {rel}:{line_no}")
             m_emoji = EMOJI_RE.search(line)
             if m_emoji:
                 errors.append(

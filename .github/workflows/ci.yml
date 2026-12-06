@@ -70,3 +70,12 @@ jobs:
             echo "ERROR: APK exceeds 15 MB limit ($SIZE_BYTES bytes)"
             exit 1
           fi
+          mkdir -p ci-artifacts
+          cp "$APK_PATH" "ci-artifacts/File-Manager-Pro-ci.apk"
+
+      - name: Upload CI APK Artifact (No Release)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: File-Manager-Pro-ci-apk
+          path: ci-artifacts/File-Manager-Pro-ci.apk
+          retention-days: 14
