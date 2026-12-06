@@ -321,12 +321,14 @@ public final class FileOpenWithHelper {
 
     public static void openWithSystemChooser(Activity activity, File file) {
         try {
-            Uri uri = FileProvider.getUriForFile(activity, activity.getPackageName() + ".fileprovider", file);
+            Uri uri = ShareUriHelper.getUriForAllowedFile(activity, file);
             String mime = guessMimeType(file.getName());
             Intent view = new Intent(Intent.ACTION_VIEW);
             view.setDataAndType(uri, mime);
             view.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
             activity.startActivity(Intent.createChooser(view, "פתיחה באמצעות"));
+        } catch (IllegalArgumentException scopeEx) {
+            ShareUriHelper.notifyShareUnavailable(activity);
         } catch (Throwable t) {
             Toast.makeText(activity, "אין אפליקציית מערכת מתאימה לסוג קובץ זה", Toast.LENGTH_SHORT).show();
         }

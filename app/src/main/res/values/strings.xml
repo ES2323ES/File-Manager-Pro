@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">File Manager Pro</string>
-    <string name="app_version_display">0.3.87 רשמית</string>
+    <string name="app_version_display">0.3.88 רשמית</string>
     <string name="btn_about">אודות</string>
     <string name="btn_settings">הגדרות</string>
     <string name="btn_back">חזרה</string>
@@ -30,19 +30,33 @@
     <string name="github_profile_label">פרופיל המפתח בגייטהאב</string>
     <string name="mitmachim_url">https://mitmachim.top/user/%D7%90%D7%A9-%D7%94%D7%AA%D7%95%D7%A8%D7%94</string>
     <string name="ogenplay_url">https://ogenplay.com/users/724ec656-a4a7-4d31-8ece-fa9938851704</string>
-    <string name="github_profile_url">https://github.com/YSmauas</string>
-    <string name="github_repo_slug">YSmauas/File-Manager-Pro</string>
+    <string name="github_profile_url">https://github.com/ES2323ES</string>
+    <string name="contributor_github_url">https://github.com/YSmauas</string>
+    <string name="github_repo_slug">ES2323ES/File-Manager-Pro</string>
+    <string name="github_repo_url">https://github.com/ES2323ES/File-Manager-Pro</string>
 
     <!-- אודות, רשיון ויומן שינויים -->
-    <string name="about_subtitle">מנהל קבצים מתקדם ומהיר לאנדרואיד</string>
+    <string name="about_subtitle">מנהל קבצים מתקדם ומהיר\nלאנדרואיד</string>
+    <string name="about_badge_official">רשמית</string>
     <string name="about_dev_prefix">פיתוח והנדסה: @אש התורה</string>
     <string name="about_link_mitmachim">במתמחים טופ</string>
     <string name="about_link_ogenplay">בעוגן פליי</string>
+    <string name="about_link_github">ב-GitHub</string>
     <string name="about_check_updates">בדיקת עדכונים</string>
+    <string name="about_check_updates_sub">בדוק אם קיימת גירסה חדשה ועדכוני אבטחה</string>
     <string name="about_changelog">יומן שינויים</string>
+    <string name="about_changelog_sub">כל התכונות החדשות ותיקוני הבאגים בגירסה</string>
     <string name="about_user_guide">מדריך למשתמש</string>
+    <string name="about_user_guide_sub">סקירה קצרה של כלי הניהול, הנגנים והמחוות</string>
     <string name="about_license">רשיון שימוש</string>
+    <string name="about_license_sub">רשיון אישי ולא מסחרי ותנאי השימוש</string>
+    <string name="about_license_short_title">רשיון שימוש</string>
+    <string name="about_license_short_sub">שימוש אישי ולא מסחרי בלבד</string>
+    <string name="about_license_english_toggle">אנגלית</string>
+    <string name="about_license_english_title">LICENSE</string>
+    <string name="about_license_english_sub">Governing English Text</string>
     <string name="about_errors_report">שגיאות ודיווח</string>
+    <string name="about_errors_report_sub">צפייה ביומן האפליקציה ושליחת דיווח תקלה</string>
     <string name="cd_back_to_about">חזרה לאודות</string>
     <string name="changelog_tag_features">תכונות חדשות</string>
     <string name="changelog_tag_fixes">תיקוני באגים</string>
@@ -54,6 +68,10 @@
     <string name="setting_show_hidden_files">הצגת קבצים מוסתרים</string>
     <string name="setting_display_size_reset">איפוס לברירת המחדל</string>
     <string name="setting_display_size_reset_toast">גודל התצוגה אופס ל-105%</string>
+    <string name="setting_glass_opacity_title">עוצמת שקיפות זכוכית</string>
+    <string name="setting_glass_opacity_soft">שקיפות רכה</string>
+    <string name="setting_glass_opacity_balanced">מאוזנת</string>
+    <string name="setting_glass_opacity_opaque">אטומה יותר</string>
 
     <!-- דיאלוג התנגשות קבצים -->
     <string name="conflict_title">היעד כבר קיים</string>
@@ -78,6 +96,18 @@
     <string name="contacts_import_device">שמירה ישירה לאנשי הקשר במכשיר</string>
     <string name="contacts_perm_read_denied">נדרשת הרשאת גישה לאנשי הקשר במכשיר כדי לסנכרן ולגבות אותם</string>
     <string name="contacts_perm_write_denied">נדרשת הרשאת כתיבה לאנשי הקשר במכשיר כדי לייבא ישירות</string>
+    <string name="contacts_menu_cd">תפריט פעולות אנשי קשר</string>
+    <string name="contacts_multi_select_menu">בחירה מרובה</string>
+    <string name="contacts_multi_select_title">בחירה מרובה</string>
+    <string name="contacts_selected_count">%1$d נבחרו</string>
+    <string name="contacts_selected_displayed_count">%1$d נבחרו מתוך %2$d מוצגים</string>
+    <string name="contacts_select_all">בחר הכל</string>
+    <string name="contacts_deselect_all">בטל בחירה</string>
+    <string name="contacts_delete_selected_cd">מחק אנשי קשר נבחרים</string>
+    <string name="contacts_delete_confirm_title">למחוק %1$d אנשי קשר?</string>
+    <string name="contacts_delete_confirm_msg">המחיקה תתבצע מקובץ ה-VCF הפתוח בלבד (ולא מאנשי הקשר במכשיר). ניתן לשמור שינויים או לבטל מחיקה לפני שמירה.</string>
+    <string name="contacts_deleted_banner">הוסרו %1$d אנשי קשר מהרשימה (לפני שמירה)</string>
+    <string name="contacts_undo_delete">בטל מחיקה</string>
 
     <!-- אבחון ודיווח -->
     <string name="user_guide_title">מדריך למשתמש</string>
@@ -86,10 +116,14 @@
     <string name="about_license_english_hint">נוסח הרשיון באנגלית המופיע בקובץ LICENSE שבמאגר הוא הנוסח המחייב בכל מקרה של ספק.</string>
     <string name="diagnostics_title">יומן שגיאות ודיווח</string>
     <string name="analyzer_title">ניתוח</string>
-    <string name="diagnostics_report_inapp">שליחה ישירה באפליקציה (ללא דפדפן חיצוני)</string>
+    <string name="diagnostics_report_inapp">פתיחת הדיווח ב-GitHub בדפדפן</string>
     <string name="diagnostics_report_accountless">שיתוף דוח מוכן (ללא חשבון GitHub)</string>
     <string name="diagnostics_report_email">שלח באימייל</string>
     <string name="diagnostics_report_browser">פתיחה בדפדפן</string>
+    <string name="diagnostics_report_copied_for_github">הדוח המלא הועתק ללוח, הדבק אותו בגוף הדיווח</string>
+    <string name="diagnostics_no_browser_copied">לא נמצא דפדפן במכשיר — הקישור והדוח הועתקו ללוח</string>
+    <string name="diagnostics_send_method_title">אופן שליחת הדיווח</string>
+    <string name="diagnostics_send_method_subtitle">בחר פתיחת דיווח ב-GitHub בדפדפן חיצוני או שיתוף/העתקה ללא חשבון:</string>
 
     <!-- מדריך למשתמש קליל ומובן -->
     <string name="guide_sec1_title">1. סיור מהיר במסך הבית והתיקיות</string>
@@ -110,11 +144,64 @@
     <string name="cutter_video_title">חותך וידאו</string>
     <string name="cutter_pick_audio">בחירת קובץ שמע לחיתוך</string>
     <string name="cutter_pick_video">בחירת סרטון מהמכשיר</string>
+    <string name="cutter_pick_another">בחר קובץ אחר</string>
+    <string name="cutter_retry">נסה שוב</string>
+    <string name="cutter_open_output">פתח</string>
     <string name="cutter_play_preview">נגן תצוגה מקדימה</string>
     <string name="cutter_stop_preview">עצור תצוגה מקדימה</string>
+    <string name="cutter_play_selection">נגן את הנבחר</string>
+    <string name="cutter_stop_selection">עצור השמעה</string>
+    <string name="cutter_cut_save_primary">חתוך ושמור</string>
     <string name="cutter_cut_video_btn">חתוך ושמור סרטון</string>
     <string name="cutter_cut_audio_btn">חתוך ושמור קובץ אודיו</string>
-    <string name="cutter_pro_editor_btn">פתיחה בעורך הווידאו המלא</string>
+    <string name="cutter_share_output">שתף</string>
+    <string name="cutter_pro_editor_btn">עורך מתקדם</string>
+    <string name="cutter_no_video_selected">לא נבחר סרטון עדיין</string>
+    <string name="cutter_no_audio_selected">לא נבחר קובץ אודיו עדיין</string>
+    <string name="cutter_video_hint">בחר סרטון לחיתוך מהיר או מדויק</string>
+    <string name="cutter_audio_hint">בחר קובץ שמע לחיתוך נקי (MP3 / M4A / AAC / WAV / OGG / FLAC)</string>
+    <string name="cutter_loading_media">טוען מדיה: %1$s</string>
+    <string name="cutter_copying_media">מכין עותק זמני מהיר: %1$s (%2$d%%)</string>
+    <string name="cutter_selected_label">נבחר: %1$s</string>
+    <string name="cutter_start_chip">התחלה: %1$s</string>
+    <string name="cutter_end_chip">סיום: %1$s</string>
+    <string name="cutter_clip_duration">אורך קטע: %1$s</string>
+    <string name="cutter_edit_time_title_start">עריכת זמן התחלה</string>
+    <string name="cutter_edit_time_title_end">עריכת זמן סיום</string>
+    <string name="cutter_edit_time_hint">לדוגמה: 01:25.5 או 85.5 (בפורמט דקות:שניות.עשיריות)</string>
+    <string name="cutter_edit_time_invalid">נא להזין זמן תקין בתוך אורך הקובץ</string>
+    <string name="cutter_nudge_minus">-100ms</string>
+    <string name="cutter_nudge_plus">+100ms</string>
+    <string name="cutter_mode_header">אפשרויות חיתוך ופלט</string>
+    <string name="cutter_mode_fast_keyframe">חיתוך מהיר (בקירוב ל-keyframe, ללא דחיסה)</string>
+    <string name="cutter_mode_precise_reencode">חיתוך מדויק (בדיוק לפריים הנבחר, קידוד מחדש)</string>
+    <string name="cutter_video_quality_header">איכות וגודל פלט:</string>
+    <string name="cutter_audio_fade_label">דעיכת כניסה ויציאה רכה (Fade In / Out)</string>
+    <string name="cutter_audio_fade_sub">יוצר כניסה ויציאה הדרגתית וחלקה בקצוות הקטע (מומלץ לקטעים ממוזגים)</string>
+    <string name="cutter_audio_format_m4a_lossless">M4A / AAC ישיר (מהיר, ללא דחיסה)</string>
+    <string name="cutter_audio_format_m4a_reencode">M4A AAC איכותי (תומך בכל הפורמטים וב-Fade)</string>
+    <string name="cutter_estimate_empty">בחר קובץ כדי לראות הערכת גודל פלט</string>
+    <string name="cutter_estimate_fast">משקל משוער: ~%1$s (מקורי %2$s) • ייצוא מהיר</string>
+    <string name="cutter_estimate_precise">משקל משוער: ~%1$s (מקורי %2$s • חיסכון ~%3$d%%)</string>
+    <string name="cutter_preview_unavailable">התצוגה המקדימה לא נתמכת במכשיר לקובץ זה, אך עדיין ניתן לחתוך ולשמור את הקובץ.</string>
+    <string name="cutter_err_load_duration">לא ניתן לקרוא את אורך הקובץ או שהקובץ פגום. נסה לבחור קובץ אחר.</string>
+    <string name="cutter_err_no_space">אין מספיק מקום פנוי באחסון לעיבוד קובץ זה.</string>
+    <string name="cutter_err_no_picker">לא נמצא בורר קבצים במכשיר</string>
+    <string name="cutter_err_no_supported_tracks">לא נמצאו ערוצי מדיה נתמכים לכתיבה בקובץ זה.</string>
+    <string name="cutter_err_no_samples_written">לא נכתבו דגימות לטווח הזמן שנבחר — נסה להרחיב מעט את הטווח או לעבור למצב מדויק.</string>
+    <string name="cutter_err_audio_dropped_note">הערה: ערוץ שמע שאינו נתמך בפורמט MP4 דולג כדי לשמור על וידאו תקין.</string>
+    <string name="cutter_err_cut_failed">לא ניתן להשלים את החיתוך עבור קובץ זה. נסה מצב חיתוך מדויק או קובץ אחר.</string>
+    <string name="cutter_err_share_first">חתוך ושמור קובץ תחילה כדי לשתף אותו</string>
+    <string name="cutter_err_pro_editor_need_file">בחר סרטון מהמכשיר כדי לפתוח בעורך המלא</string>
+    <string name="cutter_cut_cancelled">החיתוך בוטל</string>
+    <string name="cutter_cut_success_title">החיתוך הושלם בהצלחה</string>
+    <string name="cutter_cut_success_video_msg">הסרטון החתוך נשמר בתיקיית הסרטונים:\n%1$s</string>
+    <string name="cutter_cut_success_audio_msg">קובץ השמע החתוך נשמר בתיקיית המוזיקה:\n%1$s</string>
+    <string name="cutter_cut_saving_video">חותך ושומר וידאו</string>
+    <string name="cutter_cut_saving_audio">חותך ושומר שמע</string>
+    <string name="cutter_cut_compressing">חיתוך ודחיסת וידאו</string>
+    <string name="cutter_cut_mts">חיתוך והמרת MTS ל-MP4</string>
+    <string name="cutter_progress_preparing">מעבד מדיה...</string>
 
     <!-- מנגנון עדכונים -->
     <string name="update_checking">בודק עדכונים זמינים...</string>
@@ -133,8 +220,84 @@
     <string name="update_progress_title">מעדכן לגירסה v%1$s</string>
     <string name="update_progress_connecting">מוריד עדכון ישיר באופן מאובטח...</string>
     <string name="update_progress_status">הורדה: %1$d%%  (%2$s)</string>
+    <string name="update_progress_verifying">מאמת תקינות קובץ וחתימת המפתח...</string>
+    <string name="update_verify_failed">אימות קובץ העדכון נכשל (חתימה או סכום ביקורת לא תואמים). ההתקנה בוטלה מטעמי אבטחה.</string>
     <string name="update_download_failed">ההורדה נכשלה — בדוק חיבור אינטרנט ונסה שוב</string>
     <string name="update_download_cancelled">הורדת העדכון בוטלה</string>
     <string name="update_permission_required">נא לאשר התקנת עדכונים ישירה עבור File Manager Pro</string>
     <string name="update_default_summary">שיפורי ביצועים, תיקוני יציבות ושדרוגים בממשק ובכלי הקבצים.</string>
+    <string name="share_file_outside_scope">לא ניתן לשתף ישירות קובץ ממיקום זה או שמשקלו חורג מהמותר להעברה זמנית</string>
+    <string name="settings_strict_github_certs">אימות תעודות מערכת בלבד בעדכונים</string>
+    <string name="settings_strict_github_certs_sub">מחמיר את אבטחת GitHub ומונע תעודות משתמש (כבה אם הינך ברשת מסוננת כמו נטפרי)</string>
+
+    <!-- הרשאת גישה לכל הקבצים והדרכת פתיחה -->
+    <string name="perm_onboarding_title">גישה מלאה לקבצים במכשיר</string>
+    <string name="perm_onboarding_subtitle">נדרש אישור גישה כדי לנהל, לחלץ ולערוך קבצים</string>
+    <string name="perm_onboarding_why_title">למה האפליקציה זקוקה להרשאה זו?</string>
+    <string name="perm_onboarding_why_all_files">• ניהול, העתקה, העברה, שינוי שם ומחיקה בכל האחסון הפנימי, כרטיס SD וכונני USB OTG.\n• חילוץ ודחיסה של ארכיונים (ZIP/7z/RAR), עריכת קבצים וזיהוי מסמכים ותיקיות נסתרות.</string>
+    <string name="perm_onboarding_why_legacy">• באנדרואיד 10 ומטה נדרשת הרשאת אחסון מלאה כדי לקרוא, לחלץ, להעתיק ולערוך קבצים בכל התיקיות.</string>
+    <string name="perm_onboarding_privacy_title">פרטיות מובטחת — אופליין מלא</string>
+    <string name="perm_onboarding_privacy_body">האפליקציה פועלת באופליין מלא ללא פרסומות, ללא מעקב וללא שליחת קבצים או מידע אישי מהמכשיר. שימוש ברשת מתבצע רק לבדיקת עדכונים יזומה ב-GitHub או בעת שליחת דיווח תקלה מפורש על ידך.</string>
+    <string name="perm_btn_grant_all_files">אשר גישה לכל הקבצים</string>
+    <string name="perm_btn_grant_legacy">אשר הרשאת אחסון</string>
+    <string name="perm_btn_limited_mode">המשך במצב מוגבל</string>
+    <string name="perm_limited_banner_text">חלק מהפעולות מוגבלות — אשר גישה לכל הקבצים</string>
+    <string name="perm_limited_banner_btn">אשר</string>
+    <string name="perm_settings_unavailable">לא ניתן לפתוח את מסך ההרשאות אוטומטית — אשר בהגדרות האפליקציה</string>
+
+    <!-- שיתוף וייצוא מאובטח -->
+    <string name="diag_share_logs_chooser">שיתוף יומן אבחון</string>
+    <string name="diag_share_failed">לא ניתן לשתף את קובץ היומן: %1$s</string>
+    <string name="share_single_chooser">שיתוף קובץ</string>
+    <string name="share_multi_chooser">שיתוף %1$d קבצים</string>
+    <string name="share_error_prefix">שגיאה בשיתוף: %1$s</string>
+    <string name="browser_invalid_launch_dir">הנתיב שהתבקש אינו זמין לגישה ישירה — הוצג האחסון הראשי</string>
+
+    <!-- אקולייזר ושורה צפה -->
+    <string name="mini_bar_stopped">ניגון השיר הופסק</string>
+    <string name="audio_eq_bypass_label">כבוי (צליל מקורי)</string>
+    <string name="audio_eq_custom_label">מותאם אישית</string>
+    <string name="audio_eq_profile_prefix">פרופיל אקולייזר: %1$s</string>
+
+    <!-- גופנים -->
+    <string name="settings_font_header">גופן (פונט) האפליקציה</string>
+    <string name="settings_font_system">מערכת (ברירת מחדל)</string>
+    <string name="settings_font_heebo">מודרני (Heebo)</string>
+    <string name="settings_font_frank">קלאסי (Frank Ruhl Libre)</string>
+    <string name="settings_font_assistant">אלגנטי (Assistant)</string>
+    <string name="settings_font_varela">עגול (Varela Round)</string>
+    <string name="settings_font_rubik">גיאומטרי (Rubik)</string>
+    <string name="settings_font_custom_prefix">מותאם אישית: %1$s</string>
+    <string name="settings_font_pick_custom">גופן משלי (בחירת קובץ TTF / OTF)...</string>
+    <string name="settings_font_pick_sub">בחר גופן מובנה או העלה קובץ גופן מהאחסון</string>
+    <string name="settings_font_applied">הגופן הוחל: %1$s</string>
+    <string name="settings_font_invalid">הקובץ אינו גופן תקין או שחורג מהמגבלה</string>
+    <string name="settings_font_picker_title">בחירת קובץ גופן (.ttf / .otf)</string>
+
+    <!-- מסך פתיחה והתקנה ראשונית -->
+    <string name="onboarding_btn_next">הבא</string>
+    <string name="onboarding_btn_continue">המשך</string>
+    <string name="onboarding_btn_enter_app">כניסה לאפליקציה</string>
+    <string name="onboarding_app_tagline">סייר הקבצים ונגן המדיה המתקדם — מהיר, חכם ופרטי לחלוטין</string>
+    <string name="onboarding_overview_title">כל הכלים במקום אחד</string>
+    <string name="onboarding_overview_body">ניהול מלא של אחסון פנימי, כרטיסי SD וכונני USB OTG, חילוץ ארכיונים, עורך קוד מתקדם, גוזרי אודיו ווידאו ונגן מדיה מובנה — ללא פרסומות וללא חיבור נדרש.</string>
+    <string name="onboarding_credits_title">יוצר, תורמים וקרדיטים</string>
+    <string name="onboarding_main_dev_label">פיתוח ראשי: @אש התורה</string>
+    <string name="onboarding_contributors_label">תורמים: YSmauas</string>
+    <string name="onboarding_contributor_github_link">פרופיל GitHub</string>
+    <string name="onboarding_credits_body">פיתוח מקורי ורעיון: @אש התורה\nתחזוקה ופיתוח קהילתי: קהילת קוד פתוח GitHub (ES2323ES/File-Manager-Pro)</string>
+    <string name="onboarding_credits_repo">מאגר GitHub של הפרויקט</string>
+    <string name="onboarding_credits_forum">לפורום הפיתוח וההצעות (מתמחים טופ)</string>
+    <string name="onboarding_license_bubble_title">רשיון שימוש ותנאים</string>
+    <string name="onboarding_license_bubble_hint">הקש להצגה או הסתרה של תנאי השימוש</string>
+    <string name="onboarding_perm_step_badge">שלב 2 מתוך 3  •  הרשאות מערכת</string>
+    <string name="onboarding_perm_auto_advance">ההרשאה אושרה — ממשיך לשלב הבא...</string>
+    <string name="onboarding_theme_step_badge">שלב 3 מתוך 3  •  התאמה אישית</string>
+    <string name="onboarding_theme_title">בחירת מראה וערכת נושא</string>
+    <string name="onboarding_theme_subtitle">התאם צבעים, גופן ומראה לפני הכניסה (ניתן לשנות בכל עת בהגדרות)</string>
+    <string name="onboarding_theme_card_hint">הגדרות עיצוב וצבע — לחץ לפתיחה</string>
+    <string name="onboarding_welcome_big">ברוך הבא</string>
+    <string name="onboarding_welcome_sub">File Manager Pro מוכן לעבודה</string>
+    <string name="settings_replay_onboarding">הצגת מסך הפתיחה וההדרכה מחדש</string>
+    <string name="settings_replay_onboarding_sub">הצג שוב את מסכי ההכרות, ההרשאות ובחירת העיצוב</string>
 </resources>

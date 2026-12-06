@@ -18,6 +18,7 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -30,18 +31,58 @@ import java.util.concurrent.Executors;
 public class ExternalFileRouterActivity extends AppCompatActivity {
 
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
+    private boolean intentHandled = false;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        handleIncomingIntent(getIntent());
+        if (StoragePermissionHelper.hasFullStorageAccess(this)
+                || PrefsManager.isStorageOnboardingHandled(this)) {
+            intentHandled = true;
+            handleIncomingIntent(getIntent());
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        StoragePermissionHelper.onActivityResumed(this, null, 0, () -> {
+            if (!intentHandled) {
+                intentHandled = true;
+                handleIncomingIntent(getIntent());
+            }
+        });
+    }
+
+    public void onRestrictedModeChosenFromOnboarding() {
+        if (!intentHandled) {
+            intentHandled = true;
+            handleIncomingIntent(getIntent());
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        StoragePermissionHelper.onRequestPermissionsResult(this, null, 0, requestCode, () -> {
+            if (!intentHandled) {
+                intentHandled = true;
+                handleIncomingIntent(getIntent());
+            }
+        });
     }
 
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
-        handleIncomingIntent(intent);
+        if (StoragePermissionHelper.hasFullStorageAccess(this)
+                || PrefsManager.isStorageOnboardingHandled(this)) {
+            intentHandled = true;
+            handleIncomingIntent(intent);
+        } else {
+            intentHandled = false;
+        }
     }
 
     private void handleIncomingIntent(Intent intent) {
@@ -138,8 +179,12 @@ public class ExternalFileRouterActivity extends AppCompatActivity {
                 });
             } catch (Exception e) {
                 progress.finish();
-                if (tempOut != null && tempOut.exists()) {
-                    tempOut.delete();
+                if (tempOut != null) {
+                    try {
+                        Files.deleteIfExists(tempOut.toPath());
+                    } catch (Exception delEx) {
+                        AppLogger.warn(this, "ExternalRouter", "Failed deleting temp external cache: " + delEx.getMessage());
+                    }
                 }
                 final boolean cancelled = OperationProgressHelper.isCancellationException(e);
                 if (!cancelled) {

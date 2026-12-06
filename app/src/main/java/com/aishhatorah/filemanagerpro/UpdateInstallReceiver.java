@@ -11,9 +11,9 @@ import android.net.Uri;
 import android.widget.Toast;
 
 import androidx.core.app.NotificationCompat;
-import androidx.core.content.FileProvider;
 
 import java.io.File;
+import java.util.Locale;
 
 public class UpdateInstallReceiver extends BroadcastReceiver {
 
@@ -72,12 +72,8 @@ public class UpdateInstallReceiver extends BroadcastReceiver {
         if (apkPath == null || apkPath.isEmpty()) return false;
         try {
             File apkFile = new File(apkPath);
-            if (!apkFile.exists() || !apkPath.toLowerCase().endsWith(".apk")) return false;
-            Uri apkUri = FileProvider.getUriForFile(
-                    context,
-                    context.getPackageName() + ".fileprovider",
-                    apkFile
-            );
+            if (!apkFile.exists() || !apkPath.toLowerCase(Locale.ROOT).endsWith(".apk")) return false;
+            Uri apkUri = ShareUriHelper.getUriForAllowedFile(context, apkFile);
             Intent installIntent = new Intent(Intent.ACTION_VIEW);
             installIntent.setDataAndType(apkUri, "application/vnd.android.package-archive");
             installIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);

@@ -14,8 +14,9 @@ import android.widget.TextView;
 import androidx.core.graphics.ColorUtils;
 
 import java.io.File;
-import java.text.SimpleDateFormat;
-import java.util.Date;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.Locale;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicReference;
@@ -97,8 +98,8 @@ public final class FileConflictDialogHelper {
                 : R.string.conflict_kind_file);
         String meta = "";
         if (existingTarget != null && existingTarget.exists()) {
-            SimpleDateFormat sdf = new SimpleDateFormat("dd/MM/yy HH:mm", Locale.US);
-            String dateStr = sdf.format(new Date(existingTarget.lastModified()));
+            DateTimeFormatter fmt = DateTimeFormatter.ofPattern("dd/MM/yy HH:mm", Locale.US);
+            String dateStr = fmt.format(Instant.ofEpochMilli(existingTarget.lastModified()).atZone(ZoneId.systemDefault()));
             if (isDirectory) {
                 meta = "\n" + dateStr;
             } else {

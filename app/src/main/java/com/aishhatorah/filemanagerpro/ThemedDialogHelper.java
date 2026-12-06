@@ -21,6 +21,9 @@ import android.widget.TextView;
 
 import androidx.core.graphics.ColorUtils;
 
+import java.lang.ref.WeakReference;
+import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.List;
 
 /**
@@ -32,12 +35,50 @@ public class ThemedDialogHelper {
         void onSelected(int index);
     }
 
+    private static final List<WeakReference<AlertDialog>> activeDialogs = new ArrayList<>();
+
+    public static void registerShowingDialog(AlertDialog dialog) {
+        if (dialog == null) return;
+        synchronized (activeDialogs) {
+            pruneInactiveDialogsLocked();
+            activeDialogs.add(new WeakReference<>(dialog));
+        }
+    }
+
+    public static View getTopDialogDecorView(Activity activity) {
+        if (activity == null) return null;
+        synchronized (activeDialogs) {
+            pruneInactiveDialogsLocked();
+            for (int i = activeDialogs.size() - 1; i >= 0; i--) {
+                AlertDialog dlg = activeDialogs.get(i).get();
+                if (dlg != null && dlg.isShowing() && dlg.getWindow() != null) {
+                    View decor = dlg.getWindow().getDecorView();
+                    if (decor != null && decor.isAttachedToWindow()) {
+                        return decor;
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    private static void pruneInactiveDialogsLocked() {
+        Iterator<WeakReference<AlertDialog>> it = activeDialogs.iterator();
+        while (it.hasNext()) {
+            AlertDialog d = it.next().get();
+            if (d == null || !d.isShowing()) {
+                it.remove();
+            }
+        }
+    }
+
     private static int dp(Activity activity, float value) {
         return Math.round(value * activity.getResources().getDisplayMetrics().density);
     }
 
     public static void applyResponsiveDialogWindow(Activity activity, AlertDialog dialog) {
-        if (activity == null || dialog == null) return;
+        if (activity == null || dialog == null || activity.isFinishing() || activity.isDestroyed()) return;
+        registerShowingDialog(dialog);
         Window window = dialog.getWindow();
         if (window != null) {
             window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
@@ -56,9 +97,10 @@ public class ThemedDialogHelper {
             }
             DisplayMetrics dm = activity.getResources().getDisplayMetrics();
             boolean compactLandscape = ThemeHelper.isCompactLandscape(activity);
-            int maxWidth = dp(activity, compactLandscape ? 540 : 500);
+            int maxWidth = dp(activity, compactLandscape ? 560 : 500);
             int targetWidth = Math.min(Math.round(dm.widthPixels * 0.94f), maxWidth);
-            int maxHeight = Math.round(dm.heightPixels * (compactLandscape ? 0.90f : 0.88f));
+            int availHeight = ThemeHelper.getAvailableDialogHeightPx(activity);
+            int maxHeight = Math.round(availHeight * (compactLandscape ? 0.92f : 0.88f));
             View decor = window.getDecorView();
             if (decor != null) {
                 decor.measure(
@@ -129,32 +171,15 @@ public class ThemedDialogHelper {
             Runnable onNegative,
             boolean destructivePositive
     ) {
+        if (activity == null || activity.isFinishing() || activity.isDestroyed()) {
+            return null;
+        }
         int theme = PrefsManager.getThemeMode(activity);
-        int textPrimary = ThemeHelper.getPrimaryTextColor(activity, theme);
         int textSecondary = ThemeHelper.getSecondaryTextColor(activity, theme);
 
-        ScrollView scroll = new ScrollView(activity);
-        scroll.setFillViewport(true);
-
-        LinearLayout outer = new LinearLayout(activity);
-        outer.setOrientation(LinearLayout.VERTICAL);
-        outer.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        boolean compact = ThemeHelper.isCompactLandscape(activity) || ThemeHelper.isSmallScreen(activity);
-        int hPad = dp(activity, compact ? 14 : 18);
-        int vPad = dp(activity, compact ? 12 : 16);
-        outer.setPadding(hPad, vPad, hPad, dp(activity, compact ? 12 : 14));
-        outer.setBackground(createDialogBackground(activity, theme));
-
-        if (title != null && !title.isEmpty()) {
-            TextView tvTitle = new TextView(activity);
-            tvTitle.setText(ThemeHelper.formatBidiRtlText(title));
-            tvTitle.setTextColor(textPrimary);
-            tvTitle.setTextSize(ThemeHelper.spScaled(activity, 16f));
-            tvTitle.setTypeface(Typeface.DEFAULT_BOLD);
-            tvTitle.setPadding(0, 0, 0, dp(activity, 8));
-            ThemeHelper.applySmartRtlText(tvTitle);
-            outer.addView(tvTitle);
-        }
+        LinearLayout bodyContainer = new LinearLayout(activity);
+        bodyContainer.setOrientation(LinearLayout.VERTICAL);
+        bodyContainer.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
 
         if (message != null && !message.isEmpty()) {
             TextView tvMsg = new TextView(activity);
@@ -162,60 +187,74 @@ public class ThemedDialogHelper {
             tvMsg.setTextColor(textSecondary);
             tvMsg.setTextSize(ThemeHelper.spScaled(activity, 13.5f));
             tvMsg.setLineSpacing(dp(activity, 2), 1.15f);
-            tvMsg.setPadding(0, 0, 0, dp(activity, 12));
+            tvMsg.setPadding(0, 0, 0, dp(activity, customBody != null ? 10 : 4));
             ThemeHelper.applySmartRtlText(tvMsg);
-            outer.addView(tvMsg);
+            bodyContainer.addView(tvMsg);
         }
 
         if (customBody != null) {
-            LinearLayout.LayoutParams bodyLp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            bodyLp.bottomMargin = dp(activity, 12);
-            outer.addView(customBody, bodyLp);
-        }
-
-        LinearLayout btnRow = new LinearLayout(activity);
-        btnRow.setOrientation(LinearLayout.HORIZONTAL);
-        btnRow.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
-
-        scroll.addView(outer);
-
-        AlertDialog dialog = new AlertDialog.Builder(activity)
-                .setView(scroll)
-                .create();
-
-        if (negativeLabel != null && !negativeLabel.isEmpty()) {
-            Button btnNeg = createThemedButton(activity, negativeLabel, theme, false, false);
-            LinearLayout.LayoutParams negLp = new LinearLayout.LayoutParams(
-                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            if (positiveLabel != null && !positiveLabel.isEmpty()) {
-                negLp.setMarginEnd(dp(activity, 8));
+            View unwrapped = customBody;
+            if (customBody instanceof ScrollView && ((ScrollView) customBody).getChildCount() == 1) {
+                View child = ((ScrollView) customBody).getChildAt(0);
+                ((ScrollView) customBody).removeAllViews();
+                unwrapped = child;
             }
-            btnNeg.setLayoutParams(negLp);
-            btnNeg.setOnClickListener(v -> {
-                dialog.dismiss();
-                if (onNegative != null) onNegative.run();
-            });
-            btnRow.addView(btnNeg);
+            if (unwrapped.getParent() instanceof ViewGroup) {
+                ((ViewGroup) unwrapped.getParent()).removeView(unwrapped);
+            }
+            bodyContainer.addView(unwrapped, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         }
 
-        if (positiveLabel != null && !positiveLabel.isEmpty()) {
-            Button btnPos = createThemedButton(activity, positiveLabel, theme, true, destructivePositive);
-            LinearLayout.LayoutParams posLp = new LinearLayout.LayoutParams(
-                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            btnPos.setLayoutParams(posLp);
-            btnPos.setOnClickListener(v -> {
-                dialog.dismiss();
-                if (onPositive != null) onPositive.run();
-            });
-            btnRow.addView(btnPos);
+        LinearLayout btnRow = null;
+        boolean hasNeg = negativeLabel != null && !negativeLabel.isEmpty();
+        boolean hasPos = positiveLabel != null && !positiveLabel.isEmpty();
+        final AlertDialog[] dlgRef = new AlertDialog[1];
+
+        if (hasNeg || hasPos) {
+            btnRow = new LinearLayout(activity);
+            btnRow.setOrientation(LinearLayout.HORIZONTAL);
+            btnRow.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+            btnRow.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+
+            if (hasNeg) {
+                Button btnNeg = createThemedButton(activity, negativeLabel, theme, false, false);
+                LinearLayout.LayoutParams negLp = new LinearLayout.LayoutParams(
+                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                if (hasPos) {
+                    negLp.setMarginEnd(dp(activity, 8));
+                }
+                btnNeg.setLayoutParams(negLp);
+                btnNeg.setMinimumHeight(dp(activity, 48));
+                btnNeg.setOnClickListener(v -> {
+                    if (dlgRef[0] != null) dlgRef[0].dismiss();
+                    if (onNegative != null) onNegative.run();
+                });
+                btnRow.addView(btnNeg);
+            }
+
+            if (hasPos) {
+                Button btnPos = createThemedButton(activity, positiveLabel, theme, true, destructivePositive);
+                LinearLayout.LayoutParams posLp = new LinearLayout.LayoutParams(
+                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                btnPos.setLayoutParams(posLp);
+                btnPos.setMinimumHeight(dp(activity, 48));
+                btnPos.setOnClickListener(v -> {
+                    if (dlgRef[0] != null) dlgRef[0].dismiss();
+                    if (onPositive != null) onPositive.run();
+                });
+                btnRow.addView(btnPos);
+            }
         }
 
-        outer.addView(btnRow);
+        DialogScaffold scaffold = DialogScaffold.create(activity)
+                .setTitle(title)
+                .setNavMode(DialogScaffold.HeaderNavMode.NONE)
+                .setBody(bodyContainer.getChildCount() > 0 ? bodyContainer : null)
+                .setFooter(btnRow);
 
-        dialog.show();
-        applyResponsiveDialogWindow(activity, dialog);
-        return dialog;
+        dlgRef[0] = scaffold.show();
+        return dlgRef[0];
     }
 
     public static void showThemedMenu(

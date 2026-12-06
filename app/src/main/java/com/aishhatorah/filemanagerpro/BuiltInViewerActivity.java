@@ -43,6 +43,7 @@ import com.aishhatorah.filemanagerpro.viewer.ViewerUiHelper;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -114,6 +115,22 @@ public class BuiltInViewerActivity extends AppCompatActivity implements ViewerHo
         if (getWindow() != null) {
             getWindow().setFormat(PixelFormat.RGBA_8888);
             getWindow().addFlags(WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED);
+            Intent launchIntent = getIntent();
+            if (launchIntent != null && launchIntent.getBooleanExtra(EXTRA_FROM_MINI_AUDIO_BAR, false)) {
+                int theme = PrefsManager.getThemeMode(this);
+                int baseBg = ThemeHelper.getBgColor(this, theme);
+                AudioPaletteHelper.AudioAdaptivePalette pal = AudioPaletteHelper.computePalette(
+                        this,
+                        AudioPlayerManager.getInstance().getCurrentArtwork(),
+                        theme,
+                        baseBg,
+                        ThemeHelper.getPrimaryTextColor(this, theme),
+                        ThemeHelper.getSecondaryTextColor(this, theme),
+                        ThemeHelper.getAccentColor(this, theme)
+                );
+                getWindow().getDecorView().setBackgroundColor(pal.bg);
+                getWindow().setStatusBarColor(pal.bg);
+            }
         }
 
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
@@ -264,7 +281,10 @@ public class BuiltInViewerActivity extends AppCompatActivity implements ViewerHo
             contactsController.destroy();
             contactsController = null;
         }
-        archiveController = null;
+        if (archiveController != null) {
+            archiveController.destroy();
+            archiveController = null;
+        }
         officeController = null;
     }
 
@@ -334,8 +354,12 @@ public class BuiltInViewerActivity extends AppCompatActivity implements ViewerHo
     }
 
     private void cleanupExternalCopiedCache() {
-        if (externalCopiedCacheFile != null && externalCopiedCacheFile.exists()) {
-            try { externalCopiedCacheFile.delete(); } catch (Throwable ignored) {}
+        if (externalCopiedCacheFile != null) {
+            try {
+                Files.deleteIfExists(externalCopiedCacheFile.toPath());
+            } catch (Throwable e) {
+                AppLogger.warn(this, "Viewer", "Failed deleting temp cache file: " + e.getMessage());
+            }
         }
         externalCopiedCacheFile = null;
     }
@@ -919,6 +943,10 @@ public class BuiltInViewerActivity extends AppCompatActivity implements ViewerHo
 
     @Override
     public void proceedCloseOrNavigateBack() {
+        if (contactsController != null && contactsController.isInMultiSelectMode()) {
+            contactsController.exitMultiSelectMode();
+            return;
+        }
         if (contactsController != null && contactsController.hasUnsavedChanges()) {
             contactsController.promptSaveOrDiscard(() -> {
                 contactsController = null;
@@ -985,7 +1013,7 @@ public class BuiltInViewerActivity extends AppCompatActivity implements ViewerHo
                 if (PrefsManager.isReduceAnimations(this)) {
                     overridePendingTransition(0, 0);
                 } else {
-                    overridePendingTransition(0, R.anim.slide_out_bottom);
+                    overridePendingTransition(R.anim.hold_stay, R.anim.slide_out_bottom);
                 }
             } catch (Throwable ignored) {
             }
@@ -1013,6 +1041,7 @@ public class BuiltInViewerActivity extends AppCompatActivity implements ViewerHo
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        uiHandler.removeCallbacksAndMessages(null);
         teardownActiveControllers();
         cleanupExternalCopiedCache();
 

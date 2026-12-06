@@ -96,10 +96,10 @@ public class V0387UpgradesTest {
     }
 
     @Test
-    public void defaultUiScaleIs105PercentAndRepoSlugPointsToYSmauas() {
+    public void defaultUiScaleIs105PercentAndRepoSlugPointsToUpstream() {
         Context ctx = createInMemoryPrefsContext();
         assertEquals(1.05f, PrefsManager.getUiScale(ctx), 0.0001f);
-        assertEquals("YSmauas/File-Manager-Pro", PrefsManager.FIXED_GITHUB_REPO);
+        assertEquals("ES2323ES/File-Manager-Pro", PrefsManager.FIXED_GITHUB_REPO);
     }
 
     @Test

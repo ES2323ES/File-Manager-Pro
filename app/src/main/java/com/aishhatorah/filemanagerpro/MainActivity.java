@@ -115,16 +115,24 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        if (FirstLaunchOnboardingActivity.shouldShowFirstLaunchOnboarding(this)) {
+            startActivity(new Intent(this, FirstLaunchOnboardingActivity.class));
+            finish();
+            return;
+        }
         setContentView(R.layout.activity_main);
 
         StorageUtils.CategoryBytesSummary prewarmed = FileScanCache.getCached();
         if (prewarmed != null) {
             cachedSizes = prewarmed;
         }
+        FileScanCache.ensureObserverRegistered(this);
+        FileIndexDatabase.getInstance(this).ensurePopulatedAsync(this);
 
         bindViews();
         setupDoubleBackToExit();
-        ensureStorageAndMediaPermissions();
+        StoragePermissionHelper.requestAuxiliaryMediaAndNotifications(
+                this, StoragePermissionHelper.REQ_AUX_MEDIA_PERMS);
         checkPostUpdateConfirmation();
 
         if (PrefsManager.isAutoCheckUpdates(this)) {
@@ -180,6 +188,7 @@ public class MainActivity extends AppCompatActivity {
     protected void onResume() {
         super.onResume();
         ThemeHelper.invalidateSystemPaletteCache();
+        StoragePermissionHelper.onActivityResumed(this, homeContentBody, 0, () -> applyCurrentThemeAndRefresh(true));
         applyCurrentThemeAndRefresh(false);
     }
 
@@ -308,6 +317,7 @@ public class MainActivity extends AppCompatActivity {
         if (miniAudioListener != null) {
             miniAudioListener.onPlaybackStateChanged();
         }
+        FontManager.applyToActivity(this);
         refreshCategoryVolumesAsync(fromUserPullToRefresh);
     }
 
@@ -352,26 +362,41 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void refreshCategoryVolumesAsync(final boolean notifyWhenScanFinished) {
+        final boolean showHidden = PrefsManager.isShowHidden(this);
         bgExecutor.execute(() -> {
+            if (!notifyWhenScanFinished) {
+                StorageUtils.CategoryIndexSnapshot instant = FileScanCache.peekInstantSnapshot(this, showHidden);
+                if (instant != null) {
+                    runOnUiThread(() -> {
+                        if (isFinishing() || isDestroyed()) return;
+                        applyUpdatedCategorySizesUi(instant.summary);
+                    });
+                }
+            }
             StorageUtils.CategoryBytesSummary fresh = FileScanCache
-                    .getSnapshot(this, PrefsManager.isShowHidden(this), notifyWhenScanFinished)
+                    .getSnapshot(this, showHidden, notifyWhenScanFinished)
                     .summary;
             runOnUiThread(() -> {
-                cachedSizes = fresh;
-                boolean showLabelsNow = PrefsManager.isShowHomeCategoryLabels(this);
-                for (Map.Entry<String, TextView> entry : subtitleViewsById.entrySet()) {
-                    String catId = entry.getKey();
-                    String sub = getCategorySubtitle(catId, null);
-                    TextView tv = entry.getValue();
-                    tv.setText(ThemeHelper.formatBidiRtlText(sub));
-                    tv.setVisibility((showLabelsNow && !sub.isEmpty()) ? View.VISIBLE : View.GONE);
-                }
+                if (isFinishing() || isDestroyed()) return;
+                applyUpdatedCategorySizesUi(fresh);
                 if (notifyWhenScanFinished) {
                     swipeRefreshHome.setRefreshing(false);
                     Toast.makeText(this, "כל הקבצים רועננו בהצלחה", Toast.LENGTH_SHORT).show();
                 }
             });
         });
+    }
+
+    private void applyUpdatedCategorySizesUi(StorageUtils.CategoryBytesSummary fresh) {
+        cachedSizes = fresh;
+        boolean showLabelsNow = PrefsManager.isShowHomeCategoryLabels(this);
+        for (Map.Entry<String, TextView> entry : subtitleViewsById.entrySet()) {
+            String catId = entry.getKey();
+            String sub = getCategorySubtitle(catId, null);
+            TextView tv = entry.getValue();
+            tv.setText(ThemeHelper.formatBidiRtlText(sub));
+            tv.setVisibility((showLabelsNow && !sub.isEmpty()) ? View.VISIBLE : View.GONE);
+        }
     }
 
     private String formatRtlStorageStats(long usedBytes, long totalBytes, double usedPercent) {
@@ -891,61 +916,11 @@ public class MainActivity extends AppCompatActivity {
         ThemeHelper.overrideOpenTransition(this);
     }
 
-    private void ensureStorageAndMediaPermissions() {
-        List<String> perms = new ArrayList<>();
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_MEDIA_IMAGES) != PackageManager.PERMISSION_GRANTED) {
-                perms.add(Manifest.permission.READ_MEDIA_IMAGES);
-            }
-            if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_MEDIA_VIDEO) != PackageManager.PERMISSION_GRANTED) {
-                perms.add(Manifest.permission.READ_MEDIA_VIDEO);
-            }
-            if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_MEDIA_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-                perms.add(Manifest.permission.READ_MEDIA_AUDIO);
-            }
-            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-                perms.add(Manifest.permission.POST_NOTIFICATIONS);
-            }
-        } else {
-            if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
-                perms.add(Manifest.permission.READ_EXTERNAL_STORAGE);
-            }
-            if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.Q &&
-                    ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
-                perms.add(Manifest.permission.WRITE_EXTERNAL_STORAGE);
-            }
-        }
-
-        if (!perms.isEmpty()) {
-            ActivityCompat.requestPermissions(this, perms.toArray(new String[0]), REQ_MEDIA_PERMS);
-        }
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !Environment.isExternalStorageManager()) {
-            ThemedDialogHelper.showCustomDialog(
-                    this,
-                    "גישה מלאה לעריכת כל הקבצים",
-                    "כדי לאפשר פתיחת קבצים, חילוץ, העתקה, העברה ומחיקה באחסון הראשי ובכרטיס ה-SD, אנא אשר הרשאת גישה לכל הקבצים עבור File Manager Pro.",
-                    null,
-                    "אשר הרשאה",
-                    () -> {
-                        try {
-                            Intent intent = new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-                                    Uri.parse("package:" + getPackageName()));
-                            startActivity(intent);
-                        } catch (Exception e) {
-                            startActivity(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
-                        }
-                    },
-                    "סגור",
-                    null,
-                    false
-            );
-        }
-    }
-
     @Override
     public void onRequestPermissionsResult(int requestCode, @NonNull String[] permissions, @NonNull int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        StoragePermissionHelper.onRequestPermissionsResult(
+                this, homeContentBody, 0, requestCode, () -> applyCurrentThemeAndRefresh(true));
         applyCurrentThemeAndRefresh(false);
     }
 

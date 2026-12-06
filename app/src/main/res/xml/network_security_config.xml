@@ -1,13 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <network-security-config>
-    <!-- סעיף 1: תמיכה בסיסית מאובטחת ברמת המערכת בלבד -->
+    <!-- תמיכה בסיסית מאובטחת בתעודות המערכת בלבד לכל כתובת -->
     <base-config cleartextTrafficPermitted="false">
         <trust-anchors>
             <certificates src="system" />
         </trust-anchors>
     </base-config>
 
-    <!-- סעיף 1: תמיכה בתעודות אבטחה שהמשתמש התקין (כגון נטפרי) אך ורק לדומיינים של GitHub -->
+    <!--
+      הערת אבטחה (סעיף 4.1):
+      אמון בתעודות משתמש (user) מאופשר כאן אך ורק עבור דומיינים של GitHub כדי לתמוך בסינון תעבורה (כגון נטפרי).
+      הסיכון: תעודת CA ברמת משתמש יכולה לתווך חיבורי HTTPS ל-GitHub במכשיר שבה הותקנה.
+      הגנה משלימה: ניתן להפעיל בהגדרות "אימות תעודות מערכת בלבד" (strict_github_system_certs_only),
+      ובנוסף כל הורדת עדכון מאומתת מקומית מול SHA-256 וחתימת ה-APK של האפליקציה לפני ההתקנה.
+    -->
     <domain-config cleartextTrafficPermitted="false">
         <domain includeSubdomains="true">github.com</domain>
         <domain includeSubdomains="true">api.github.com</domain>

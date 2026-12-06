@@ -23,6 +23,7 @@ public class FileManagerApp extends Application {
             }
             @Override public void onActivityResumed(Activity a) {
                 OperationProgressHelper.onActivityResumed(a);
+                FontManager.applyToActivity(a);
             }
             @Override public void onActivityPaused(Activity a) {}
             @Override public void onActivityStopped(Activity a) {}

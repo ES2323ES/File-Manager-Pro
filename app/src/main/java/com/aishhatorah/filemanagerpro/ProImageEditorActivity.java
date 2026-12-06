@@ -1300,12 +1300,14 @@ public class ProImageEditorActivity extends AppCompatActivity {
     private void shareSavedFile() {
         if (lastSavedFile != null && lastSavedFile.exists()) {
             try {
-                Uri uri = FileProvider.getUriForFile(this, getPackageName() + ".fileprovider", lastSavedFile);
+                Uri uri = ShareUriHelper.getUriForAllowedFile(this, lastSavedFile);
                 Intent share = new Intent(Intent.ACTION_SEND);
                 share.setType("image/*");
                 share.putExtra(Intent.EXTRA_STREAM, uri);
                 share.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
                 startActivity(Intent.createChooser(share, "שיתוף תמונה ערוכה"));
+            } catch (IllegalArgumentException scopeEx) {
+                ShareUriHelper.notifyShareUnavailable(this);
             } catch (Exception e) {
                 Toast.makeText(this, "שגיאה בשיתוף: " + e.getMessage(), Toast.LENGTH_SHORT).show();
             }

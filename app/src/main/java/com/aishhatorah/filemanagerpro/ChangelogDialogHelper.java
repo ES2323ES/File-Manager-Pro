@@ -321,72 +321,17 @@ public class ChangelogDialogHelper {
     }
 
     public static void show(Activity activity) {
+        if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
         int theme = PrefsManager.getThemeMode(activity);
         int textPrimary = ThemeHelper.getPrimaryTextColor(activity, theme);
         int textSecondary = ThemeHelper.getSecondaryTextColor(activity, theme);
         int accent = ThemeHelper.getAccentColor(activity, theme);
         boolean dark = ThemeHelper.isDarkSurface(activity, theme);
 
-        ScrollView scroll = new ScrollView(activity);
-        scroll.setFillViewport(true);
-        LinearLayout outer = new LinearLayout(activity);
-        outer.setOrientation(LinearLayout.VERTICAL);
-        outer.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        outer.setPadding(dp(activity, 16), dp(activity, 16), dp(activity, 16), dp(activity, 18));
-        outer.setBackground(ThemedDialogHelper.createDialogBackground(activity, theme));
-
-        AlertDialog dialog = new AlertDialog.Builder(activity)
-                .setView(scroll)
-                .create();
-
-        // שורת כותרת: חץ חזרה (SVG) בצד שמאל למעלה
-        LinearLayout headerRow = new LinearLayout(activity);
-        headerRow.setOrientation(LinearLayout.HORIZONTAL);
-        headerRow.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
-        headerRow.setGravity(Gravity.CENTER_VERTICAL);
-        headerRow.setPadding(dp(activity, 2), 0, dp(activity, 4), dp(activity, 12));
-
-        ImageButton btnBackTopLeft = ThemeHelper.createBorderlessSvgButton(
-                activity, R.drawable.ic_arrow_back, accent,
-                activity.getString(R.string.cd_back_to_about), 38, 8, v -> dialog.dismiss());
-        btnBackTopLeft.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
-        headerRow.addView(btnBackTopLeft);
-
-        LinearLayout rightTitleGroup = new LinearLayout(activity);
-        rightTitleGroup.setOrientation(LinearLayout.HORIZONTAL);
-        rightTitleGroup.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        rightTitleGroup.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
-
-        ImageView heroIcon = new ImageView(activity);
-        heroIcon.setImageResource(R.drawable.ic_app_logo);
-        int iconPx = dp(activity, 34);
-        LinearLayout.LayoutParams hIcLp = new LinearLayout.LayoutParams(iconPx, iconPx);
-        hIcLp.setMarginEnd(dp(activity, 10));
-        rightTitleGroup.addView(heroIcon, hIcLp);
-
-        LinearLayout headerText = new LinearLayout(activity);
-        headerText.setOrientation(LinearLayout.VERTICAL);
-        TextView tvHeader = new TextView(activity);
-        tvHeader.setText(activity.getString(R.string.about_changelog));
-        tvHeader.setTextSize(ThemeHelper.spScaled(activity, 17.5f));
-        tvHeader.setTypeface(Typeface.DEFAULT_BOLD);
-        tvHeader.setTextColor(textPrimary);
-        ThemeHelper.applySmartRtlText(tvHeader);
-        headerText.addView(tvHeader);
-
-        TextView tvSub = new TextView(activity);
-        tvSub.setText(ThemeHelper.formatBidiRtlText(
-                activity.getString(R.string.app_name) + " " + BuildConfig.VERSION_NAME));
-        tvSub.setTextSize(ThemeHelper.spScaled(activity, 12.5f));
-        tvSub.setTextColor(textSecondary);
-        ThemeHelper.applySmartRtlText(tvSub);
-        headerText.addView(tvSub);
-
-        rightTitleGroup.addView(headerText);
-        LinearLayout.LayoutParams rightLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        rightLp.setMarginStart(dp(activity, 8));
-        headerRow.addView(rightTitleGroup, rightLp);
-        outer.addView(headerRow);
+        LinearLayout listBody = new LinearLayout(activity);
+        listBody.setOrientation(LinearLayout.VERTICAL);
+        listBody.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        listBody.setPadding(0, dp(activity, 4), 0, dp(activity, 4));
 
         List<ChangelogEntry> entries = loadEntriesFromAssets(activity);
         if (entries.isEmpty()) {
@@ -396,11 +341,11 @@ public class ChangelogDialogHelper {
             tvEmpty.setTextSize(ThemeHelper.spScaled(activity, 13.5f));
             tvEmpty.setGravity(Gravity.CENTER);
             tvEmpty.setPadding(dp(activity, 12), dp(activity, 24), dp(activity, 12), dp(activity, 24));
-            outer.addView(tvEmpty);
+            listBody.addView(tvEmpty);
         } else {
             for (int i = 0; i < entries.size(); i++) {
                 addCollapsibleVersionCard(
-                        outer,
+                        listBody,
                         activity,
                         i == 0,
                         entries.get(i),
@@ -412,10 +357,58 @@ public class ChangelogDialogHelper {
             }
         }
 
-        scroll.addView(outer);
-        dialog.setCanceledOnTouchOutside(true);
-        dialog.show();
-        ThemedDialogHelper.applyResponsiveDialogWindow(activity, dialog);
+        DialogScaffold.create(activity)
+                .setCustomHeader(dismissDialog -> {
+                    LinearLayout headerRow = new LinearLayout(activity);
+                    headerRow.setOrientation(LinearLayout.HORIZONTAL);
+                    headerRow.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+                    headerRow.setGravity(Gravity.CENTER_VERTICAL);
+                    headerRow.setPadding(dp(activity, 2), 0, dp(activity, 4), dp(activity, 10));
+
+                    ImageButton btnBackTopLeft = ThemeHelper.createBorderlessSvgButton(
+                            activity, R.drawable.ic_arrow_back, accent,
+                            activity.getString(R.string.cd_back_to_about), 38, 8, v -> dismissDialog.run());
+                    btnBackTopLeft.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+                    headerRow.addView(btnBackTopLeft);
+
+                    LinearLayout rightTitleGroup = new LinearLayout(activity);
+                    rightTitleGroup.setOrientation(LinearLayout.HORIZONTAL);
+                    rightTitleGroup.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+                    rightTitleGroup.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+
+                    ImageView heroIcon = new ImageView(activity);
+                    heroIcon.setImageResource(R.drawable.ic_app_logo);
+                    int iconPx = dp(activity, 34);
+                    LinearLayout.LayoutParams hIcLp = new LinearLayout.LayoutParams(iconPx, iconPx);
+                    hIcLp.setMarginEnd(dp(activity, 10));
+                    rightTitleGroup.addView(heroIcon, hIcLp);
+
+                    LinearLayout headerText = new LinearLayout(activity);
+                    headerText.setOrientation(LinearLayout.VERTICAL);
+                    TextView tvHeader = new TextView(activity);
+                    tvHeader.setText(activity.getString(R.string.about_changelog));
+                    tvHeader.setTextSize(ThemeHelper.spScaled(activity, 17f));
+                    tvHeader.setTypeface(Typeface.DEFAULT_BOLD);
+                    tvHeader.setTextColor(textPrimary);
+                    ThemeHelper.applySmartRtlText(tvHeader);
+                    headerText.addView(tvHeader);
+
+                    TextView tvSub = new TextView(activity);
+                    tvSub.setText(ThemeHelper.formatBidiRtlText(
+                            activity.getString(R.string.app_name) + " " + BuildConfig.VERSION_NAME));
+                    tvSub.setTextSize(ThemeHelper.spScaled(activity, 12.2f));
+                    tvSub.setTextColor(textSecondary);
+                    ThemeHelper.applySmartRtlText(tvSub);
+                    headerText.addView(tvSub);
+
+                    rightTitleGroup.addView(headerText);
+                    LinearLayout.LayoutParams rightLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                    rightLp.setMarginStart(dp(activity, 8));
+                    headerRow.addView(rightTitleGroup, rightLp);
+                    return headerRow;
+                })
+                .setBody(listBody)
+                .show();
     }
 
     private static void addCollapsibleVersionCard(

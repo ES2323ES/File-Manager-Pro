@@ -22,9 +22,14 @@ import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.LayerDrawable;
 import android.os.Build;
+import android.util.DisplayMetrics;
+import android.view.ContextThemeWrapper;
 import android.view.Gravity;
+import android.view.TouchDelegate;
 import android.view.View;
 import android.view.Window;
+import android.view.WindowInsets;
+import android.view.WindowMetrics;
 import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.ProgressBar;
@@ -35,6 +40,8 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.cardview.widget.CardView;
 import androidx.core.graphics.ColorUtils;
+
+import com.google.android.material.materialswitch.MaterialSwitch;
 
 import java.io.File;
 
@@ -384,6 +391,18 @@ public class ThemeHelper {
                 : Color.WHITE;
     }
 
+    public static int getDangerColor(Context context, int theme) {
+        return isDarkSurface(context, theme)
+                ? Color.parseColor("#F87171")
+                : Color.parseColor("#DC2626");
+    }
+
+    public static int getSuccessColor(Context context, int theme) {
+        return isDarkSurface(context, theme)
+                ? Color.parseColor("#34D399")
+                : Color.parseColor("#059669");
+    }
+
     public static void overrideOpenTransition(Activity activity) {
         if (activity == null) return;
         try {
@@ -408,11 +427,47 @@ public class ThemeHelper {
         }
     }
 
+    public static final int GLASS_ALPHA_READING_WALLPAPER_DARK = 236;
+    public static final int GLASS_ALPHA_READING_WALLPAPER_LIGHT = 240;
+    public static final int GLASS_ALPHA_READING_NO_WALLPAPER_DARK = 248;
+    public static final int GLASS_ALPHA_READING_NO_WALLPAPER_LIGHT = 250;
+    public static final int GLASS_ALPHA_NORMAL_WALLPAPER_DARK = 196;
+    public static final int GLASS_ALPHA_NORMAL_WALLPAPER_LIGHT = 206;
+    public static final int GLASS_ALPHA_NORMAL_NO_WALLPAPER_DARK = 238;
+    public static final int GLASS_ALPHA_NORMAL_NO_WALLPAPER_LIGHT = 244;
+
+    public static int getGlassAlpha(Context context, int theme, boolean highOpacityForReading) {
+        boolean dark = isDarkSurface(context, theme);
+        boolean wall = hasWallpaper(context);
+        int base;
+        if (highOpacityForReading) {
+            base = wall
+                    ? (dark ? GLASS_ALPHA_READING_WALLPAPER_DARK : GLASS_ALPHA_READING_WALLPAPER_LIGHT)
+                    : (dark ? GLASS_ALPHA_READING_NO_WALLPAPER_DARK : GLASS_ALPHA_READING_NO_WALLPAPER_LIGHT);
+        } else if (wall) {
+            base = dark ? GLASS_ALPHA_NORMAL_WALLPAPER_DARK : GLASS_ALPHA_NORMAL_WALLPAPER_LIGHT;
+        } else {
+            base = dark ? GLASS_ALPHA_NORMAL_NO_WALLPAPER_DARK : GLASS_ALPHA_NORMAL_NO_WALLPAPER_LIGHT;
+        }
+        int level = PrefsManager.getGlassOpacityLevel(context);
+        int delta = 0;
+        if (level == PrefsManager.GLASS_OPACITY_SOFT) {
+            delta = wall ? -14 : -8;
+        } else if (level == PrefsManager.GLASS_OPACITY_OPAQUE) {
+            delta = wall ? 18 : 10;
+        }
+        return Math.max(176, Math.min(255, base + delta));
+    }
+
     public static Drawable createCurvedTopBarBackground(Context context, int theme) {
         float d = context != null ? context.getResources().getDisplayMetrics().density : 2f;
         float r = 20f * d;
         GradientDrawable gd = new GradientDrawable();
-        gd.setColor(getTopBarColor(context, theme));
+        int topBase = getTopBarColor(context, theme);
+        int color = hasWallpaper(context)
+                ? ColorUtils.setAlphaComponent(topBase, getGlassAlpha(context, theme, true))
+                : topBase;
+        gd.setColor(color);
         gd.setCornerRadii(new float[]{0f, 0f, 0f, 0f, r, r, r, r});
         return gd;
     }
@@ -428,16 +483,7 @@ public class ThemeHelper {
 
     public static int getGlassCardFillColor(Context context, int theme, boolean highOpacityForReading) {
         int baseCard = getCardColor(context, theme);
-        boolean dark = isDarkSurface(context, theme);
-        boolean wall = hasWallpaper(context);
-        int alpha;
-        if (highOpacityForReading) {
-            alpha = wall ? (dark ? 222 : 230) : (dark ? 242 : 248);
-        } else if (wall) {
-            alpha = dark ? 156 : 168;
-        } else {
-            alpha = dark ? 216 : 230;
-        }
+        int alpha = getGlassAlpha(context, theme, highOpacityForReading);
         return ColorUtils.setAlphaComponent(baseCard, alpha);
     }
 
@@ -451,7 +497,7 @@ public class ThemeHelper {
         gd.setColor(getGlassCardFillColor(context, theme, highOpacityForReading));
         int rimBase = withGlow
                 ? ColorUtils.blendARGB(dark ? Color.WHITE : accent, accent, 0.35f)
-                : (dark ? Color.WHITE : Color.WHITE);
+                : Color.WHITE;
         int rimAlpha = withGlow ? (dark ? 82 : 120) : (dark ? 42 : 175);
         gd.setStroke(Math.max(1, Math.round(1.1f * d)), ColorUtils.setAlphaComponent(rimBase, rimAlpha));
         return gd;
@@ -469,8 +515,7 @@ public class ThemeHelper {
     public static GradientDrawable createFloatingGlassDialogBackground(Context context, int theme) {
         float d = context != null ? context.getResources().getDisplayMetrics().density : 2f;
         boolean dark = isDarkSurface(context, theme);
-        int baseCard = getCardColor(context, theme);
-        int fill = ColorUtils.setAlphaComponent(baseCard, dark ? 230 : 236);
+        int fill = getGlassCardFillColor(context, theme, true);
         int rim = dark ? Color.argb(66, 255, 255, 255) : Color.argb(190, 255, 255, 255);
         GradientDrawable gd = new GradientDrawable();
         gd.setCornerRadius(24f * d);
@@ -725,6 +770,31 @@ public class ThemeHelper {
         @Override public int getOpacity() { return PixelFormat.OPAQUE; }
     }
 
+    public static void ensureMinTouchTarget(View view, int minDp) {
+        if (view == null || view.getContext() == null) return;
+        final int minPx = dpScaled(view.getContext(), Math.max(48, minDp));
+        view.setMinimumWidth(Math.max(view.getMinimumWidth(), minPx));
+        view.setMinimumHeight(Math.max(view.getMinimumHeight(), minPx));
+        view.post(() -> {
+            if (!(view.getParent() instanceof View)) return;
+            View parent = (View) view.getParent();
+            Rect hit = new Rect();
+            view.getHitRect(hit);
+            int dw = Math.max(0, (minPx - hit.width()) / 2);
+            int dh = Math.max(0, (minPx - hit.height()) / 2);
+            if (dw > 0 || dh > 0) {
+                hit.left -= dw;
+                hit.right += dw;
+                hit.top -= dh;
+                hit.bottom += dh;
+                TouchDelegate prev = parent.getTouchDelegate();
+                if (prev == null) {
+                    parent.setTouchDelegate(new TouchDelegate(hit, view));
+                }
+            }
+        });
+    }
+
     public static ImageButton createBorderlessSvgButton(
             Context context,
             int iconRes,
@@ -747,12 +817,72 @@ public class ThemeHelper {
         } catch (Throwable ignored) {
             btn.setBackgroundColor(Color.TRANSPARENT);
         }
-        int padPx = dpScaled(context, padDp);
+        int origSizePx = dpScaled(context, sizeDp);
+        int origPadPx = dpScaled(context, padDp);
+        int iconPx = Math.max(dpScaled(context, 14), origSizePx - (2 * origPadPx));
+        int touchPx = Math.max(dpScaled(context, 48), origSizePx);
+        int padPx = Math.max(0, (touchPx - iconPx) / 2);
         btn.setPadding(padPx, padPx, padPx, padPx);
-        int szPx = dpScaled(context, sizeDp);
-        btn.setLayoutParams(new android.view.ViewGroup.LayoutParams(szPx, szPx));
+        btn.setMinimumWidth(touchPx);
+        btn.setMinimumHeight(touchPx);
+        btn.setLayoutParams(new android.view.ViewGroup.LayoutParams(touchPx, touchPx));
         btn.setOnClickListener(listener);
+        ensureMinTouchTarget(btn, 48);
         return btn;
+    }
+
+    public static MaterialSwitch createThemedSwitch(Context context, int theme) {
+        Context themedCtx = new ContextThemeWrapper(
+                context, com.google.android.material.R.style.Theme_Material3_DayNight_NoActionBar);
+        MaterialSwitch sw = new MaterialSwitch(themedCtx);
+        sw.setShowText(false);
+        sw.setMinimumHeight(dpScaled(context, 48));
+        applyMaterialSwitchTint(context, sw, theme);
+        return sw;
+    }
+
+    public static void applyMaterialSwitchTint(Context context, MaterialSwitch sw, int theme) {
+        if (sw == null || context == null) return;
+        int accent = getAccentColor(context, theme);
+        boolean dark = isDarkSurface(context, theme);
+
+        int[][] states = new int[][]{
+                new int[]{android.R.attr.state_checked, android.R.attr.state_enabled},
+                new int[]{-android.R.attr.state_checked, android.R.attr.state_enabled},
+                new int[]{android.R.attr.state_checked, -android.R.attr.state_enabled},
+                new int[]{-android.R.attr.state_enabled}
+        };
+
+        int trackOffFill = dark ? Color.parseColor("#2A364B") : Color.parseColor("#DCE6E9");
+        int trackOffOutline = dark ? Color.parseColor("#7E8FA6") : Color.parseColor("#6B7C82");
+        int thumbOn = (theme == PrefsManager.THEME_NEON || ColorUtils.calculateLuminance(accent) > 0.62)
+                ? Color.parseColor("#04101A")
+                : Color.WHITE;
+        int thumbOff = dark ? Color.parseColor("#A3B1C6") : Color.parseColor("#6B7C82");
+
+        ColorStateList trackTint = new ColorStateList(states, new int[]{
+                accent,
+                trackOffFill,
+                ColorUtils.setAlphaComponent(accent, 115),
+                ColorUtils.setAlphaComponent(trackOffFill, 120)
+        });
+        ColorStateList trackOutlineTint = new ColorStateList(states, new int[]{
+                Color.TRANSPARENT,
+                trackOffOutline,
+                Color.TRANSPARENT,
+                ColorUtils.setAlphaComponent(trackOffOutline, 110)
+        });
+        ColorStateList thumbTint = new ColorStateList(states, new int[]{
+                thumbOn,
+                thumbOff,
+                ColorUtils.setAlphaComponent(thumbOn, 185),
+                ColorUtils.setAlphaComponent(thumbOff, 140)
+        });
+
+        sw.setTrackTintList(trackTint);
+        sw.setTrackDecorationTintList(trackOutlineTint);
+        sw.setThumbTintList(thumbTint);
+        sw.setShowText(false);
     }
 
     public static void applySwitchTint(Context context, Switch sw, int theme) {
@@ -761,26 +891,25 @@ public class ThemeHelper {
         int accent = getAccentColor(context, theme);
         boolean dark = isDarkSurface(context, theme);
 
-        // מסלול אליפטי גדול ומודרני המכיל בתוכו את העיגול במלואו
-        int trackW = Math.max(46, Math.round(52f * d));
-        int trackH = Math.max(26, Math.round(30f * d));
-        int thumbDia = Math.max(18, Math.round(20f * d));
-        int inset = Math.max(4, (trackH - thumbDia) / 2);
+        // מסלול אליפטי המכיל את העיגול עם שוליים פנימיים של לפחות 5dp מכל צד
+        int trackW = Math.max(48, Math.round(52f * d));
+        int trackH = Math.max(28, Math.round(32f * d));
+        int thumbDia = Math.max(16, Math.round(18f * d));
+        int inset = Math.max(5, (trackH - thumbDia) / 2);
 
         GradientDrawable trackOn = new GradientDrawable();
         trackOn.setShape(GradientDrawable.RECTANGLE);
         trackOn.setCornerRadius(999f);
         trackOn.setSize(trackW, trackH);
         trackOn.setColor(accent);
-        trackOn.setStroke(Math.max(1, Math.round(1.0f * d)), ColorUtils.setAlphaComponent(accent, 230));
 
         GradientDrawable trackOff = new GradientDrawable();
         trackOff.setShape(GradientDrawable.RECTANGLE);
         trackOff.setCornerRadius(999f);
         trackOff.setSize(trackW, trackH);
-        trackOff.setColor(dark ? Color.parseColor("#334155") : Color.parseColor("#CBD5E1"));
-        trackOff.setStroke(Math.max(1, Math.round(1.4f * d)),
-                dark ? Color.parseColor("#64748B") : Color.parseColor("#94A3B8"));
+        trackOff.setColor(dark ? Color.parseColor("#2A364B") : Color.parseColor("#DCE6E9"));
+        trackOff.setStroke(Math.max(2, Math.round(1.6f * d)),
+                dark ? Color.parseColor("#7E8FA6") : Color.parseColor("#6B7C82"));
 
         android.graphics.drawable.StateListDrawable trackStates = new android.graphics.drawable.StateListDrawable();
         trackStates.addState(new int[]{android.R.attr.state_checked}, trackOn);
@@ -794,7 +923,7 @@ public class ThemeHelper {
         GradientDrawable thumbOffDot = new GradientDrawable();
         thumbOffDot.setShape(GradientDrawable.OVAL);
         thumbOffDot.setSize(thumbDia, thumbDia);
-        thumbOffDot.setColor(dark ? Color.parseColor("#E2E8F0") : Color.WHITE);
+        thumbOffDot.setColor(dark ? Color.parseColor("#A3B1C6") : Color.parseColor("#6B7C82"));
 
         android.graphics.drawable.InsetDrawable thumbOn = new android.graphics.drawable.InsetDrawable(
                 thumbOnDot, inset, inset, inset, inset);
@@ -971,9 +1100,41 @@ public class ThemeHelper {
         return Math.round(baseDp * density * Math.max(0.85f, Math.min(1.25f, scale)));
     }
 
+    public static int getAvailableDialogHeightPx(Activity activity) {
+        if (activity == null) return 1200;
+        DisplayMetrics dm = activity.getResources().getDisplayMetrics();
+        int totalH = dm.heightPixels;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            try {
+                WindowMetrics wm = activity.getWindowManager().getCurrentWindowMetrics();
+                Rect b = wm.getBounds();
+                android.graphics.Insets sys = wm.getWindowInsets().getInsetsIgnoringVisibility(
+                        WindowInsets.Type.statusBars()
+                                | WindowInsets.Type.navigationBars()
+                                | WindowInsets.Type.displayCutout());
+                android.graphics.Insets ime = wm.getWindowInsets().getInsets(WindowInsets.Type.ime());
+                int bottom = Math.max(sys.bottom, ime.bottom);
+                int avail = b.height() - sys.top - bottom;
+                if (avail > 200) return avail;
+            } catch (Throwable ignored) {
+            }
+        } else {
+            try {
+                Rect frame = new Rect();
+                Window w = activity.getWindow();
+                if (w != null && w.getDecorView() != null) {
+                    w.getDecorView().getWindowVisibleDisplayFrame(frame);
+                    if (frame.height() > 200) return frame.height();
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        return Math.max(Math.round(totalH * 0.85f), totalH - Math.round(72f * dm.density));
+    }
+
     public static boolean isCompactLandscape(Context context) {
         if (context == null) return false;
-        android.util.DisplayMetrics dm = context.getResources().getDisplayMetrics();
+        DisplayMetrics dm = context.getResources().getDisplayMetrics();
         float d = Math.max(1f, dm.density);
         float wDp = dm.widthPixels / d;
         float hDp = dm.heightPixels / d;
@@ -982,7 +1143,7 @@ public class ThemeHelper {
 
     public static boolean isSmallScreen(Context context) {
         if (context == null) return false;
-        android.util.DisplayMetrics dm = context.getResources().getDisplayMetrics();
+        DisplayMetrics dm = context.getResources().getDisplayMetrics();
         float d = Math.max(1f, dm.density);
         float minDp = Math.min(dm.widthPixels, dm.heightPixels) / d;
         return minDp < 360f;
@@ -1002,6 +1163,7 @@ public class ThemeHelper {
             tv.setGravity(Gravity.RIGHT | (vert != 0 ? vert : Gravity.CENTER_VERTICAL));
             tv.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
         }
+        FontManager.applyToTextView(tv.getContext(), tv);
     }
 
     /**
@@ -1051,7 +1213,13 @@ public class ThemeHelper {
                 while (i > start && raw.charAt(i - 1) == ' ') {
                     i--;
                 }
-                out.append('\u2066').append(raw, start, i).append('\u2069');
+                if (i <= start) {
+                    // שסתום ביטחון קשיח: לעולם לא נתקע בלולאה אינסופית על תו מפעיל ללא ריצה מתקדמת
+                    out.append(c);
+                    i = start + 1;
+                } else {
+                    out.append('\u2066').append(raw, start, i).append('\u2069');
+                }
             } else {
                 out.append(c);
                 i++;
@@ -1068,7 +1236,8 @@ public class ThemeHelper {
         if (isAsciiAlphaNum(c)) {
             return true;
         }
-        return c == '/' || c == '\\' || c == '_' || c == '.' || c == ':' || c == '+' || c == '-' || c == '@' || c == '%';
+        return c == '/' || c == '\\' || c == '_' || c == '.' || c == ':'
+                || c == '+' || c == '-' || c == '@' || c == '%' || c == '~';
     }
 
     private static boolean isLtrAttachedPunct(char c) {
@@ -1130,12 +1299,16 @@ public class ThemeHelper {
     }
 
     private static boolean hasMoreLtrOrDigitAhead(String s, int idx) {
-        for (int i = idx; i < Math.min(s.length(), idx + 3); i++) {
+        int seenNonSpace = 0;
+        for (int i = idx; i < s.length() && seenNonSpace < 3; i++) {
             char c = s.charAt(i);
+            if (isHebrewChar(c)) return false;
             if (isAsciiAlphaNum(c) || c == '/') {
                 return true;
             }
-            if (isHebrewChar(c)) return false;
+            if (c != ' ') {
+                seenNonSpace++;
+            }
         }
         return false;
     }

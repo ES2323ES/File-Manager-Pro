@@ -283,6 +283,8 @@ public class MiniAudioBarHelper {
         final float baseElevation = dpToPx(activity, 8);
         final MorphSession[] activeMorph = {null};
         final boolean[] morphCommitting = {false};
+        final boolean[] dismissing = {false};
+        final Runnable[] updateScrollPaddingRef = {null};
 
         bar.setOnTouchListener(new View.OnTouchListener() {
             private float downRawX = 0f;
@@ -293,7 +295,7 @@ public class MiniAudioBarHelper {
 
             @Override
             public boolean onTouch(View v, MotionEvent event) {
-                if (morphCommitting[0]) return true;
+                if (morphCommitting[0] || dismissing[0]) return true;
                 boolean reduce = PrefsManager.isReduceAnimations(activity);
 
                 if (velocityTracker == null) {
@@ -381,21 +383,30 @@ public class MiniAudioBarHelper {
 
                         if (swipeAxis == 1) {
                             if (Math.abs(dx) > v.getWidth() * 0.24f) {
-                                if (reduce) {
+                                dismissing[0] = true;
+                                v.animate().cancel();
+                                barWrapper.animate().cancel();
+                                progressHandler.removeCallbacksAndMessages(null);
+                                final Runnable finishDismiss = () -> {
+                                    barWrapper.setVisibility(View.GONE);
+                                    v.setVisibility(View.GONE);
+                                    if (updateScrollPaddingRef[0] != null) {
+                                        updateScrollPaddingRef[0].run();
+                                    }
                                     resetBarTransform(v, baseElevation);
                                     AudioPlayerManager.getInstance().stopAndDismiss(activity);
-                                    Toast.makeText(activity, "ניגון השיר הופסק", Toast.LENGTH_SHORT).show();
+                                    Toast.makeText(activity, activity.getString(R.string.mini_bar_stopped), Toast.LENGTH_SHORT).show();
+                                };
+                                if (reduce) {
+                                    finishDismiss.run();
                                 } else {
-                                    float exitX = dx > 0 ? v.getWidth() : -v.getWidth();
+                                    float exitX = dx > 0 ? v.getWidth() * 1.15f : -v.getWidth() * 1.15f;
                                     v.animate()
                                             .translationX(exitX)
                                             .alpha(0f)
-                                            .setDuration(170)
-                                            .withEndAction(() -> {
-                                                resetBarTransform(v, baseElevation);
-                                                AudioPlayerManager.getInstance().stopAndDismiss(activity);
-                                                Toast.makeText(activity, "ניגון השיר הופסק", Toast.LENGTH_SHORT).show();
-                                            })
+                                            .setInterpolator(new DecelerateInterpolator(1.2f))
+                                            .setDuration(175)
+                                            .withEndAction(finishDismiss)
                                             .start();
                                 }
                             } else {
@@ -482,7 +493,7 @@ public class MiniAudioBarHelper {
         final Runnable updateProgressOnly = new Runnable() {
             @Override
             public void run() {
-                if (activity.isFinishing() || activity.isDestroyed()) return;
+                if (activity.isFinishing() || activity.isDestroyed() || dismissing[0]) return;
                 AudioPlayerManager mgr = AudioPlayerManager.getInstance();
                 if (barWrapper.getVisibility() == View.VISIBLE && mgr.hasActiveSession()) {
                     songWavyBar.setAnimationsEnabled(!PrefsManager.isReduceAnimations(activity));
@@ -515,13 +526,18 @@ public class MiniAudioBarHelper {
                 scrollableContent.setPadding(basePadLeft, basePadTop, basePadRight, basePadBottom);
             }
         };
+        updateScrollPaddingRef[0] = updateScrollPadding;
 
         final Runnable refreshUi = () -> {
             AudioPlayerManager mgr = AudioPlayerManager.getInstance();
             if (!mgr.hasActiveSession() || mgr.getCurrentFile() == null) {
+                dismissing[0] = false;
                 barWrapper.setVisibility(View.GONE);
                 progressHandler.removeCallbacks(updateProgressOnly);
                 updateScrollPadding.run();
+                return;
+            }
+            if (dismissing[0]) {
                 return;
             }
             boolean wasHidden = barWrapper.getVisibility() != View.VISIBLE;
@@ -621,6 +637,19 @@ public class MiniAudioBarHelper {
 
         AudioPlayerManager.PlaybackListener listener = refreshUi::run;
         AudioPlayerManager.getInstance().addListener(listener);
+        barWrapper.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            @Override
+            public void onViewAttachedToWindow(View v) {
+            }
+
+            @Override
+            public void onViewDetachedFromWindow(View v) {
+                progressHandler.removeCallbacksAndMessages(null);
+                AudioPlayerManager.getInstance().removeListener(listener);
+                cleanupMorphSession(activeMorph[0], bar, baseElevation);
+                activeMorph[0] = null;
+            }
+        });
         refreshUi.run();
         return listener;
     }
@@ -822,9 +851,20 @@ public class MiniAudioBarHelper {
                 done = true;
                 openFullAudioViewer(activity, false, true);
                 bar.postDelayed(() -> {
-                    cleanupMorphSession(session, bar, baseElevation);
-                    if (onCleared != null) onCleared.run();
-                }, 260L);
+                    if (activity.isFinishing() || activity.isDestroyed()) {
+                        cleanupMorphSession(session, bar, baseElevation);
+                        if (onCleared != null) onCleared.run();
+                        return;
+                    }
+                    session.morphOverlayHost.animate()
+                            .alpha(0f)
+                            .setDuration(110L)
+                            .withEndAction(() -> {
+                                cleanupMorphSession(session, bar, baseElevation);
+                                if (onCleared != null) onCleared.run();
+                            })
+                            .start();
+                }, 460L);
             }
         });
         anim.start();
@@ -881,7 +921,7 @@ public class MiniAudioBarHelper {
             if (reduceAnimations) {
                 activity.overridePendingTransition(0, 0);
             } else if (morphedFullscreen) {
-                activity.overridePendingTransition(android.R.anim.fade_in, 0);
+                activity.overridePendingTransition(R.anim.fade_in_smooth, R.anim.hold_stay);
             } else {
                 activity.overridePendingTransition(R.anim.slide_in_bottom, R.anim.hold_stay);
             }

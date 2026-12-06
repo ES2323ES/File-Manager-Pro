@@ -42,6 +42,7 @@ import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.Collections;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
@@ -77,7 +78,7 @@ public class UpdateChecker {
         EXECUTOR.execute(() -> {
             try {
                 String apiUrl = "https://api.github.com/repos/" + repoSlug + "/releases/latest";
-                HttpURLConnection conn = GitHubTrustHelper.openRedirectAwareConnection(apiUrl, "application/vnd.github+json");
+                HttpURLConnection conn = GitHubTrustHelper.openRedirectAwareConnection(activity, apiUrl, "application/vnd.github+json");
 
                 int status = conn.getResponseCode();
                 if (status != 200) {
@@ -118,7 +119,11 @@ public class UpdateChecker {
                 final String finalRemoteVer = ChangelogDialogHelper.normalizeVersion(
                         remoteVersion != null ? remoteVersion
                                 : (tagName != null && !tagName.isEmpty() ? tagName : BuildConfig.VERSION_NAME));
-                final String finalApkUrl = resolveReleaseApkUrl(release.optJSONArray("assets"), finalRemoteVer);
+                JSONArray assets = release.optJSONArray("assets");
+                final JSONObject apkAsset = resolveReleaseApkAsset(assets, finalRemoteVer);
+                final String finalApkUrl = apkAsset != null ? apkAsset.optString("browser_download_url", null) : null;
+                final String finalApkName = apkAsset != null ? apkAsset.optString("name", "") : "";
+                final String finalSumsUrl = resolveReleaseSha256SumsUrl(assets);
 
                 final ChangelogDialogHelper.ChangelogEntry resolvedEntry = isNewer
                         ? resolveStructuredChangelogEntry(activity, repoSlug, tagName, finalRemoteVer, body)
@@ -127,7 +132,7 @@ public class UpdateChecker {
                 MAIN.post(() -> {
                     if (activity.isFinishing() || activity.isDestroyed()) return;
                     if (isNewer) {
-                        showUpdateAvailableDialog(activity, finalRemoteVer, resolvedEntry, finalApkUrl, htmlUrl);
+                        showUpdateAvailableDialog(activity, finalRemoteVer, resolvedEntry, finalApkUrl, finalApkName, finalSumsUrl, htmlUrl);
                     } else if (manualTrigger) {
                         showUpToDateDialog(activity);
                     }
@@ -174,7 +179,7 @@ public class UpdateChecker {
         return sb.toString();
     }
 
-    private static String resolveReleaseApkUrl(JSONArray assets, String remoteVer) {
+    private static JSONObject resolveReleaseApkAsset(JSONArray assets, String remoteVer) {
         if (assets == null) return null;
         String versionedName = "File-Manager-Pro-v" + remoteVer + ".apk";
         for (int i = 0; i < assets.length(); i++) {
@@ -182,7 +187,7 @@ public class UpdateChecker {
             if (asset == null) continue;
             String name = asset.optString("name", "");
             if (versionedName.equalsIgnoreCase(name) || "File-Manager-Pro.apk".equalsIgnoreCase(name)) {
-                return asset.optString("browser_download_url", null);
+                return asset;
             }
         }
         for (int i = 0; i < assets.length(); i++) {
@@ -190,6 +195,21 @@ public class UpdateChecker {
             if (asset == null) continue;
             String name = asset.optString("name", "").toLowerCase(Locale.ROOT);
             if (name.endsWith(".apk")) {
+                return asset;
+            }
+        }
+        return null;
+    }
+
+    private static String resolveReleaseSha256SumsUrl(JSONArray assets) {
+        if (assets == null) return null;
+        for (int i = 0; i < assets.length(); i++) {
+            JSONObject asset = assets.optJSONObject(i);
+            if (asset == null) continue;
+            String name = asset.optString("name", "").trim();
+            if ("SHA256SUMS".equalsIgnoreCase(name)
+                    || "SHA256SUMS.txt".equalsIgnoreCase(name)
+                    || name.toLowerCase(Locale.ROOT).endsWith(".sha256")) {
                 return asset.optString("browser_download_url", null);
             }
         }
@@ -214,7 +234,7 @@ public class UpdateChecker {
         for (String ref : candidateRefs) {
             try {
                 String rawUrl = "https://raw.githubusercontent.com/" + repoSlug + "/" + ref + "/CHANGELOG.md";
-                HttpURLConnection rawConn = GitHubTrustHelper.openRedirectAwareConnection(rawUrl, "text/plain");
+                HttpURLConnection rawConn = GitHubTrustHelper.openRedirectAwareConnection(activity, rawUrl, "text/plain");
                 if (rawConn.getResponseCode() == 200) {
                     String md = readResponseBody(rawConn);
                     ChangelogDialogHelper.ChangelogEntry fromFile =
@@ -227,7 +247,8 @@ public class UpdateChecker {
                 } else {
                     rawConn.disconnect();
                 }
-            } catch (Throwable ignored) {
+            } catch (Throwable t) {
+                AppLogger.warn(activity, "Updater", "CHANGELOG fetch fallback for " + ref + ": " + t.getMessage());
             }
         }
 
@@ -319,6 +340,8 @@ public class UpdateChecker {
             String remoteVersion,
             ChangelogDialogHelper.ChangelogEntry entry,
             String apkUrl,
+            String apkAssetName,
+            String sha256SumsUrl,
             String htmlUrl
     ) {
         if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
@@ -584,7 +607,7 @@ public class UpdateChecker {
         btnDirectInstall.setOnClickListener(v -> {
             dialog.dismiss();
             if (hasApk) {
-                downloadAndAutoUpdateApk(activity, apkUrl, remoteVersion);
+                downloadAndAutoUpdateApk(activity, apkUrl, apkAssetName, sha256SumsUrl, remoteVersion);
             } else {
                 activity.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(htmlUrl)));
             }
@@ -624,7 +647,13 @@ public class UpdateChecker {
         ThemedDialogHelper.applyResponsiveDialogWindow(activity, dialog);
     }
 
-    private static void downloadAndAutoUpdateApk(Activity activity, String apkUrl, String remoteVersion) {
+    private static void downloadAndAutoUpdateApk(
+            Activity activity,
+            String apkUrl,
+            String apkAssetName,
+            String sha256SumsUrl,
+            String remoteVersion
+    ) {
         if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
 
         int theme = PrefsManager.getThemeMode(activity);
@@ -703,13 +732,20 @@ public class UpdateChecker {
         EXECUTOR.execute(() -> {
             File apkFile = null;
             try {
-                HttpURLConnection conn = GitHubTrustHelper.openRedirectAwareConnection(apkUrl, "application/octet-stream");
+                if (!GitHubTrustHelper.isAllowedGitHubHttpsUrl(apkUrl)) {
+                    throw new SecurityException("Blocked non-GitHub APK URL");
+                }
+                HttpURLConnection conn = GitHubTrustHelper.openRedirectAwareConnection(activity, apkUrl, "application/octet-stream");
                 int respCode = conn.getResponseCode();
                 if (respCode != 200) throw new IllegalStateException("HTTP " + respCode);
 
                 int fileLength = conn.getContentLength();
-                File outDir = activity.getExternalCacheDir() != null ? activity.getExternalCacheDir() : activity.getCacheDir();
-                apkFile = new File(outDir, "FileManagerPro-" + remoteVersion + ".apk");
+                File baseCache = activity.getExternalCacheDir() != null ? activity.getExternalCacheDir() : activity.getCacheDir();
+                File updatesDir = new File(baseCache, ShareUriHelper.SUBDIR_UPDATES);
+                if (!updatesDir.exists() && !updatesDir.mkdirs()) {
+                    throw new IllegalStateException("Unable to create updates cache dir");
+                }
+                apkFile = new File(updatesDir, "FileManagerPro-" + remoteVersion + ".apk");
 
                 try (InputStream input = conn.getInputStream();
                      FileOutputStream output = new FileOutputStream(apkFile)) {
@@ -739,15 +775,39 @@ public class UpdateChecker {
                 }
 
                 if (cancelled.get()) {
-                    if (apkFile.exists()) {
-                        //noinspection ResultOfMethodCallIgnored
-                        apkFile.delete();
-                    }
+                    deleteQuietlyLogged(activity, apkFile);
                     return;
                 }
 
                 if (!apkFile.exists() || apkFile.length() < 100_000L) {
                     throw new IllegalStateException("Incomplete APK download");
+                }
+
+                MAIN.post(() -> {
+                    if (!cancelled.get() && !activity.isFinishing() && !activity.isDestroyed()) {
+                        bar.setIndeterminate(true);
+                        tvStatus.setText(activity.getString(R.string.update_progress_verifying));
+                    }
+                });
+
+                if (sha256SumsUrl != null && !sha256SumsUrl.isEmpty()) {
+                    if (!GitHubTrustHelper.isAllowedGitHubHttpsUrl(sha256SumsUrl)) {
+                        throw new SecurityException("Blocked non-GitHub SHA256SUMS URL");
+                    }
+                    HttpURLConnection sumConn = GitHubTrustHelper.openRedirectAwareConnection(activity, sha256SumsUrl, "text/plain");
+                    if (sumConn.getResponseCode() != 200) {
+                        sumConn.disconnect();
+                        throw new SecurityException("Failed fetching SHA256SUMS");
+                    }
+                    String sumsBody = readResponseBody(sumConn);
+                    String expectedHash = ApkSecurityVerifier.parseExpectedSha256(sumsBody, apkAssetName);
+                    if (expectedHash == null || !ApkSecurityVerifier.verifyFileSha256(apkFile, expectedHash)) {
+                        throw new SecurityException("APK SHA-256 verification failed");
+                    }
+                }
+
+                if (!ApkSecurityVerifier.verifyApkMatchesCurrentAppSignature(activity, apkFile)) {
+                    throw new SecurityException("APK signing certificate mismatch");
                 }
 
                 final File readyApk = apkFile;
@@ -758,16 +818,18 @@ public class UpdateChecker {
                     }
                 });
             } catch (Exception e) {
-                if (apkFile != null && apkFile.exists()) {
-                    //noinspection ResultOfMethodCallIgnored
-                    apkFile.delete();
-                }
+                deleteQuietlyLogged(activity, apkFile);
                 if (cancelled.get()) return;
-                AppLogger.error(activity, "Updater", "Download failed", e);
+                final boolean securityError = e instanceof SecurityException;
+                AppLogger.error(activity, "Updater", securityError ? "Update verification failed" : "Download failed", e);
                 MAIN.post(() -> {
                     if (!activity.isFinishing() && !activity.isDestroyed()) {
                         progressDialog.dismiss();
-                        Toast.makeText(activity, activity.getString(R.string.update_download_failed), Toast.LENGTH_LONG).show();
+                        Toast.makeText(
+                                activity,
+                                activity.getString(securityError ? R.string.update_verify_failed : R.string.update_download_failed),
+                                Toast.LENGTH_LONG
+                        ).show();
                     }
                 });
             }
@@ -824,11 +886,25 @@ public class UpdateChecker {
             if (sessionId != -1) {
                 try { packageInstaller.abandonSession(sessionId); } catch (Exception ignored) {}
             }
-            Uri apkUri = FileProvider.getUriForFile(activity, activity.getPackageName() + ".fileprovider", apkFile);
-            Intent installIntent = new Intent(Intent.ACTION_VIEW);
-            installIntent.setDataAndType(apkUri, "application/vnd.android.package-archive");
-            installIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
-            activity.startActivity(installIntent);
+            try {
+                Uri apkUri = ShareUriHelper.getUriForAllowedFile(activity, apkFile);
+                Intent installIntent = new Intent(Intent.ACTION_VIEW);
+                installIntent.setDataAndType(apkUri, "application/vnd.android.package-archive");
+                installIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+                activity.startActivity(installIntent);
+            } catch (Exception shareEx) {
+                AppLogger.error(activity, "Updater", "Fallback APK install launch failed", shareEx);
+                Toast.makeText(activity, activity.getString(R.string.update_download_failed), Toast.LENGTH_LONG).show();
+            }
+        }
+    }
+
+    private static void deleteQuietlyLogged(Activity activity, File file) {
+        if (file == null) return;
+        try {
+            Files.deleteIfExists(file.toPath());
+        } catch (Exception e) {
+            AppLogger.warn(activity, "Updater", "Could not delete temp APK: " + e.getMessage());
         }
     }
 }

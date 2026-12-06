@@ -5,6 +5,7 @@ import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.text.Editable;
+import android.text.TextUtils;
 import android.text.TextWatcher;
 import android.util.Base64;
 import android.view.Gravity;
@@ -26,6 +27,7 @@ import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.graphics.ColorUtils;
 
 import com.aishhatorah.filemanagerpro.AppLogger;
+import com.aishhatorah.filemanagerpro.FontManager;
 import com.aishhatorah.filemanagerpro.StorageUtils;
 import com.aishhatorah.filemanagerpro.ThemeHelper;
 
@@ -169,6 +171,7 @@ public class FontViewerController {
             waterfallCard.addView(tvLbl);
 
             TextView tvLine = new TextView(activity);
+            tvLine.setTag(FontManager.TAG_KEEP_FONT);
             tvLine.setTypeface(fontFace);
             tvLine.setTextSize(sizes[i]);
             tvLine.setTextColor(textPrimary);
@@ -312,8 +315,11 @@ public class FontViewerController {
                 wv.setHorizontalScrollBarEnabled(false);
                 WebSettings ws = wv.getSettings();
                 ws.setJavaScriptEnabled(true);
+                ws.setBlockNetworkLoads(true);
                 ws.setAllowFileAccess(false);
                 ws.setAllowContentAccess(false);
+                ws.setAllowFileAccessFromFileURLs(false);
+                ws.setAllowUniversalAccessFromFileURLs(false);
                 ws.setUseWideViewPort(false);
 
                 final boolean[] pageReady = {false};
@@ -429,6 +435,7 @@ public class FontViewerController {
     ) {
         EditText etSample = new EditText(activity);
         if (fontFace != null) {
+            etSample.setTag(FontManager.TAG_KEEP_FONT);
             etSample.setTypeface(fontFace);
             etSample.setTextSize(sampleSizeSp);
         }
@@ -519,7 +526,9 @@ public class FontViewerController {
         String accHex = toCssRgba(accent, 1f);
         String divHex = dark ? "rgba(255,255,255,0.12)" : "rgba(15,23,42,0.10)";
 
+        String safeTitle = TextUtils.htmlEncode(fileName == null ? "Font" : fileName);
         return "<!DOCTYPE html><html dir=\"rtl\" lang=\"he\"><head><meta charset=\"utf-8\">"
+                + "<title>" + safeTitle + "</title>"
                 + "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1.0\">"
                 + "<style>"
                 + "@font-face { font-family: 'PreviewFont'; src: url('data:" + mime + ";base64," + base64 + "') format('" + format + "'); font-display: block; }"

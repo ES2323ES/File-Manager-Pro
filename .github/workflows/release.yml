@@ -2,55 +2,60 @@ name: Build Signed APK & Publish Release
 
 on:
   push:
-    branches: [ "main" ]
+    tags:
+      - 'v*'
   workflow_dispatch:
     inputs:
       release_slot:
-        description: 'Release tag label (e.g. V1, V2, ... - leave empty for auto-increment)'
+        description: 'Release tag label (leave empty to use v<versionName> from CHANGELOG.md)'
         required: false
         default: ''
+
+permissions:
+  contents: read
 
 concurrency:
   group: android-release-${{ github.ref }}
   cancel-in-progress: false
 
-permissions:
-  contents: write
-
 jobs:
   build-and-release:
     runs-on: ubuntu-24.04
+    permissions:
+      contents: write
 
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v6
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           java-version: '17'
           distribution: 'temurin'
 
       - name: Set up Python 3
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
 
-      - name: Validate CHANGELOG.md & Generate Changelog Assets
+      - name: Validate CHANGELOG.md, Assets Sync & Repo Guards
         run: |
           python3 scripts/changelog_tool.py --validate
           python3 scripts/changelog_tool.py --generate-assets
+          python3 scripts/check_i18n_and_repo.py
 
       - name: Accept Android SDK Licenses
         run: |
           yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
 
-      - name: Setup Gradle 8.9
-        uses: gradle/actions/setup-gradle@v6
-        with:
-          gradle-version: '8.9'
+      - name: Setup Gradle Wrapper
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+
+      - name: Make Gradle Wrapper Executable
+        run: chmod +x gradlew
 
       - name: Read App Version Dynamically
         id: app_ver
@@ -61,12 +66,12 @@ jobs:
           echo "code=$CODE" >> "$GITHUB_OUTPUT"
 
       - name: Run Unit Tests & Lint
-        run: gradle testReleaseUnitTest lintRelease --no-daemon
+        run: ./gradlew testDebugUnitTest testReleaseUnitTest lintRelease --no-daemon
 
       - name: Build Signed Release APK
-        run: gradle assembleRelease --no-daemon
+        run: ./gradlew assembleRelease --no-daemon
 
-      - name: Prepare Single Versioned APK Artifact (<= 15 MB)
+      - name: Prepare Single Versioned APK & SHA256SUMS Artifact (<= 15 MB)
         env:
           VERSION_NAME: ${{ steps.app_ver.outputs.version }}
         run: |
@@ -81,7 +86,10 @@ jobs:
             echo "ERROR: APK exceeds 15 MB limit ($SIZE_BYTES bytes)"
             exit 1
           fi
-          cp "$APK_PATH" "dist-artifacts/File-Manager-Pro-v${VERSION_NAME}.apk"
+          TARGET_APK="File-Manager-Pro-v${VERSION_NAME}.apk"
+          cp "$APK_PATH" "dist-artifacts/${TARGET_APK}"
+          (cd dist-artifacts && sha256sum "${TARGET_APK}" > SHA256SUMS)
+          cat dist-artifacts/SHA256SUMS
 
       - name: Generate Clean Release Notes from CHANGELOG.md
         env:
@@ -92,12 +100,15 @@ jobs:
       - name: Determine Release Tag
         id: calc_tag
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           MANUAL_TAG: ${{ github.event.inputs.release_slot }}
+          REF_NAME: ${{ github.ref_name }}
+          REF_TYPE: ${{ github.ref_type }}
           VERSION_NAME: ${{ steps.app_ver.outputs.version }}
         run: |
           if [ -n "$MANUAL_TAG" ]; then
             NEXT_TAG="$MANUAL_TAG"
+          elif [ "$REF_TYPE" = "tag" ]; then
+            NEXT_TAG="$REF_NAME"
           else
             NEXT_TAG="v${VERSION_NAME}"
           fi
@@ -112,12 +123,12 @@ jobs:
           gh repo edit "${GITHUB_REPOSITORY}" --description "File Manager Pro v${VERSION_NAME} — מנהל קבצים מתקדם לאנדרואיד" || true
 
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh api -X PATCH "repos/${GITHUB_REPOSITORY}/git/refs/tags/${TAG}" -f sha="${GITHUB_SHA}" -F force=true >/dev/null || true
-            # מחיקת קבצי נכסים ישנים מהשחרור כדי שיישאר קובץ APK עדכני יחיד עם מספר הגירסה
-            OLD_ASSETS=$(gh release view "$TAG" --json assets --jq '.[].assets[]?.name // empty' 2>/dev/null || true)
-            for ASSET in $(gh release view "$TAG" --json assets --jq '.assets[].name' 2>/dev/null || true); do
-              gh release delete-asset "$TAG" "$ASSET" --yes || true
-            done
+            while IFS= read -r ASSET; do
+              if [ -n "$ASSET" ]; then
+                gh release delete-asset "$TAG" "$ASSET" --yes || true
+              fi
+            done < <(gh release view "$TAG" --json assets --jq '.assets[].name' 2>/dev/null || true)
+
             gh release edit "$TAG" \
               --title "File Manager Pro v${VERSION_NAME}" \
               --notes-file release-notes.md \
@@ -125,10 +136,12 @@ jobs:
               --prerelease=false
             gh release upload "$TAG" \
               "dist-artifacts/File-Manager-Pro-v${VERSION_NAME}.apk" \
+              "dist-artifacts/SHA256SUMS" \
               --clobber
           else
             gh release create "$TAG" \
               "dist-artifacts/File-Manager-Pro-v${VERSION_NAME}.apk" \
+              "dist-artifacts/SHA256SUMS" \
               --target "$GITHUB_SHA" \
               --title "File Manager Pro v${VERSION_NAME}" \
               --notes-file release-notes.md

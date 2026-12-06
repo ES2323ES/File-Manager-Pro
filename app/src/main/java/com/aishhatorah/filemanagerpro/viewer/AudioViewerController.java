@@ -591,7 +591,8 @@ public class AudioViewerController {
                 showSleepTimerDialog(anchorBtn);
             });
 
-            ImageButton bEq = ViewerUiHelper.createCleanBorderlessIconButton(activity, R.drawable.ic_equalizer, iconSize, pal.textPrimary);
+            int eqTint = (mgr.isEqualizerActive() || mgr.getBassBoostStrength() > 0) ? pal.accent : pal.textPrimary;
+            ImageButton bEq = ViewerUiHelper.createCleanBorderlessIconButton(activity, R.drawable.ic_equalizer, iconSize, eqTint);
             bEq.setContentDescription("אקולייזר");
             bEq.setOnClickListener(iv -> {
                 if (popupRef[0] != null) popupRef[0].dismiss();
@@ -1016,10 +1017,15 @@ public class AudioViewerController {
             }
             if (presetChipRef[0] != null) {
                 int selPreset = mgr.getSelectedEqPresetIndex();
-                String presetLabel = (selPreset >= 0 && selPreset < presets.size())
-                        ? presets.get(selPreset)
-                        : "ברירת מחדל / מותאם";
-                presetChipRef[0].setText("פרופיל אקולייזר: " + presetLabel);
+                String presetLabel;
+                if (!mgr.isEqualizerActive()) {
+                    presetLabel = activity.getString(R.string.audio_eq_bypass_label);
+                } else if (selPreset >= 0 && selPreset < presets.size()) {
+                    presetLabel = presets.get(selPreset);
+                } else {
+                    presetLabel = activity.getString(R.string.audio_eq_custom_label);
+                }
+                presetChipRef[0].setText(activity.getString(R.string.audio_eq_profile_prefix, presetLabel));
             }
         };
 
@@ -1033,6 +1039,8 @@ public class AudioViewerController {
             pBg.setColor(ColorUtils.setAlphaComponent(accent, dark ? 30 : 18));
             pBg.setStroke(Math.max(1, dp(1)), ColorUtils.setAlphaComponent(accent, 95));
             presetBtn.setBackground(pBg);
+            presetBtn.setClickable(true);
+            presetBtn.setFocusable(true);
 
             ImageView ivTune = new ImageView(activity);
             ivTune.setImageResource(R.drawable.ic_equalizer);
@@ -1114,7 +1122,9 @@ public class AudioViewerController {
                         mgr.setEqBandLevel(bandIdx, level);
                         tvDb.setText(formatEqDb(level));
                         if (presetChipRef[0] != null) {
-                            presetChipRef[0].setText("פרופיל אקולייזר: מותאם אישית");
+                            presetChipRef[0].setText(activity.getString(
+                                    R.string.audio_eq_profile_prefix,
+                                    activity.getString(R.string.audio_eq_custom_label)));
                         }
                     }
                 }

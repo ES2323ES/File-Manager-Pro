@@ -18,6 +18,7 @@ import android.text.Editable;
 import android.text.InputType;
 import android.text.TextWatcher;
 import android.view.Gravity;
+import android.view.HapticFeedbackConstants;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
@@ -52,10 +53,10 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.nio.charset.StandardCharsets;
-import java.text.SimpleDateFormat;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Date;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -83,11 +84,23 @@ public class ContactsViewerController {
 
     private final List<VCardCodec.VCardContact> allContacts = new ArrayList<>();
     private final List<VCardCodec.VCardContact> filteredContacts = new ArrayList<>();
+    private final ContactsMultiSelectState<VCardCodec.VCardContact> multiSelect = new ContactsMultiSelectState<>();
     private final AtomicBoolean loadCancelled = new AtomicBoolean(false);
 
     private ContactsAdapter adapter;
     private TextView tvSummary;
+    private TextView tvSubSummary;
+    private ImageButton btnExitSelect;
+    private ImageButton btnAdd;
     private ImageButton btnSave;
+    private ImageButton btnMenu;
+    private Button btnSelectAll;
+    private ImageButton btnDeleteSelected;
+    private LinearLayout undoBar;
+    private TextView tvUndoMsg;
+    private List<VCardCodec.VCardContact> lastDeletedSnapshot = null;
+    private int lastDeletedCount = 0;
+    private boolean lastDeletedPrevDirty = false;
     private String currentQuery = "";
     private boolean dirty = false;
     private int currentTheme = PrefsManager.THEME_LIGHT;
@@ -103,6 +116,19 @@ public class ContactsViewerController {
 
     public boolean hasUnsavedChanges() {
         return dirty;
+    }
+
+    public boolean isInMultiSelectMode() {
+        return multiSelect.isActive();
+    }
+
+    public void exitMultiSelectMode() {
+        if (!multiSelect.isActive()) return;
+        multiSelect.exit();
+        updateHeaderModeAndControls();
+        if (adapter != null) {
+            adapter.notifyDataSetChanged();
+        }
     }
 
     public void destroy() {
@@ -174,34 +200,68 @@ public class ContactsViewerController {
         actionRow.setOrientation(LinearLayout.HORIZONTAL);
         actionRow.setGravity(Gravity.CENTER_VERTICAL);
 
+        btnExitSelect = ThemeHelper.createBorderlessSvgButton(
+                activity, R.drawable.ic_close, textPrimary, activity.getString(R.string.btn_cancel), 48, 12,
+                v -> exitMultiSelectMode());
+        btnExitSelect.setVisibility(View.GONE);
+        actionRow.addView(btnExitSelect);
+
+        LinearLayout titleCol = new LinearLayout(activity);
+        titleCol.setOrientation(LinearLayout.VERTICAL);
+
         tvSummary = new TextView(activity);
         tvSummary.setText("טוען אנשי קשר...");
         tvSummary.setTextColor(textPrimary);
-        tvSummary.setTextSize(ThemeHelper.spScaled(activity, 13f));
+        tvSummary.setTextSize(ThemeHelper.spScaled(activity, 13.5f));
         tvSummary.setTypeface(Typeface.DEFAULT_BOLD);
         ThemeHelper.applySmartRtlText(tvSummary);
-        actionRow.addView(tvSummary, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        titleCol.addView(tvSummary);
 
-        ImageButton btnAdd = ThemeHelper.createBorderlessSvgButton(
-                activity, R.drawable.ic_add, accent, "איש קשר חדש", 36, 7,
+        tvSubSummary = new TextView(activity);
+        tvSubSummary.setTextColor(textSecondary);
+        tvSubSummary.setTextSize(ThemeHelper.spScaled(activity, 11.5f));
+        ThemeHelper.applySmartRtlText(tvSubSummary);
+        tvSubSummary.setVisibility(View.GONE);
+        titleCol.addView(tvSubSummary);
+
+        actionRow.addView(titleCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        btnAdd = ThemeHelper.createBorderlessSvgButton(
+                activity, R.drawable.ic_add, accent, "איש קשר חדש", 48, 13,
                 v -> showEditContactDialog(null, -1));
         actionRow.addView(btnAdd);
 
         btnSave = ThemeHelper.createBorderlessSvgButton(
-                activity, R.drawable.ic_check, textSecondary, "שמור שינויים", 36, 7,
+                activity, R.drawable.ic_check, textSecondary, "שמור שינויים", 48, 13,
                 v -> saveContactsFile(false, null));
         btnSave.setAlpha(0.5f);
         actionRow.addView(btnSave);
 
-        ImageButton btnImport = ThemeHelper.createBorderlessSvgButton(
-                activity, R.drawable.ic_export, accent, "ייבוא למכשיר", 36, 7,
+        btnMenu = ThemeHelper.createBorderlessSvgButton(
+                activity, R.drawable.ic_menu, textPrimary, activity.getString(R.string.contacts_menu_cd), 48, 13,
                 this::showDeviceContactsMenu);
-        actionRow.addView(btnImport);
+        actionRow.addView(btnMenu);
 
-        ImageButton btnMoreDevice = ThemeHelper.createBorderlessSvgButton(
-                activity, R.drawable.ic_more_dots, textPrimary, "סנכרון וגיבוי מכשיר", 36, 7,
-                this::showDeviceContactsMenu);
-        actionRow.addView(btnMoreDevice);
+        btnSelectAll = createSmallPillActionButton(activity.getString(R.string.contacts_select_all));
+        btnSelectAll.setMinHeight(dp(40));
+        btnSelectAll.setMinimumHeight(dp(40));
+        btnSelectAll.setVisibility(View.GONE);
+        btnSelectAll.setOnClickListener(v -> {
+            multiSelect.toggleSelectAllDisplayed(filteredContacts);
+            updateHeaderModeAndControls();
+            if (adapter != null) adapter.notifyDataSetChanged();
+        });
+        LinearLayout.LayoutParams selAllLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        selAllLp.setMarginEnd(dp(4));
+        actionRow.addView(btnSelectAll, selAllLp);
+
+        int dangerColor = dark ? Color.parseColor("#F87171") : Color.parseColor("#DC2626");
+        btnDeleteSelected = ThemeHelper.createBorderlessSvgButton(
+                activity, R.drawable.ic_delete, dangerColor, activity.getString(R.string.contacts_delete_selected_cd), 48, 13,
+                v -> confirmDeleteSelectedContacts());
+        btnDeleteSelected.setVisibility(View.GONE);
+        actionRow.addView(btnDeleteSelected);
 
         topCard.addView(actionRow);
 
@@ -235,7 +295,7 @@ public class ContactsViewerController {
         searchRow.addView(etSearch, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         ImageButton btnClearSearch = ThemeHelper.createBorderlessSvgButton(
-                activity, R.drawable.ic_close, textSecondary, "נקה חיפוש", 30, 6,
+                activity, R.drawable.ic_close, textSecondary, "נקה חיפוש", 40, 10,
                 v -> etSearch.setText(""));
         btnClearSearch.setVisibility(View.GONE);
         searchRow.addView(btnClearSearch);
@@ -247,8 +307,33 @@ public class ContactsViewerController {
 
         LinearLayout.LayoutParams tcLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        tcLp.bottomMargin = dp(10);
+        tcLp.bottomMargin = dp(8);
         mainCol.addView(topCard, tcLp);
+
+        // סרגל ביטול מחיקה מהיר לפני שמירה לקובץ
+        undoBar = new LinearLayout(activity);
+        undoBar.setOrientation(LinearLayout.HORIZONTAL);
+        undoBar.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        undoBar.setGravity(Gravity.CENTER_VERTICAL);
+        undoBar.setPadding(dp(12), dp(8), dp(12), dp(8));
+        undoBar.setBackground(ThemeHelper.createGlassCardBackground(activity, theme, 14f, true, true));
+        undoBar.setVisibility(View.GONE);
+
+        tvUndoMsg = new TextView(activity);
+        tvUndoMsg.setTextColor(textPrimary);
+        tvUndoMsg.setTextSize(ThemeHelper.spScaled(activity, 12.5f));
+        tvUndoMsg.setTypeface(Typeface.DEFAULT_BOLD);
+        ThemeHelper.applySmartRtlText(tvUndoMsg);
+        undoBar.addView(tvUndoMsg, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        Button btnUndoDelete = createSmallPillActionButton(activity.getString(R.string.contacts_undo_delete));
+        btnUndoDelete.setOnClickListener(v -> undoLastBatchDelete());
+        undoBar.addView(btnUndoDelete);
+
+        LinearLayout.LayoutParams undoLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        undoLp.bottomMargin = dp(8);
+        mainCol.addView(undoBar, undoLp);
 
         RecyclerView rv = new RecyclerView(activity);
         rv.setLayoutManager(new LinearLayoutManager(activity));
@@ -351,21 +436,72 @@ public class ContactsViewerController {
     }
 
     private void updateSummaryHeader() {
-        if (tvSummary != null) {
-            String base;
-            if (currentQuery.isEmpty()) {
-                base = allContacts.size() + " אנשי קשר בקובץ";
-            } else {
-                base = "נמצאו " + filteredContacts.size() + " מתוך " + allContacts.size() + " אנשי קשר";
+        updateHeaderModeAndControls();
+    }
+
+    private void updateHeaderModeAndControls() {
+        boolean selecting = multiSelect.isActive();
+        if (btnExitSelect != null) btnExitSelect.setVisibility(selecting ? View.VISIBLE : View.GONE);
+        if (btnSelectAll != null) {
+            btnSelectAll.setVisibility(selecting ? View.VISIBLE : View.GONE);
+            if (selecting) {
+                boolean allShownSelected = multiSelect.areAllDisplayedSelected(filteredContacts);
+                btnSelectAll.setText(allShownSelected
+                        ? activity.getString(R.string.contacts_deselect_all)
+                        : activity.getString(R.string.contacts_select_all));
+                btnSelectAll.setEnabled(!filteredContacts.isEmpty());
+                btnSelectAll.setAlpha(filteredContacts.isEmpty() ? 0.45f : 1f);
             }
-            if (dirty) {
-                base += " • קיימים שינויים לשמירה";
-            }
-            tvSummary.setText(ThemeHelper.formatBidiRtlText(base));
         }
+        if (btnDeleteSelected != null) {
+            btnDeleteSelected.setVisibility(selecting ? View.VISIBLE : View.GONE);
+            boolean hasSelection = multiSelect.getSelectedCount() > 0;
+            btnDeleteSelected.setEnabled(hasSelection);
+            btnDeleteSelected.setAlpha(hasSelection ? 1f : 0.35f);
+        }
+        if (btnAdd != null) btnAdd.setVisibility(selecting ? View.GONE : View.VISIBLE);
         if (btnSave != null) {
+            btnSave.setVisibility(selecting ? View.GONE : View.VISIBLE);
             btnSave.setColorFilter(dirty ? currentAccent : currentTextSecondary);
             btnSave.setAlpha(dirty ? 1f : 0.48f);
+        }
+        if (btnMenu != null) btnMenu.setVisibility(selecting ? View.GONE : View.VISIBLE);
+
+        if (tvSummary != null) {
+            if (selecting) {
+                tvSummary.setText(activity.getString(R.string.contacts_multi_select_title));
+            } else {
+                String base;
+                if (currentQuery.isEmpty()) {
+                    base = allContacts.size() + " אנשי קשר בקובץ";
+                } else {
+                    base = "נמצאו " + filteredContacts.size() + " מתוך " + allContacts.size() + " אנשי קשר";
+                }
+                if (dirty) {
+                    base += " • קיימים שינויים לשמירה";
+                }
+                tvSummary.setText(ThemeHelper.formatBidiRtlText(base));
+            }
+        }
+        if (tvSubSummary != null) {
+            if (selecting) {
+                tvSubSummary.setVisibility(View.VISIBLE);
+                int selTotal = multiSelect.getSelectedCount();
+                String subText = currentQuery.isEmpty()
+                        ? activity.getString(R.string.contacts_selected_count, selTotal)
+                        : activity.getString(R.string.contacts_selected_displayed_count, selTotal, filteredContacts.size());
+                tvSubSummary.setText(ThemeHelper.formatBidiRtlText(subText));
+            } else {
+                tvSubSummary.setVisibility(View.GONE);
+            }
+        }
+        if (undoBar != null) {
+            boolean showUndo = !selecting && lastDeletedSnapshot != null && lastDeletedCount > 0;
+            undoBar.setVisibility(showUndo ? View.VISIBLE : View.GONE);
+            if (showUndo && tvUndoMsg != null) {
+                tvUndoMsg.setText(ThemeHelper.formatBidiRtlText(
+                        activity.getString(R.string.contacts_deleted_banner, lastDeletedCount)));
+            }
         }
     }
 
@@ -414,6 +550,8 @@ public class ContactsViewerController {
                 if (activity.isFinishing() || activity.isDestroyed()) return;
                 if (finalSaved) {
                     dirty = false;
+                    lastDeletedSnapshot = null;
+                    lastDeletedCount = 0;
                     updateSummaryHeader();
                     Toast.makeText(activity, "קובץ אנשי הקשר נשמר בהצלחה", Toast.LENGTH_SHORT).show();
                     if (closeAfter && afterSave != null) {
@@ -428,6 +566,7 @@ public class ContactsViewerController {
 
     private void showDeviceContactsMenu(View anchor) {
         List<String> opts = Arrays.asList(
+                activity.getString(R.string.contacts_multi_select_menu),
                 activity.getString(R.string.contacts_import_device),
                 "ייבוא באמצעות אפליקציית אנשי הקשר",
                 activity.getString(R.string.contacts_sync_device),
@@ -436,21 +575,73 @@ public class ContactsViewerController {
         ThemedDialogHelper.showThemedMenu(
                 activity,
                 anchor,
-                "סנכרון וגיבוי אנשי קשר",
-                "שמירה ישירה או משיכה מאנשי הקשר במכשיר:",
+                "פעולות אנשי קשר",
+                "בחירה מרובה, שמירה או משיכה מאנשי הקשר במכשיר:",
                 opts,
                 which -> {
                     if (which == 0) {
-                        requestAndRunWriteContactsImport();
+                        enterMultiSelectMode(null);
                     } else if (which == 1) {
-                        importToDeviceContacts();
+                        requestAndRunWriteContactsImport();
                     } else if (which == 2) {
-                        requestAndRunReadContactsSync();
+                        importToDeviceContacts();
                     } else if (which == 3) {
+                        requestAndRunReadContactsSync();
+                    } else if (which == 4) {
                         requestAndRunBackupDeviceContacts();
                     }
                 }
         );
+    }
+
+    private void enterMultiSelectMode(VCardCodec.VCardContact initialContact) {
+        if (allContacts.isEmpty()) {
+            Toast.makeText(activity, "אין אנשי קשר לבחירה", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (tvSummary != null) {
+            tvSummary.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+        }
+        multiSelect.enter(initialContact);
+        updateHeaderModeAndControls();
+        if (adapter != null) {
+            adapter.notifyDataSetChanged();
+        }
+    }
+
+    private void confirmDeleteSelectedContacts() {
+        int count = multiSelect.getSelectedCount();
+        if (count <= 0) return;
+        ThemedDialogHelper.showCustomDialog(
+                activity,
+                activity.getString(R.string.contacts_delete_confirm_title, count),
+                activity.getString(R.string.contacts_delete_confirm_msg),
+                null,
+                "מחק (" + count + ")",
+                () -> {
+                    lastDeletedSnapshot = new ArrayList<>(allContacts);
+                    lastDeletedPrevDirty = dirty;
+                    int removed = multiSelect.deleteSelectedFrom(allContacts);
+                    lastDeletedCount = removed;
+                    if (removed > 0) {
+                        dirty = true;
+                    }
+                    applyFilterAndRefresh();
+                },
+                activity.getString(R.string.btn_cancel),
+                null,
+                true
+        );
+    }
+
+    private void undoLastBatchDelete() {
+        if (lastDeletedSnapshot == null) return;
+        allContacts.clear();
+        allContacts.addAll(lastDeletedSnapshot);
+        dirty = lastDeletedPrevDirty;
+        lastDeletedSnapshot = null;
+        lastDeletedCount = 0;
+        applyFilterAndRefresh();
     }
 
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
@@ -554,7 +745,7 @@ public class ContactsViewerController {
         File parentDir = (target != null && target.getParentFile() != null)
                 ? target.getParentFile()
                 : activity.getFilesDir();
-        String dateStamp = new SimpleDateFormat("yyyyMMdd", Locale.US).format(new Date());
+        String dateStamp = DateTimeFormatter.ofPattern("yyyyMMdd", Locale.US).format(LocalDate.now());
         File candidate = new File(parentDir, "contacts_backup_" + dateStamp + ".vcf");
 
         Runnable proceed = () -> writeDeviceBackupFile(candidate);
@@ -821,7 +1012,7 @@ public class ContactsViewerController {
                 }
                 fileToShare = tmpVcf;
             }
-            Uri uri = FileProvider.getUriForFile(activity, activity.getPackageName() + ".fileprovider", fileToShare);
+            Uri uri = com.aishhatorah.filemanagerpro.ShareUriHelper.getUriForAllowedFile(activity, fileToShare);
             Intent intent = new Intent(Intent.ACTION_VIEW);
             intent.setDataAndType(uri, "text/vcard");
             intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -1201,11 +1392,56 @@ public class ContactsViewerController {
             void bind(VCardCodec.VCardContact contact) {
                 rootCard.removeAllViews();
                 boolean dark = ThemeHelper.isDarkSurface(activity, currentTheme);
+                boolean selecting = multiSelect.isActive();
+                boolean selected = selecting && multiSelect.isSelected(contact);
 
-                // שורת פתיחה: אוואטר + שם + תפקיד/ארגון + כפתורי עריכה ומחיקה
+                rootCard.setBackground(ThemeHelper.createGlassCardBackground(
+                        activity, currentTheme, 15f, selected, selected));
+
+                rootCard.setOnClickListener(v -> {
+                    if (multiSelect.isActive()) {
+                        multiSelect.toggle(contact);
+                        updateHeaderModeAndControls();
+                        notifyItemChanged(getAdapterPosition());
+                    }
+                });
+                rootCard.setOnLongClickListener(v -> {
+                    if (!multiSelect.isActive()) {
+                        v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                        enterMultiSelectMode(contact);
+                        return true;
+                    }
+                    return false;
+                });
+
+                // שורת פתיחה: סימון בחירה (במצב בחירה מרובה) + אוואטר + שם + תפקיד/ארגון + כפתורי עריכה ומחיקה
                 LinearLayout topRow = new LinearLayout(activity);
                 topRow.setOrientation(LinearLayout.HORIZONTAL);
                 topRow.setGravity(Gravity.CENTER_VERTICAL);
+
+                if (selecting) {
+                    FrameLayout checkBadge = new FrameLayout(activity);
+                    GradientDrawable chkBg = new GradientDrawable();
+                    chkBg.setShape(GradientDrawable.OVAL);
+                    if (selected) {
+                        chkBg.setColor(currentAccent);
+                        chkBg.setStroke(dp(2), currentAccent);
+                    } else {
+                        chkBg.setColor(Color.TRANSPARENT);
+                        chkBg.setStroke(dp(2), ColorUtils.setAlphaComponent(currentTextSecondary, 180));
+                    }
+                    checkBadge.setBackground(chkBg);
+                    if (selected) {
+                        ImageView ivChk = new ImageView(activity);
+                        ivChk.setImageResource(R.drawable.ic_check);
+                        ivChk.setColorFilter(ThemeHelper.getOnAccentTextColor(currentAccent));
+                        FrameLayout.LayoutParams icLp = new FrameLayout.LayoutParams(dp(15), dp(15), Gravity.CENTER);
+                        checkBadge.addView(ivChk, icLp);
+                    }
+                    LinearLayout.LayoutParams cbLp = new LinearLayout.LayoutParams(dp(24), dp(24));
+                    cbLp.setMarginEnd(dp(10));
+                    topRow.addView(checkBadge, cbLp);
+                }
 
                 TextView tvAvatar = new TextView(activity);
                 tvAvatar.setText(contact.getInitials());
@@ -1250,16 +1486,18 @@ public class ContactsViewerController {
                 }
                 topRow.addView(titleCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-                ImageButton btnEdit = ThemeHelper.createBorderlessSvgButton(
-                        activity, R.drawable.ic_edit_pencil, currentAccent, "ערוך איש קשר", 34, 7,
-                        v -> showEditContactDialog(contact, allContacts.indexOf(contact)));
-                topRow.addView(btnEdit);
+                if (!selecting) {
+                    ImageButton btnEdit = ThemeHelper.createBorderlessSvgButton(
+                            activity, R.drawable.ic_edit_pencil, currentAccent, "ערוך איש קשר", 48, 13,
+                            v -> showEditContactDialog(contact, allContacts.indexOf(contact)));
+                    topRow.addView(btnEdit);
 
-                int danger = dark ? Color.parseColor("#F87171") : Color.parseColor("#DC2626");
-                ImageButton btnDel = ThemeHelper.createBorderlessSvgButton(
-                        activity, R.drawable.ic_delete, danger, "מחק איש קשר", 34, 7,
-                        v -> confirmDeleteContact(contact));
-                topRow.addView(btnDel);
+                    int danger = dark ? Color.parseColor("#F87171") : Color.parseColor("#DC2626");
+                    ImageButton btnDel = ThemeHelper.createBorderlessSvgButton(
+                            activity, R.drawable.ic_delete, danger, "מחק איש קשר", 48, 13,
+                            v -> confirmDeleteContact(contact));
+                    topRow.addView(btnDel);
+                }
 
                 rootCard.addView(topRow);
 
@@ -1338,11 +1576,18 @@ public class ContactsViewerController {
                 }
                 tvVal.setTextColor(currentTextPrimary);
                 tvVal.setTextSize(ThemeHelper.spScaled(activity, 13.5f));
-                tvVal.setOnClickListener(onMainClick);
+                tvVal.setOnClickListener(v -> {
+                    if (multiSelect.isActive()) {
+                        rootCard.performClick();
+                    } else if (onMainClick != null) {
+                        onMainClick.onClick(v);
+                    }
+                });
                 row.addView(tvVal, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
                 ImageButton btnCopy = ThemeHelper.createBorderlessSvgButton(
-                        activity, R.drawable.ic_copy, currentTextSecondary, "העתק", 30, 6, onCopyClick);
+                        activity, R.drawable.ic_copy, currentTextSecondary, "העתק", 40, 10, onCopyClick);
+                btnCopy.setVisibility(multiSelect.isActive() ? View.GONE : View.VISIBLE);
                 row.addView(btnCopy);
                 return row;
             }

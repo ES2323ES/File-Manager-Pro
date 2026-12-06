@@ -3,6 +3,8 @@ package com.aishhatorah.filemanagerpro;
 import android.content.Context;
 
 import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -33,7 +35,12 @@ public final class CacheCleanupManager {
     private static final String[] TEMP_DIR_NAMES = {
             "arch_preview",
             "external_open",
-            "open_with"
+            "open_with",
+            "vcf_import",
+            "shared_apks",
+            "pkg_stage",
+            "diag_logs",
+            "share_tmp"
     };
 
     private static final String[] TEMP_FILE_PREFIXES = {
@@ -112,7 +119,7 @@ public final class CacheCleanupManager {
                 if (parent != null && !parent.getCanonicalPath().equals(archPath)) {
                     String[] rem = parent.list();
                     if (rem == null || rem.length == 0) {
-                        parent.delete();
+                        Files.deleteIfExists(parent.toPath());
                     }
                 }
                 return;
@@ -156,8 +163,16 @@ public final class CacheCleanupManager {
 
     public static void cleanupDownloadedApkUpdates(Context context, String currentVersionName) {
         if (context == null) return;
-        cleanupApksInDir(context.getCacheDir(), currentVersionName);
-        cleanupApksInDir(context.getExternalCacheDir(), currentVersionName);
+        File internal = context.getCacheDir();
+        File external = context.getExternalCacheDir();
+        cleanupApksInDir(internal, currentVersionName);
+        cleanupApksInDir(external, currentVersionName);
+        if (internal != null) {
+            cleanupApksInDir(new File(internal, ShareUriHelper.SUBDIR_UPDATES), currentVersionName);
+        }
+        if (external != null) {
+            cleanupApksInDir(new File(external, ShareUriHelper.SUBDIR_UPDATES), currentVersionName);
+        }
     }
 
     private static void cleanupApksInDir(File dir, String currentVersionName) {
@@ -173,7 +188,10 @@ public final class CacheCleanupManager {
                 boolean obsolete = currentVersionName != null && !currentVersionName.isEmpty()
                         && UpdateChecker.compareSemver(ver, currentVersionName) <= 0;
                 if (obsolete || (now - f.lastModified()) > APK_CACHE_TTL_MS) {
-                    f.delete();
+                    try {
+                        Files.deleteIfExists(f.toPath());
+                    } catch (IOException ignored) {
+                    }
                 }
             }
         }
@@ -223,7 +241,10 @@ public final class CacheCleanupManager {
                     } else if (f.isFile() && name.startsWith("FileManagerPro-")
                             && name.toLowerCase(Locale.ROOT).endsWith(".apk")
                             && f.lastModified() <= apkCutoff) {
-                        f.delete();
+                        try {
+                            Files.deleteIfExists(f.toPath());
+                        } catch (IOException ignored) {
+                        }
                     }
                 }
             }
@@ -247,8 +268,11 @@ public final class CacheCleanupManager {
         for (File f : allFiles) {
             if (totalBytes <= maxTotalBytes) break;
             long len = f.length();
-            if (f.delete()) {
-                totalBytes -= len;
+            try {
+                if (Files.deleteIfExists(f.toPath())) {
+                    totalBytes -= len;
+                }
+            } catch (IOException ignored) {
             }
         }
         for (File root : roots) {
@@ -272,10 +296,16 @@ public final class CacheCleanupManager {
                 deleteOlderThan(child, cutoffMs);
                 String[] rem = child.list();
                 if (rem == null || rem.length == 0) {
-                    child.delete();
+                    try {
+                        Files.deleteIfExists(child.toPath());
+                    } catch (IOException ignored) {
+                    }
                 }
             } else if (child.lastModified() <= cutoffMs) {
-                child.delete();
+                try {
+                    Files.deleteIfExists(child.toPath());
+                } catch (IOException ignored) {
+                }
             }
         }
     }
@@ -307,7 +337,10 @@ public final class CacheCleanupManager {
         if (deleteSelf) {
             String[] after = dir.list();
             if (after == null || after.length == 0) {
-                dir.delete();
+                try {
+                    Files.deleteIfExists(dir.toPath());
+                } catch (IOException ignored) {
+                }
             }
         }
     }
@@ -331,7 +364,10 @@ public final class CacheCleanupManager {
                 }
             }
         }
-        f.delete();
+        try {
+            Files.deleteIfExists(f.toPath());
+        } catch (IOException ignored) {
+        }
     }
 
     private static boolean samePath(File a, File b) {

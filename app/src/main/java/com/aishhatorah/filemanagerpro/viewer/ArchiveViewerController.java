@@ -41,6 +41,7 @@ import com.aishhatorah.filemanagerpro.ThemedDialogHelper;
 
 import java.io.File;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 
@@ -51,11 +52,37 @@ public class ArchiveViewerController {
 
     private final AppCompatActivity activity;
     private final ViewerHost host;
-    private String archivePassword = "";
+    private char[] archivePassword = new char[0];
 
     public ArchiveViewerController(ViewerHost host) {
         this.host = host;
         this.activity = host.getActivity();
+    }
+
+    public void destroy() {
+        clearArchivePassword();
+    }
+
+    private boolean hasArchivePassword() {
+        return archivePassword != null && archivePassword.length > 0;
+    }
+
+    private String getArchivePasswordSnapshot() {
+        return archivePassword == null || archivePassword.length == 0 ? "" : new String(archivePassword);
+    }
+
+    private void setArchivePassword(String pwd) {
+        clearArchivePassword();
+        if (pwd != null && !pwd.isEmpty()) {
+            archivePassword = pwd.toCharArray();
+        }
+    }
+
+    private void clearArchivePassword() {
+        if (archivePassword != null && archivePassword.length > 0) {
+            Arrays.fill(archivePassword, '\0');
+        }
+        archivePassword = new char[0];
     }
 
     public void render(LinearLayout hostContainer, int cardColor, int textPrimary, int textSecondary, int accent, int theme) {
@@ -322,7 +349,7 @@ public class ArchiveViewerController {
 
         reloadArchive[0] = () -> host.getExecutor().execute(() -> {
             try {
-                List<ArchiveUtils.ArchiveEntryInfo> fetched = ArchiveUtils.listArchiveEntries(targetFile, archivePassword);
+                List<ArchiveUtils.ArchiveEntryInfo> fetched = ArchiveUtils.listArchiveEntries(targetFile, getArchivePasswordSnapshot());
                 boolean needsPwd = ArchiveUtils.archiveRequiresPassword(targetFile);
                 host.getUiHandler().post(() -> {
                     allEntries.clear();
@@ -344,7 +371,7 @@ public class ArchiveViewerController {
         reloadArchive[0].run();
 
         btnExtract.setOnClickListener(v -> {
-            if (ArchiveUtils.archiveRequiresPassword(targetFile) && archivePassword.isEmpty()) {
+            if (ArchiveUtils.archiveRequiresPassword(targetFile) && !hasArchivePassword()) {
                 promptArchivePassword(() -> showFullExtractConfirmation(targetFile, allEntries, btnExtract));
             } else {
                 showFullExtractConfirmation(targetFile, allEntries, btnExtract);
@@ -353,7 +380,7 @@ public class ArchiveViewerController {
     }
 
     private void runSingleNodeExtraction(File targetFile, ArchiveUtils.ArchiveTreeNode node) {
-        if ((node.encrypted || ArchiveUtils.archiveRequiresPassword(targetFile)) && archivePassword.isEmpty()) {
+        if ((node.encrypted || ArchiveUtils.archiveRequiresPassword(targetFile)) && !hasArchivePassword()) {
             promptArchivePassword(() -> runSingleNodeExtraction(targetFile, node));
             return;
         }
@@ -398,14 +425,14 @@ public class ArchiveViewerController {
                     outDisplayName = uniqueTarget.getName();
                     if (!node.directory) {
                         createdTarget = uniqueTarget;
-                        ArchiveUtils.extractEntryToFile(targetFile, node.fullPath, archivePassword, uniqueTarget);
+                        ArchiveUtils.extractEntryToFile(targetFile, node.fullPath, getArchivePasswordSnapshot(), uniqueTarget);
                         count = 1;
                     } else {
                         stagingDir = new File(destDir, ".tmp_extract_" + System.currentTimeMillis());
                         //noinspection ResultOfMethodCallIgnored
                         stagingDir.mkdirs();
                         count = ArchiveUtils.extractSingleOrFolder(
-                                targetFile, node.fullPath, true, stagingDir, archivePassword,
+                                targetFile, node.fullPath, true, stagingDir, getArchivePasswordSnapshot(),
                                 (itemName, done, total) -> progress.updateCounts(itemName, done, total, uniqueTarget.getName()));
                         File stagedChild = new File(stagingDir, cleanLeaf);
                         if (stagedChild.exists()) {
@@ -421,12 +448,12 @@ public class ArchiveViewerController {
                 } else if (!node.directory) {
                     File directOut = new File(destDir, cleanLeaf);
                     createdTarget = directOut;
-                    ArchiveUtils.extractEntryToFile(targetFile, node.fullPath, archivePassword, directOut);
+                    ArchiveUtils.extractEntryToFile(targetFile, node.fullPath, getArchivePasswordSnapshot(), directOut);
                     count = 1;
                 } else {
                     createdTarget = new File(destDir, cleanLeaf);
                     count = ArchiveUtils.extractSingleOrFolder(
-                            targetFile, node.fullPath, true, destDir, archivePassword,
+                            targetFile, node.fullPath, true, destDir, getArchivePasswordSnapshot(),
                             (itemName, done, total) -> progress.updateCounts(itemName, done, total, cleanLeaf),
                             (existing, isDir) -> FileConflictDialogHelper.promptSync(activity, existing, isDir, true, innerState));
                 }
@@ -448,7 +475,7 @@ public class ArchiveViewerController {
                     String msg = e.getMessage() != null ? e.getMessage() : "";
                     host.getUiHandler().post(() -> {
                         if (msg.contains("סיסמ")) {
-                            archivePassword = "";
+                            clearArchivePassword();
                             Toast.makeText(activity, msg, Toast.LENGTH_SHORT).show();
                             promptArchivePassword(() -> runSingleNodeExtraction(targetFile, node));
                         } else {
@@ -466,10 +493,10 @@ public class ArchiveViewerController {
         EditText et = new EditText(activity);
         et.setHint("הזן סיסמת ארכיון...");
         et.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        et.setText(archivePassword);
+        et.setText(getArchivePasswordSnapshot());
         ThemedDialogHelper.showCustomDialog(activity, "ארכיון מוגן בסיסמה",
                 "הזן את הסיסמה לפתיחה ועריכה:", et, "אישור", () -> {
-                    archivePassword = et.getText() != null ? et.getText().toString() : "";
+                    setArchivePassword(et.getText() != null ? et.getText().toString() : "");
                     if (onEntered != null) onEntered.run();
                 }, "ביטול", null, false);
     }
@@ -574,7 +601,7 @@ public class ArchiveViewerController {
 
         if (fileCount <= 0) {
             host.getExecutor().execute(() -> {
-                int computed = ArchiveUtils.countExtractableFiles(targetFile, archivePassword);
+                int computed = ArchiveUtils.countExtractableFiles(targetFile, getArchivePasswordSnapshot());
                 host.getUiHandler().post(() -> {
                     if (confirmDialog.isShowing()) {
                         tvCount.setText(computed > 0
@@ -611,7 +638,7 @@ public class ArchiveViewerController {
                 activity, "חילוץ ארכיון", targetFile.getName(), true);
         host.getExecutor().execute(() -> {
             try (OperationProgressHelper.ThreadScope ignored = progress.bindWorkerThread()) {
-                int count = ArchiveUtils.extractArchive(targetFile, outDir, archivePassword,
+                int count = ArchiveUtils.extractArchive(targetFile, outDir, getArchivePasswordSnapshot(),
                         (itemName, done, total) -> progress.updateCounts(itemName, done, total, outDir.getName()),
                         (existing, isDir) -> FileConflictDialogHelper.promptSync(activity, existing, isDir, true, innerState));
                 host.getUiHandler().post(() -> {
@@ -634,7 +661,7 @@ public class ArchiveViewerController {
                     host.getUiHandler().post(() -> {
                         btnExtract.setEnabled(true);
                         if (msg.contains("סיסמ")) {
-                            archivePassword = "";
+                            clearArchivePassword();
                             Toast.makeText(activity, msg, Toast.LENGTH_SHORT).show();
                             promptArchivePassword(() -> showFullExtractConfirmation(targetFile, null, btnExtract));
                         } else {
@@ -649,7 +676,7 @@ public class ArchiveViewerController {
     }
 
     private void openArchiveEntry(File targetFile, ArchiveUtils.ArchiveEntryInfo item, Runnable retryAfterPwd) {
-        if (item.encrypted && archivePassword.isEmpty() && retryAfterPwd != null) {
+        if (item.encrypted && !hasArchivePassword() && retryAfterPwd != null) {
             promptArchivePassword(retryAfterPwd);
             return;
         }
@@ -660,7 +687,7 @@ public class ArchiveViewerController {
             Intent ci = new Intent(activity, CodeEditorActivity.class);
             ci.putExtra(CodeEditorActivity.EXTRA_ARCHIVE_PATH, targetFile.getAbsolutePath());
             ci.putExtra(CodeEditorActivity.EXTRA_ARCHIVE_ENTRY, item.name);
-            ci.putExtra(CodeEditorActivity.EXTRA_ARCHIVE_PASSWORD, archivePassword);
+            ci.putExtra(CodeEditorActivity.EXTRA_ARCHIVE_PASSWORD, getArchivePasswordSnapshot());
             activity.startActivity(ci);
             return;
         }
@@ -673,13 +700,13 @@ public class ArchiveViewerController {
                 String cleanLeaf = new File(item.name).getName();
                 if (cleanLeaf.isEmpty()) cleanLeaf = "entry_" + System.currentTimeMillis();
                 File tmp = new File(previewDir, cleanLeaf);
-                ArchiveUtils.extractEntryToFile(targetFile, item.name, archivePassword, tmp);
+                ArchiveUtils.extractEntryToFile(targetFile, item.name, getArchivePasswordSnapshot(), tmp);
                 host.getUiHandler().post(() -> FileOpenWithHelper.tryOpenByDefaultOrBuiltin(activity, tmp));
             } catch (Exception e) {
                 String msg = e.getMessage() != null ? e.getMessage() : "";
                 host.getUiHandler().post(() -> {
                     if (msg.contains("סיסמ")) {
-                        archivePassword = "";
+                        clearArchivePassword();
                         Toast.makeText(activity, msg, Toast.LENGTH_SHORT).show();
                         promptArchivePassword(() -> openArchiveEntry(targetFile, item, retryAfterPwd));
                     } else {

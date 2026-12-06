@@ -26,13 +26,14 @@ import android.widget.HorizontalScrollView;
 import android.widget.ImageButton;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
-import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.FileProvider;
+
+import com.google.android.material.materialswitch.MaterialSwitch;
 
 import java.io.File;
 import java.nio.ByteBuffer;
@@ -280,9 +281,8 @@ public class ProVideoEditorActivity extends AppCompatActivity {
         tvMute.setTypeface(Typeface.DEFAULT_BOLD);
         muteRow.addView(tvMute, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        Switch swMute = new Switch(this);
+        MaterialSwitch swMute = ThemeHelper.createThemedSwitch(this, theme);
         swMute.setChecked(false);
-        ThemeHelper.applySwitchTint(this, swMute, theme);
         swMute.setOnCheckedChangeListener((btn, checked) -> {
             muteAudio = checked;
             if (previewPlayer != null) {
@@ -303,12 +303,14 @@ public class ProVideoEditorActivity extends AppCompatActivity {
         btnShareOutput.setOnClickListener(v -> {
             if (lastExportedFile != null && lastExportedFile.exists()) {
                 try {
-                    Uri uri = FileProvider.getUriForFile(this, getPackageName() + ".fileprovider", lastExportedFile);
+                    Uri uri = ShareUriHelper.getUriForAllowedFile(this, lastExportedFile);
                     Intent share = new Intent(Intent.ACTION_SEND);
                     share.setType(lastExportedFile.getName().endsWith(".gif") ? "image/gif" : "video/*");
                     share.putExtra(Intent.EXTRA_STREAM, uri);
                     share.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
                     startActivity(Intent.createChooser(share, "שיתוף קובץ ערוך"));
+                } catch (IllegalArgumentException scopeEx) {
+                    ShareUriHelper.notifyShareUnavailable(this);
                 } catch (Exception e) {
                     Toast.makeText(this, "שגיאה בשיתוף: " + e.getMessage(), Toast.LENGTH_SHORT).show();
                 }

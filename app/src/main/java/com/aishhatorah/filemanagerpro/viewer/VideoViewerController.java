@@ -1469,18 +1469,24 @@ public class VideoViewerController {
             boolean isMpegTs = forceTsExtractor
                     || MpegTsNormalizer.isLikelyMpegTsName(nextFile.getName())
                     || MpegTsNormalizer.detectTsLayoutCached(nextFile).packetStride > 0;
+            boolean useMtsWorkaround = isMpegTs && PrefsManager.isMtsWorkaroundEnabled(activity);
 
-            ExtractorsFactory extractorsFactory = SeekableTsExtractor.createExtractorsFactory(isMpegTs, () -> {
-                if (knownVideoDurationMs > 0) return knownVideoDurationMs;
-                long tsDur = MpegTsNormalizer.extractTsDurationMs(nextFile);
-                if (tsDur > 0L) {
-                    knownVideoDurationMs = (int) Math.min(Integer.MAX_VALUE, tsDur);
-                }
-                return tsDur;
-            });
+            ExtractorsFactory extractorsFactory = useMtsWorkaround
+                    ? SeekableTsExtractor.createExtractorsFactory(true, () -> {
+                        if (knownVideoDurationMs > 0) return knownVideoDurationMs;
+                        long tsDur = MpegTsNormalizer.extractTsDurationMs(nextFile);
+                        if (tsDur > 0L) {
+                            knownVideoDurationMs = (int) Math.min(Integer.MAX_VALUE, tsDur);
+                        }
+                        return tsDur;
+                    })
+                    : new androidx.media3.extractor.DefaultExtractorsFactory();
+            androidx.media3.datasource.DataSource.Factory dsFactory = useMtsWorkaround
+                    ? new NormalizedTsExoDataSource.Factory(activity)
+                    : new androidx.media3.datasource.DefaultDataSource.Factory(activity);
 
             DefaultMediaSourceFactory mediaSourceFactory = new DefaultMediaSourceFactory(
-                    new NormalizedTsExoDataSource.Factory(activity), extractorsFactory);
+                    dsFactory, extractorsFactory);
 
             DefaultRenderersFactory renderersFactory = new DefaultRenderersFactory(activity)
                     .setEnableDecoderFallback(true);
