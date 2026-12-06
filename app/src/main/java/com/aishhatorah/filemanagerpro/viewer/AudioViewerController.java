@@ -1039,6 +1039,8 @@ public class AudioViewerController {
             pBg.setColor(ColorUtils.setAlphaComponent(accent, dark ? 30 : 18));
             pBg.setStroke(Math.max(1, dp(1)), ColorUtils.setAlphaComponent(accent, 95));
             presetBtn.setBackground(pBg);
+            presetBtn.setClickable(true);
+            presetBtn.setFocusable(true);
 
             ImageView ivTune = new ImageView(activity);
             ivTune.setImageResource(R.drawable.ic_equalizer);
@@ -1120,7 +1122,9 @@ public class AudioViewerController {
                         mgr.setEqBandLevel(bandIdx, level);
                         tvDb.setText(formatEqDb(level));
                         if (presetChipRef[0] != null) {
-                            presetChipRef[0].setText("פרופיל אקולייזר: מותאם אישית");
+                            presetChipRef[0].setText(activity.getString(
+                                    R.string.audio_eq_profile_prefix,
+                                    activity.getString(R.string.audio_eq_custom_label)));
                         }
                     }
                 }

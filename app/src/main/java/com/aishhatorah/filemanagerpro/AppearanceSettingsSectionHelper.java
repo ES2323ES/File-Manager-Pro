@@ -342,6 +342,7 @@ public final class AppearanceSettingsSectionHelper {
         LinearLayout glassRow = new LinearLayout(activity);
         glassRow.setOrientation(LinearLayout.HORIZONTAL);
         glassRow.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        glassRow.setBaselineAligned(false);
         glassRow.setWeightSum(3f);
         int curGlassLevel = PrefsManager.getGlassOpacityLevel(activity);
         int[] glassLevels = {
@@ -354,15 +355,20 @@ public final class AppearanceSettingsSectionHelper {
                 R.string.setting_glass_opacity_balanced,
                 R.string.setting_glass_opacity_opaque
         };
+        int equalMinH = dp(activity, 52);
         for (int i = 0; i < 3; i++) {
             final int gLvl = glassLevels[i];
             boolean activeLvl = curGlassLevel == gLvl;
             Button btnLvl = ThemedDialogHelper.createThemedButton(
                     activity, activity.getString(glassLabels[i]), theme, activeLvl, false);
             btnLvl.setTextSize(ThemeHelper.spScaled(activity, 12f));
-            btnLvl.setMinimumHeight(dp(activity, 48));
+            btnLvl.setMinHeight(equalMinH);
+            btnLvl.setMinimumHeight(equalMinH);
+            btnLvl.setGravity(Gravity.CENTER);
+            btnLvl.setMaxLines(2);
+            btnLvl.setPadding(dp(activity, 6), dp(activity, 6), dp(activity, 6), dp(activity, 6));
             LinearLayout.LayoutParams gLp = new LinearLayout.LayoutParams(
-                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                    0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
             if (i < 2) gLp.setMarginEnd(dp(activity, 6));
             btnLvl.setLayoutParams(gLp);
             btnLvl.setOnClickListener(v -> {
