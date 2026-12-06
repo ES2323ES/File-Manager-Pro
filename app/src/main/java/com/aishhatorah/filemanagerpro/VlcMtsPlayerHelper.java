@@ -1,6 +1,7 @@
 package com.aishhatorah.filemanagerpro;
 
 import android.content.Context;
+import android.graphics.SurfaceTexture;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.Surface;
@@ -36,6 +37,7 @@ public final class VlcMtsPlayerHelper {
     private File currentFile;
 
     private Surface attachedSurface;
+    private SurfaceTexture attachedSurfaceTexture;
     private int attachedWidth = 0;
     private int attachedHeight = 0;
     private boolean voutAttached = false;
@@ -51,6 +53,8 @@ public final class VlcMtsPlayerHelper {
     private boolean muted = false;
     private boolean looping = false;
     private boolean usingHwDecoder = true;
+    private boolean usingNoDirectRender = false;
+    private boolean directRenderFallbackAttempted = false;
     private boolean swFallbackAttempted = false;
     private boolean pendingLoadAfterAttach = false;
     private boolean pendingAutoPlayAfterAttach = false;
@@ -58,6 +62,12 @@ public final class VlcMtsPlayerHelper {
     private float playbackSpeed = 1.0f;
     private int cachedDurationMs = 0;
     private int lastTimeMs = 0;
+
+    private int preProbedW = 0;
+    private int preProbedH = 0;
+    private float preProbedSar = 1.0f;
+    private boolean preProbedInterlaced = false;
+    private boolean streamInterlaced = false;
 
     private int knownVideoW = 0;
     private int knownVideoH = 0;
@@ -84,15 +94,7 @@ public final class VlcMtsPlayerHelper {
         public void run() {
             if (released || mediaPlayer == null || currentFile == null) return;
             if (realFrameRendered || pendingPausedFirstFrame || pausedAtInitialFrame) return;
-            if (usingHwDecoder && !swFallbackAttempted) {
-                swFallbackAttempted = true;
-                long resumePos = Math.max(0L, lastTimeMs);
-                loadInternal(currentFile, true, muted, false, resumePos);
-            } else {
-                if (callback != null) {
-                    callback.onError();
-                }
-            }
+            triggerDecoderFallback(false);
         }
     };
 
@@ -111,15 +113,47 @@ public final class VlcMtsPlayerHelper {
         };
         ArrayList<String> options = new ArrayList<>();
         options.add("--file-caching=500");
-        options.add("--deinterlace=0");
+        options.add("--android-display-chroma=RV32");
+        options.add("--deinterlace=-1");
+        options.add("--deinterlace-mode=yadif");
+        options.add("--swscale-mode=2");
+        options.add("--avcodec-skiploopfilter=0");
+        options.add("--avcodec-threads=0");
         options.add("--no-video-title-show");
         this.libVLC = new LibVLC(context.getApplicationContext(), options);
         this.mediaPlayer = new MediaPlayer(this.libVLC);
         this.mediaPlayer.setEventListener(this::handleVlcEvent);
     }
 
+    public void preApplyVideoGeometry(int width, int height, float sar, boolean interlaced) {
+        if (released) return;
+        this.streamInterlaced = interlaced;
+        this.preProbedInterlaced = interlaced;
+        if (width > 0 && height > 0) {
+            float safeSar = (sar > 0.05f && !Float.isNaN(sar) && !Float.isInfinite(sar)) ? sar : 1.0f;
+            this.preProbedW = width;
+            this.preProbedH = height;
+            this.preProbedSar = safeSar;
+            this.knownVideoW = width;
+            this.knownVideoH = height;
+            this.knownSar = safeSar;
+            applyMatchedWindowSize(true);
+        }
+    }
+
+    public void setStreamInterlacedHint(boolean interlaced) {
+        if (released) return;
+        this.streamInterlaced = interlaced;
+        this.preProbedInterlaced = interlaced;
+    }
+
     public void attachSurface(Surface surface, int width, int height) {
+        attachSurfaceTexture(surface == this.attachedSurface ? this.attachedSurfaceTexture : null, surface, width, height);
+    }
+
+    public void attachSurfaceTexture(SurfaceTexture surfaceTexture, Surface surface, int width, int height) {
         if (released || mediaPlayer == null) return;
+        this.attachedSurfaceTexture = surfaceTexture;
         this.attachedSurface = surface;
         if (width > 0) this.attachedWidth = width;
         if (height > 0) this.attachedHeight = height;
@@ -135,17 +169,19 @@ public final class VlcMtsPlayerHelper {
         if (surface != null && surface.isValid()) {
             lastAppliedWinW = 0;
             lastAppliedWinH = 0;
+            applyMatchedWindowSizeLocked(vout, true, false);
             vout.setVideoSurface(surface, null);
-            applyMatchedWindowSizeLocked(vout);
+            applyMatchedWindowSizeLocked(vout, true, true);
             vout.attachViews(layoutListener);
             voutAttached = true;
             if (pendingLoadAfterAttach && currentFile != null) {
                 File fileToLoad = currentFile;
                 boolean autoStart = pendingAutoPlayAfterAttach;
                 boolean useHw = usingHwDecoder;
+                boolean noDr = usingNoDirectRender;
                 long resumeMs = Math.max(0L, pendingSeekAfterReloadMs);
                 pendingLoadAfterAttach = false;
-                loadInternal(fileToLoad, autoStart, muted, useHw, resumeMs);
+                loadInternal(fileToLoad, autoStart, muted, useHw, noDr, resumeMs);
             }
         }
     }
@@ -153,11 +189,12 @@ public final class VlcMtsPlayerHelper {
     public void updateWindowSize(int width, int height) {
         if (width > 0) this.attachedWidth = width;
         if (height > 0) this.attachedHeight = height;
-        applyMatchedWindowSize();
+        applyMatchedWindowSize(true);
     }
 
     public void detachSurface() {
         this.attachedSurface = null;
+        this.attachedSurfaceTexture = null;
         this.lastAppliedWinW = 0;
         this.lastAppliedWinH = 0;
         if (mediaPlayer != null && voutAttached) {
@@ -170,39 +207,63 @@ public final class VlcMtsPlayerHelper {
     }
 
     private void applyMatchedWindowSize() {
-        if (released || mediaPlayer == null || !voutAttached) return;
+        applyMatchedWindowSize(false);
+    }
+
+    private void applyMatchedWindowSize(boolean forceBufferSync) {
+        if (released || mediaPlayer == null) return;
         try {
-            applyMatchedWindowSizeLocked(mediaPlayer.getVLCVout());
+            applyMatchedWindowSizeLocked(mediaPlayer.getVLCVout(), forceBufferSync, voutAttached);
         } catch (Throwable ignored) {
         }
     }
 
-    private void applyMatchedWindowSizeLocked(IVLCVout vout) {
-        if (vout == null || mediaPlayer == null) return;
-        int winW = attachedWidth;
-        int winH = attachedHeight;
-        if (knownVideoW > 0 && knownVideoH > 0) {
-            float safeSar = knownSar > 0.1f ? knownSar : 1.0f;
-            int dispW = Math.max(1, Math.round((float) knownVideoW * safeSar));
-            int dispH = knownVideoH;
+    static int[] computeMatchedBufferSize(int videoW, int videoH, float sar, int viewW, int viewH) {
+        if (videoW > 0 && videoH > 0) {
+            float safeSar = (sar > 0.05f && !Float.isNaN(sar) && !Float.isInfinite(sar)) ? sar : 1.0f;
+            int dispW;
+            int dispH;
+            if (safeSar >= 1.0f) {
+                dispW = Math.max(1, Math.round((float) videoW * safeSar));
+                dispH = videoH;
+            } else {
+                dispW = videoW;
+                dispH = Math.max(1, Math.round((float) videoH / safeSar));
+            }
             int maxDim = Math.max(dispW, dispH);
-            if (maxDim > 2560) {
-                float down = 2560f / (float) maxDim;
+            if (maxDim > 3840) {
+                float down = 3840f / (float) maxDim;
                 dispW = Math.max(1, Math.round((float) dispW * down));
                 dispH = Math.max(1, Math.round((float) dispH * down));
             }
-            winW = dispW;
-            winH = dispH;
+            return new int[]{dispW, dispH};
         }
-        if (winW > 0 && winH > 0 && (winW != lastAppliedWinW || winH != lastAppliedWinH)) {
-            lastAppliedWinW = winW;
-            lastAppliedWinH = winH;
-            try {
-                mediaPlayer.setAspectRatio(null);
-                mediaPlayer.setScale(0f);
-            } catch (Throwable ignored) {
+        return new int[]{Math.max(0, viewW), Math.max(0, viewH)};
+    }
+
+    private void applyMatchedWindowSizeLocked(IVLCVout vout, boolean forceBufferSync, boolean updateVout) {
+        if (mediaPlayer == null) return;
+        int[] target = computeMatchedBufferSize(knownVideoW, knownVideoH, knownSar, attachedWidth, attachedHeight);
+        int winW = target[0];
+        int winH = target[1];
+        if (winW > 0 && winH > 0) {
+            boolean sizeChanged = (winW != lastAppliedWinW || winH != lastAppliedWinH);
+            if (attachedSurfaceTexture != null && (forceBufferSync || sizeChanged)) {
+                try {
+                    attachedSurfaceTexture.setDefaultBufferSize(winW, winH);
+                } catch (Throwable ignored) {
+                }
             }
-            vout.setWindowSize(winW, winH);
+            if (updateVout && vout != null && (forceBufferSync || sizeChanged)) {
+                lastAppliedWinW = winW;
+                lastAppliedWinH = winH;
+                try {
+                    mediaPlayer.setAspectRatio(null);
+                    mediaPlayer.setScale(0f);
+                } catch (Throwable ignored) {
+                }
+                vout.setWindowSize(winW, winH);
+            }
         }
     }
 
@@ -217,7 +278,7 @@ public final class VlcMtsPlayerHelper {
             knownVideoW = width;
             knownVideoH = height;
             knownSar = safeSar;
-            applyMatchedWindowSize();
+            applyMatchedWindowSize(true);
         }
         if (reportedVideoW != knownVideoW || reportedVideoH != knownVideoH
                 || Math.abs(reportedSar - knownSar) > 0.005f) {
@@ -236,12 +297,16 @@ public final class VlcMtsPlayerHelper {
         try {
             IMedia.VideoTrack vtrack = mediaPlayer.getCurrentVideoTrack();
             if (vtrack != null && vtrack.width > 0 && vtrack.height > 0) {
+                boolean rotatedSwap = vtrack.orientation == IMedia.VideoTrack.Orientation.LeftBottom
+                        || vtrack.orientation == IMedia.VideoTrack.Orientation.RightTop;
+                int w = rotatedSwap ? vtrack.height : vtrack.width;
+                int h = rotatedSwap ? vtrack.width : vtrack.height;
                 float vtSar = (vtrack.sarNum > 0 && vtrack.sarDen > 0)
                         ? ((float) vtrack.sarNum / (float) vtrack.sarDen)
                         : 1.0f;
                 if (knownVideoW <= 0 || knownVideoH <= 0
                         || (Math.abs(knownSar - 1.0f) < 0.005f && Math.abs(vtSar - 1.0f) >= 0.005f)) {
-                    syncVideoSize(vtrack.width, vtrack.height, vtSar);
+                    syncVideoSize(w, h, vtSar);
                 }
             }
         } catch (Throwable ignored) {
@@ -265,17 +330,43 @@ public final class VlcMtsPlayerHelper {
     }
 
     public void load(File file, boolean autoPlay, boolean startMuted) {
+        this.directRenderFallbackAttempted = false;
         this.swFallbackAttempted = false;
-        loadInternal(file, autoPlay, startMuted, true, 0L);
+        if (this.currentFile != null && !this.currentFile.equals(file)) {
+            this.preProbedW = 0;
+            this.preProbedH = 0;
+            this.preProbedSar = 1.0f;
+            this.preProbedInterlaced = false;
+            this.streamInterlaced = false;
+        }
+        boolean preferNoDirectRender = streamInterlaced && (preProbedH <= 0 || preProbedH <= 1088);
+        loadInternal(file, autoPlay, startMuted, true, preferNoDirectRender, 0L);
     }
 
-    private void loadInternal(File file, boolean autoPlay, boolean startMuted, boolean hwDecoder, long resumeAtMs) {
+    private void triggerDecoderFallback(boolean preservePausedState) {
+        if (released || mediaPlayer == null || currentFile == null) return;
+        long resumePos = Math.max(0L, lastTimeMs);
+        boolean autoStart = preservePausedState ? !pendingPausedFirstFrame : true;
+        if (usingHwDecoder && usingNoDirectRender && !directRenderFallbackAttempted) {
+            directRenderFallbackAttempted = true;
+            loadInternal(currentFile, autoStart, muted, true, false, resumePos);
+        } else if (usingHwDecoder && !swFallbackAttempted) {
+            swFallbackAttempted = true;
+            loadInternal(currentFile, autoStart, muted, false, false, resumePos);
+        } else if (callback != null) {
+            callback.onError();
+        }
+    }
+
+    private void loadInternal(File file, boolean autoPlay, boolean startMuted,
+                              boolean hwDecoder, boolean disableDirectRender, long resumeAtMs) {
         if (released || mediaPlayer == null || libVLC == null || file == null) return;
         mainHandler.removeCallbacks(pausedFirstFrameTimeoutRunnable);
         mainHandler.removeCallbacks(noFrameWatchdogRunnable);
 
         this.currentFile = file;
         this.usingHwDecoder = hwDecoder;
+        this.usingNoDirectRender = hwDecoder && disableDirectRender;
         this.prepared = false;
         this.hasVout = false;
         this.realFrameRendered = false;
@@ -284,9 +375,10 @@ public final class VlcMtsPlayerHelper {
         this.pausedAtInitialFrame = false;
         this.endReached = false;
         this.muted = startMuted;
-        this.knownVideoW = 0;
-        this.knownVideoH = 0;
-        this.knownSar = 1.0f;
+        this.knownVideoW = preProbedW;
+        this.knownVideoH = preProbedH;
+        this.knownSar = preProbedSar > 0f ? preProbedSar : 1.0f;
+        this.streamInterlaced = preProbedInterlaced;
         this.reportedVideoW = 0;
         this.reportedVideoH = 0;
         this.reportedSar = 1.0f;
@@ -310,16 +402,25 @@ public final class VlcMtsPlayerHelper {
 
         this.pendingLoadAfterAttach = false;
         if (!voutAttached) {
-            attachSurface(attachedSurface, attachedWidth, attachedHeight);
+            attachSurfaceTexture(attachedSurfaceTexture, attachedSurface, attachedWidth, attachedHeight);
+        } else {
+            applyMatchedWindowSize(true);
         }
 
         Media media = new Media(libVLC, file.getAbsolutePath());
         media.setHWDecoderEnabled(hwDecoder, false);
         if (!hwDecoder) {
             media.addOption(":no-hw-dec");
+        } else if (this.usingNoDirectRender) {
+            media.addOption(":no-mediacodec-dr");
         }
         media.addOption(":file-caching=500");
-        media.addOption(":deinterlace=0");
+        media.addOption(":android-display-chroma=RV32");
+        media.addOption(":deinterlace=" + (streamInterlaced ? "1" : "-1"));
+        media.addOption(":deinterlace-mode=yadif");
+        media.addOption(":swscale-mode=2");
+        media.addOption(":avcodec-skiploopfilter=0");
+        media.addOption(":avcodec-threads=0");
         mediaPlayer.setMedia(media);
         media.release();
 
@@ -336,7 +437,8 @@ public final class VlcMtsPlayerHelper {
     private void scheduleNoFrameWatchdog() {
         mainHandler.removeCallbacks(noFrameWatchdogRunnable);
         if (!released && !realFrameRendered && !pendingPausedFirstFrame && !pausedAtInitialFrame) {
-            mainHandler.postDelayed(noFrameWatchdogRunnable, 1850L);
+            long delayMs = usingNoDirectRender ? 1250L : 1850L;
+            mainHandler.postDelayed(noFrameWatchdogRunnable, delayMs);
         }
     }
 
@@ -387,7 +489,7 @@ public final class VlcMtsPlayerHelper {
 
     public void restartFromBeginning() {
         if (released || mediaPlayer == null || libVLC == null || currentFile == null) return;
-        loadInternal(currentFile, true, muted, usingHwDecoder, 0L);
+        loadInternal(currentFile, true, muted, usingHwDecoder, usingNoDirectRender, 0L);
     }
 
     public void seekTo(long positionMs) {
@@ -608,12 +710,7 @@ public final class VlcMtsPlayerHelper {
                 case MediaPlayer.Event.EncounteredError:
                     mainHandler.removeCallbacks(noFrameWatchdogRunnable);
                     mainHandler.removeCallbacks(pausedFirstFrameTimeoutRunnable);
-                    if (usingHwDecoder && !swFallbackAttempted && currentFile != null) {
-                        swFallbackAttempted = true;
-                        loadInternal(currentFile, !pendingPausedFirstFrame, muted, false, Math.max(0L, lastTimeMs));
-                    } else if (callback != null) {
-                        callback.onError();
-                    }
+                    triggerDecoderFallback(true);
                     break;
             }
         });

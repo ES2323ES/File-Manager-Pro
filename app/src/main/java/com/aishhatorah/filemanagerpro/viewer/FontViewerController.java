@@ -163,7 +163,7 @@ public class FontViewerController {
                 {"עברית מלאה", "אבגדהוזחטיךכלםמןנסעףפץצקרשת\nשלום עולם! ניסיון גופן קריא ונעים."},
                 {"English", "The quick brown fox jumps over the lazy dog.\nABCDEFGHIJKLMNOPQRSTUVWXYZ\nabcdefghijklmnopqrstuvwxyz"},
                 {"ספרות וסימנים", "0123456789\n!@#$%^&*()_+-=[]{}|;':\",./<>?"},
-                {"משולב", "File Manager Pro v0.3.8.3\nניהול קבצים חכם 12345 — ABC abc"}
+                {"משולב", "File Manager Pro v0.3.8.4\nניהול קבצים חכם 12345 — ABC abc"}
         };
         for (String[] preset : presets) {
             Button btn = new Button(activity);

@@ -96,6 +96,17 @@ public class ChangelogDialogHelper {
         headerRow.addView(rightTitleGroup, rightLp);
         outer.addView(headerRow);
 
+        // ===================== גירסה 0.3.8.4 =====================
+        SpannableStringBuilder v384 = new SpannableStringBuilder();
+        appendBullet(v384, "תצוגת MTS/M2TS צלולה וברורה בהגדלה, מילוי מסך וזום: ", accent,
+                "זיהוי מוקדם של רזולוציית הווידאו הטבעית (עד 4K UHD), יחס הפיקסלים (SAR כגון 1440x1080) ומבנה Shuttling/Interlaced לפני הצגת הפריים הראשון, סנכרון מדויק של חוצץ התצוגה (SurfaceTexture) לרזולוציה המלאה כדי שהגדלה וזום ישמרו על חדות מקסימלית ללא מריחה או איבוד איכות.", textPrimary);
+        appendBullet(v384, "\n\nמסנן Yadif אוטומטי, עומק צבע מלא 32-Bit ושינוי גודל איכותי: ", accent,
+                "ביטול הנחתת הצבע הפנימית ל-16-Bit ומעבר לעומק צבע מלא RV32, הפעלה אוטומטית של מסנן הסרת הקווים Yadif לסרטוני מצלמה 1080i עם מנגנון גיבוי בטוח למניעת מסך שחור, ושימוש בסינון Bicubic חד בעת זום והגדלה גם בנגן וגם בחותך/עורך הווידאו.", textPrimary);
+
+        addCollapsibleVersionCard(outer, activity, true,
+                "גירסה 0.3.8.4", "הגירסה הנוכחית • תיקון חדות ובהירות מלאה בהגדלת MTS/M2TS, סנכרון חוצץ 4K ו-Yadif",
+                accent, textPrimary, textSecondary, subtleBg, divider, v384);
+
         // ===================== גירסה 0.3.8.3 =====================
         SpannableStringBuilder v385 = new SpannableStringBuilder();
         appendBullet(v385, "מנוע LibVLC מובנה ל-MTS/M2TS, תיקון הגדלה למסך מלא וזום פי 20: ", accent,
@@ -107,8 +118,8 @@ public class ChangelogDialogHelper {
         appendBullet(v385, "\n\nחיתוך תמונות חופשי, חיפוש ממוקד, אבחון וממשק RTL ורוחב מושלם: ", accent,
                 "אחיזת קצוות ופינות לחיתוך חופשי בעורך התמונות, חיפוש המוגבל לתיקייה או לקטגוריה הפעילה, ייצוא יומן אבחון ושגיאות לקובץ, מניעת חיתוך כרטיסים בווילון הבחירה המרובה, סידור ועידון ההגדרות, מסך אודות צף ומודרני, יישור Smart RTL חכם גם לאנגלית והתאמה מלאה למסכים קטנים ולמסכים לרוחב (כולל בקרי רחפן DJI).", textPrimary);
 
-        addCollapsibleVersionCard(outer, activity, true,
-                "גירסה 0.3.8.3", "הגירסה הנוכחית • תיקון הגדלת MTS ו-LibVLC, תצוגת SVG וגופנים, גיבוי ואפליקציות ו-Smart RTL",
+        addCollapsibleVersionCard(outer, activity, false,
+                "גירסה 0.3.8.3", "תיקון הגדלת MTS ו-LibVLC, תצוגת SVG וגופנים, גיבוי ואפליקציות ו-Smart RTL",
                 accent, textPrimary, textSecondary, subtleBg, divider, v385);
 
         // ===================== גירסה 0.3.8.1 =====================

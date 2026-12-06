@@ -470,8 +470,19 @@ public class ProVideoEditorActivity extends AppCompatActivity {
                 }
             });
             vlcPreviewPlayer.setLooping(true);
+            MpegTsNormalizer.TsVideoInfo tsInfo = MpegTsNormalizer.probeTsVideoInfoCached(sourceVideo);
+            if (tsInfo != null && tsInfo.width > 0 && tsInfo.height > 0) {
+                vlcPreviewPlayer.preApplyVideoGeometry(tsInfo.width, tsInfo.height, tsInfo.sar, tsInfo.interlaced);
+                previewVideoWidth = tsInfo.width;
+                previewVideoHeight = tsInfo.height;
+                previewPixelRatio = tsInfo.sar > 0f ? tsInfo.sar : 1.0f;
+            } else if (tsInfo != null && tsInfo.interlaced) {
+                vlcPreviewPlayer.setStreamInterlacedHint(true);
+            }
             if (previewSurface != null) {
-                vlcPreviewPlayer.attachSurface(previewSurface, width, height);
+                SurfaceTexture st = textureView != null ? textureView.getSurfaceTexture() : null;
+                vlcPreviewPlayer.attachSurfaceTexture(st, previewSurface, width, height);
+                updatePreviewTransform();
             }
             vlcPreviewPlayer.load(sourceVideo, true, muteAudio);
 

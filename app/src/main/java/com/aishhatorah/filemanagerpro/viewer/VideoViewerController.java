@@ -682,7 +682,7 @@ public class VideoViewerController {
                 activeVideoSurface = new Surface(surface);
                 hasAppliedVideoMatrix = false;
                 if (vlcPlayer != null) {
-                    vlcPlayer.attachSurface(activeVideoSurface, width, height);
+                    vlcPlayer.attachSurfaceTexture(surface, activeVideoSurface, width, height);
                     updateVideoAspectRatioMatrix();
                 } else if (exoPlayer != null) {
                     exoPlayer.setVideoSurface(activeVideoSurface);
@@ -1478,10 +1478,26 @@ public class VideoViewerController {
                 }
             });
 
+            MpegTsNormalizer.TsVideoInfo tsInfo = MpegTsNormalizer.probeTsVideoInfoCached(nextFile);
+            if (tsInfo != null && tsInfo.width > 0 && tsInfo.height > 0) {
+                vlcPlayer.preApplyVideoGeometry(tsInfo.width, tsInfo.height, tsInfo.sar, tsInfo.interlaced);
+                currentVideoRotationDegrees = 0;
+                currentVideoWidth = tsInfo.width;
+                currentVideoHeight = tsInfo.height;
+                currentVideoPixelRatio = tsInfo.sar > 0f ? tsInfo.sar : 1.0f;
+            } else if (tsInfo != null && tsInfo.interlaced) {
+                vlcPlayer.setStreamInterlacedHint(true);
+            }
+
             if (activeVideoSurface != null) {
                 int w = videoTextureView != null ? videoTextureView.getWidth() : 0;
                 int h = videoTextureView != null ? videoTextureView.getHeight() : 0;
-                vlcPlayer.attachSurface(activeVideoSurface, w, h);
+                SurfaceTexture st = videoTextureView != null ? videoTextureView.getSurfaceTexture() : null;
+                vlcPlayer.attachSurfaceTexture(st, activeVideoSurface, w, h);
+                if (currentVideoWidth > 0 && currentVideoHeight > 0) {
+                    hasAppliedVideoMatrix = false;
+                    updateVideoAspectRatioMatrix();
+                }
             }
             evaluateVideoDeviceSilence(false);
             boolean autoStart = !suppressNextVideoAutoPlay;

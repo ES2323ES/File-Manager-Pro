@@ -184,7 +184,7 @@ public class VideoCutterActivity extends AppCompatActivity {
             public void onSurfaceTextureAvailable(@NonNull SurfaceTexture surface, int width, int height) {
                 previewSurface = new Surface(surface);
                 if (vlcPreviewPlayer != null) {
-                    vlcPreviewPlayer.attachSurface(previewSurface, width, height);
+                    vlcPreviewPlayer.attachSurfaceTexture(surface, previewSurface, width, height);
                     updatePreviewTransform();
                 } else if (previewPlayer != null) {
                     previewPlayer.setVideoSurface(previewSurface);
@@ -637,8 +637,19 @@ public class VideoCutterActivity extends AppCompatActivity {
                 }
             });
             vlcPreviewPlayer.setLooping(true);
+            MpegTsNormalizer.TsVideoInfo tsInfo = MpegTsNormalizer.probeTsVideoInfoCached(resolvedSourceFile);
+            if (tsInfo != null && tsInfo.width > 0 && tsInfo.height > 0) {
+                vlcPreviewPlayer.preApplyVideoGeometry(tsInfo.width, tsInfo.height, tsInfo.sar, tsInfo.interlaced);
+                previewVideoWidth = tsInfo.width;
+                previewVideoHeight = tsInfo.height;
+                previewPixelRatio = tsInfo.sar > 0f ? tsInfo.sar : 1.0f;
+            } else if (tsInfo != null && tsInfo.interlaced) {
+                vlcPreviewPlayer.setStreamInterlacedHint(true);
+            }
             if (previewSurface != null && previewTextureView != null) {
-                vlcPreviewPlayer.attachSurface(previewSurface, previewTextureView.getWidth(), previewTextureView.getHeight());
+                vlcPreviewPlayer.attachSurfaceTexture(previewTextureView.getSurfaceTexture(),
+                        previewSurface, previewTextureView.getWidth(), previewTextureView.getHeight());
+                updatePreviewTransform();
             }
             vlcPreviewPlayer.load(resolvedSourceFile, true, false);
         } catch (Throwable ignored) {

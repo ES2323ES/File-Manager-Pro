@@ -640,4 +640,492 @@ public final class MpegTsNormalizer {
         }
         return null;
     }
+
+    public static final class TsVideoInfo {
+        public final int width;
+        public final int height;
+        public final float sar;
+        public final boolean interlaced;
+        public final String codec;
+
+        public TsVideoInfo(int width, int height, float sar, boolean interlaced, String codec) {
+            this.width = width;
+            this.height = height;
+            this.sar = (sar > 0.05f && !Float.isNaN(sar) && !Float.isInfinite(sar)) ? sar : 1.0f;
+            this.interlaced = interlaced;
+            this.codec = codec;
+        }
+    }
+
+    private static final Map<String, TsVideoInfo> VIDEO_INFO_CACHE =
+            new LinkedHashMap<String, TsVideoInfo>(16, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<String, TsVideoInfo> eldest) {
+                    return size() > 16;
+                }
+            };
+
+    public static TsVideoInfo probeTsVideoInfoCached(File file) {
+        if (file == null || !file.isFile()) return null;
+        String key = file.getAbsolutePath() + "|" + file.length() + "|" + file.lastModified();
+        synchronized (VIDEO_INFO_CACHE) {
+            if (VIDEO_INFO_CACHE.containsKey(key)) {
+                return VIDEO_INFO_CACHE.get(key);
+            }
+        }
+        TsVideoInfo probed = probeTsVideoInfo(file);
+        synchronized (VIDEO_INFO_CACHE) {
+            VIDEO_INFO_CACHE.put(key, probed);
+        }
+        return probed;
+    }
+
+    public static TsVideoInfo probeTsVideoInfo(File file) {
+        if (file == null || !file.isFile()) return null;
+        TsFormatInfo info = detectTsLayoutCached(file);
+        if (info.packetStride <= 0 || info.packetCount < 2L) {
+            return null;
+        }
+        int stride = info.packetStride;
+        long maxBytes = Math.min(info.physicalLength - info.syncOffset, 1536L * 1024L);
+        if (maxBytes < TS_PACKET_SIZE) return null;
+
+        byte[] chunk = new byte[(int) maxBytes];
+        int totalRead = 0;
+        try (RandomAccessFile raf = new RandomAccessFile(file, "r")) {
+            raf.seek(info.syncOffset);
+            while (totalRead < chunk.length) {
+                int r = raf.read(chunk, totalRead, chunk.length - totalRead);
+                if (r <= 0) break;
+                totalRead += r;
+            }
+        } catch (Throwable ignored) {
+            return null;
+        }
+        if (totalRead < TS_PACKET_SIZE) return null;
+
+        int pmtPid = -1;
+        int videoPid = -1;
+        int videoStreamType = 0;
+
+        byte[] esBuf = new byte[128 * 1024];
+        int esLen = 0;
+
+        for (int off = 0; off + TS_PACKET_SIZE <= totalRead; off += stride) {
+            if (chunk[off] != TS_SYNC_BYTE) continue;
+            boolean pusi = (chunk[off + 1] & 0x40) != 0;
+            int pid = ((chunk[off + 1] & 0x1F) << 8) | (chunk[off + 2] & 0xFF);
+            int afc = (chunk[off + 3] >> 4) & 0x03;
+            if (afc == 0 || afc == 2) continue;
+
+            int payloadOff = off + 4;
+            if (afc == 3) {
+                int afLen = chunk[payloadOff] & 0xFF;
+                payloadOff += 1 + afLen;
+            }
+            int pktEnd = off + TS_PACKET_SIZE;
+            if (payloadOff >= pktEnd) continue;
+
+            if (pid == 0x0000 && pmtPid < 0 && pusi) {
+                int ptr = chunk[payloadOff] & 0xFF;
+                int sec = payloadOff + 1 + ptr;
+                if (sec + 12 <= pktEnd && (chunk[sec] & 0xFF) == 0x00) {
+                    int secLen = ((chunk[sec + 1] & 0x0F) << 8) | (chunk[sec + 2] & 0xFF);
+                    int secEnd = Math.min(pktEnd, sec + 3 + secLen - 4);
+                    for (int p = sec + 8; p + 4 <= secEnd; p += 4) {
+                        int progNum = ((chunk[p] & 0xFF) << 8) | (chunk[p + 1] & 0xFF);
+                        int candidatePid = ((chunk[p + 2] & 0x1F) << 8) | (chunk[p + 3] & 0xFF);
+                        if (progNum != 0 && candidatePid > 0) {
+                            pmtPid = candidatePid;
+                            break;
+                        }
+                    }
+                }
+            } else if (pmtPid >= 0 && pid == pmtPid && videoPid < 0 && pusi) {
+                int ptr = chunk[payloadOff] & 0xFF;
+                int sec = payloadOff + 1 + ptr;
+                if (sec + 12 <= pktEnd && (chunk[sec] & 0xFF) == 0x02) {
+                    int secLen = ((chunk[sec + 1] & 0x0F) << 8) | (chunk[sec + 2] & 0xFF);
+                    int progInfoLen = ((chunk[sec + 10] & 0x0F) << 8) | (chunk[sec + 11] & 0xFF);
+                    int pos = sec + 12 + progInfoLen;
+                    int secEnd = Math.min(pktEnd, sec + 3 + secLen - 4);
+                    while (pos + 5 <= secEnd) {
+                        int st = chunk[pos] & 0xFF;
+                        int elemPid = ((chunk[pos + 1] & 0x1F) << 8) | (chunk[pos + 2] & 0xFF);
+                        int esInfoLen = ((chunk[pos + 3] & 0x0F) << 8) | (chunk[pos + 4] & 0xFF);
+                        if (st == 0x1B || st == 0x24 || st == 0x01 || st == 0x02 || st == 0x80) {
+                            videoPid = elemPid;
+                            videoStreamType = st;
+                            break;
+                        }
+                        pos += 5 + esInfoLen;
+                    }
+                }
+            }
+
+            if (videoPid < 0 && pusi && payloadOff + 9 <= pktEnd
+                    && chunk[payloadOff] == 0x00 && chunk[payloadOff + 1] == 0x00
+                    && chunk[payloadOff + 2] == 0x01) {
+                int sid = chunk[payloadOff + 3] & 0xFF;
+                if (sid >= 0xE0 && sid <= 0xEF) {
+                    videoPid = pid;
+                }
+            }
+
+            if (pid == videoPid) {
+                int dataStart = payloadOff;
+                if (pusi && dataStart + 9 <= pktEnd
+                        && chunk[dataStart] == 0x00 && chunk[dataStart + 1] == 0x00
+                        && chunk[dataStart + 2] == 0x01) {
+                    int pesSid = chunk[dataStart + 3] & 0xFF;
+                    if (pesSid >= 0xE0 && pesSid <= 0xEF) {
+                        int pesHdrDataLen = chunk[dataStart + 8] & 0xFF;
+                        dataStart += 9 + pesHdrDataLen;
+                    }
+                }
+                if (dataStart < pktEnd) {
+                    int copy = Math.min(pktEnd - dataStart, esBuf.length - esLen);
+                    if (copy > 0) {
+                        System.arraycopy(chunk, dataStart, esBuf, esLen, copy);
+                        esLen += copy;
+                        if (esLen >= 16) {
+                            TsVideoInfo parsed = tryParseElementaryStreamVideoInfo(esBuf, esLen, videoStreamType);
+                            if (parsed != null) {
+                                return parsed;
+                            }
+                        }
+                    }
+                    if (esLen >= esBuf.length) {
+                        break;
+                    }
+                }
+            }
+        }
+        return esLen >= 16 ? tryParseElementaryStreamVideoInfo(esBuf, esLen, videoStreamType) : null;
+    }
+
+    private static TsVideoInfo tryParseElementaryStreamVideoInfo(byte[] es, int len, int streamType) {
+        if (es == null || len < 8) return null;
+        int i = 0;
+        while (i + 4 < len) {
+            if (es[i] == 0 && es[i + 1] == 0 && es[i + 2] == 1) {
+                int nalByte = es[i + 3] & 0xFF;
+                int start = i + 3;
+                int nextStart = findNextStartCode(es, start + 1, len);
+                int nalLen = nextStart - start;
+
+                if (streamType == 0x01 || streamType == 0x02 || streamType == 0x80 || nalByte == 0xB3) {
+                    if (nalByte == 0xB3 && nalLen >= 8) {
+                        return parseMpeg2SequenceHeader(es, start, len);
+                    }
+                }
+                if (streamType == 0x24 || ((streamType == 0) && ((nalByte >> 1) & 0x3F) == 33)) {
+                    if (((nalByte >> 1) & 0x3F) == 33 && nalLen >= 8) {
+                        TsVideoInfo hevc = parseHevcSps(es, start, nalLen);
+                        if (hevc != null) return hevc;
+                    }
+                }
+                if (streamType == 0x1B || streamType == 0) {
+                    if ((nalByte & 0x1F) == 7 && nalLen >= 6) {
+                        TsVideoInfo avc = parseH264Sps(es, start, nalLen);
+                        if (avc != null) return avc;
+                    }
+                }
+                i = nextStart;
+            } else {
+                i++;
+            }
+        }
+        return null;
+    }
+
+    private static int findNextStartCode(byte[] buf, int from, int len) {
+        for (int i = from; i + 3 < len; i++) {
+            if (buf[i] == 0 && buf[i + 1] == 0 && buf[i + 2] == 1) {
+                return (i > from && buf[i - 1] == 0) ? i - 1 : i;
+            }
+        }
+        return len;
+    }
+
+    private static byte[] removeEmulationPrevention(byte[] src, int offset, int length) {
+        byte[] out = new byte[length];
+        int outLen = 0;
+        int zeros = 0;
+        int end = Math.min(src.length, offset + length);
+        for (int i = offset; i < end; i++) {
+            int b = src[i] & 0xFF;
+            if (zeros >= 2 && b == 0x03) {
+                zeros = 0;
+                continue;
+            }
+            out[outLen++] = (byte) b;
+            zeros = (b == 0) ? (zeros + 1) : 0;
+        }
+        if (outLen == out.length) return out;
+        byte[] trimmed = new byte[outLen];
+        System.arraycopy(out, 0, trimmed, 0, outLen);
+        return trimmed;
+    }
+
+    private static TsVideoInfo parseH264Sps(byte[] es, int offset, int nalLen) {
+        if (nalLen < 5) return null;
+        byte[] rbsp = removeEmulationPrevention(es, offset + 1, nalLen - 1);
+        if (rbsp.length < 4) return null;
+        ExpGolombReader br = new ExpGolombReader(rbsp);
+        try {
+            int profileIdc = br.readBits(8);
+            br.readBits(8); // constraints + reserved
+            br.readBits(8); // level_idc
+            br.readUE();    // seq_parameter_set_id
+
+            int chromaFormatIdc = 1;
+            int separateColourPlaneFlag = 0;
+            if (profileIdc == 100 || profileIdc == 110 || profileIdc == 122 || profileIdc == 244
+                    || profileIdc == 44 || profileIdc == 83 || profileIdc == 86 || profileIdc == 118
+                    || profileIdc == 128 || profileIdc == 138 || profileIdc == 139 || profileIdc == 134
+                    || profileIdc == 135) {
+                chromaFormatIdc = br.readUE();
+                if (chromaFormatIdc == 3) {
+                    separateColourPlaneFlag = br.readBit();
+                }
+                br.readUE(); // bit_depth_luma_minus8
+                br.readUE(); // bit_depth_chroma_minus8
+                br.readBit(); // qpprime_y_zero_transform_bypass_flag
+                if (br.readBit() == 1) { // seq_scaling_matrix_present_flag
+                    int count = (chromaFormatIdc != 3) ? 8 : 12;
+                    for (int i = 0; i < count; i++) {
+                        if (br.readBit() == 1) {
+                            int sizeOfList = (i < 6) ? 16 : 64;
+                            int lastScale = 8;
+                            int nextScale = 8;
+                            for (int j = 0; j < sizeOfList; j++) {
+                                if (nextScale != 0) {
+                                    int delta = br.readSE();
+                                    nextScale = (lastScale + delta + 256) & 0xFF;
+                                }
+                                lastScale = (nextScale == 0) ? lastScale : nextScale;
+                            }
+                        }
+                    }
+                }
+            }
+
+            br.readUE(); // log2_max_frame_num_minus4
+            int picOrderCntType = br.readUE();
+            if (picOrderCntType == 0) {
+                br.readUE();
+            } else if (picOrderCntType == 1) {
+                br.readBit();
+                br.readSE();
+                br.readSE();
+                int numRef = br.readUE();
+                if (numRef > 256) return null;
+                for (int i = 0; i < numRef; i++) {
+                    br.readSE();
+                }
+            }
+            br.readUE(); // max_num_ref_frames
+            br.readBit(); // gaps_in_frame_num_value_allowed_flag
+            int picWidthInMbsMinus1 = br.readUE();
+            int picHeightInMapUnitsMinus1 = br.readUE();
+            int frameMbsOnlyFlag = br.readBit();
+            if (frameMbsOnlyFlag == 0) {
+                br.readBit(); // mb_adaptive_frame_field_flag
+            }
+            br.readBit(); // direct_8x8_inference_flag
+            int cropLeft = 0, cropRight = 0, cropTop = 0, cropBottom = 0;
+            if (br.readBit() == 1) {
+                cropLeft = br.readUE();
+                cropRight = br.readUE();
+                cropTop = br.readUE();
+                cropBottom = br.readUE();
+            }
+
+            int subWidthC = (chromaFormatIdc == 1 || chromaFormatIdc == 2) ? 2 : 1;
+            int subHeightC = (chromaFormatIdc == 1) ? 2 : 1;
+            int cropUnitX = (chromaFormatIdc == 0 || separateColourPlaneFlag == 1) ? 1 : subWidthC;
+            int cropUnitY = ((chromaFormatIdc == 0 || separateColourPlaneFlag == 1) ? 1 : subHeightC) * (2 - frameMbsOnlyFlag);
+
+            int width = (picWidthInMbsMinus1 + 1) * 16 - (cropLeft + cropRight) * cropUnitX;
+            int height = (2 - frameMbsOnlyFlag) * (picHeightInMapUnitsMinus1 + 1) * 16 - (cropTop + cropBottom) * cropUnitY;
+            if (width < 64 || width > 8192 || height < 64 || height > 8192) {
+                return null;
+            }
+
+            float sar = 1.0f;
+            if (br.hasRemainingBits() && br.readBit() == 1) { // vui_parameters_present_flag
+                if (br.hasRemainingBits() && br.readBit() == 1) { // aspect_ratio_info_present_flag
+                    int idc = br.readBits(8);
+                    sar = resolveH264Sar(idc, br);
+                }
+            }
+            return new TsVideoInfo(width, height, sar, frameMbsOnlyFlag == 0, "h264");
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static float resolveH264Sar(int idc, ExpGolombReader br) {
+        switch (idc) {
+            case 2: return 12f / 11f;
+            case 3: return 10f / 11f;
+            case 4: return 16f / 11f;
+            case 5: return 40f / 33f;
+            case 6: return 24f / 11f;
+            case 7: return 20f / 11f;
+            case 8: return 32f / 11f;
+            case 9: return 80f / 33f;
+            case 10: return 18f / 11f;
+            case 11: return 15f / 11f;
+            case 12: return 64f / 33f;
+            case 13: return 160f / 99f;
+            case 14: return 4f / 3f;
+            case 15: return 3f / 2f;
+            case 16: return 2f;
+            case 255:
+                int num = br.readBits(16);
+                int den = br.readBits(16);
+                return (num > 0 && den > 0) ? ((float) num / (float) den) : 1.0f;
+            default:
+                return 1.0f;
+        }
+    }
+
+    private static TsVideoInfo parseHevcSps(byte[] es, int offset, int nalLen) {
+        if (nalLen < 8) return null;
+        byte[] rbsp = removeEmulationPrevention(es, offset + 2, nalLen - 2);
+        if (rbsp.length < 6) return null;
+        ExpGolombReader br = new ExpGolombReader(rbsp);
+        try {
+            br.readBits(4); // sps_video_parameter_set_id
+            int maxSubLayersMinus1 = br.readBits(3);
+            br.readBit(); // sps_temporal_id_nesting_flag
+            // profile_tier_level(1, maxSubLayersMinus1)
+            br.readBits(2); // general_profile_space
+            br.readBit();   // general_tier_flag
+            br.readBits(5); // general_profile_idc
+            br.readBits(32); // general_profile_compatibility_flag
+            br.readBits(48); // constraint flags
+            br.readBits(8);  // general_level_idc
+            boolean[] subLayerProfilePresent = new boolean[maxSubLayersMinus1];
+            boolean[] subLayerLevelPresent = new boolean[maxSubLayersMinus1];
+            for (int i = 0; i < maxSubLayersMinus1; i++) {
+                subLayerProfilePresent[i] = br.readBit() == 1;
+                subLayerLevelPresent[i] = br.readBit() == 1;
+            }
+            if (maxSubLayersMinus1 > 0) {
+                for (int i = maxSubLayersMinus1; i < 8; i++) {
+                    br.readBits(2);
+                }
+            }
+            for (int i = 0; i < maxSubLayersMinus1; i++) {
+                if (subLayerProfilePresent[i]) br.readBits(88);
+                if (subLayerLevelPresent[i]) br.readBits(8);
+            }
+            br.readUE(); // sps_seq_parameter_set_id
+            int chromaFormatIdc = br.readUE();
+            int separateColourPlaneFlag = 0;
+            if (chromaFormatIdc == 3) {
+                separateColourPlaneFlag = br.readBit();
+            }
+            int width = br.readUE();
+            int height = br.readUE();
+            if (br.readBit() == 1) { // conformance_window_flag
+                int left = br.readUE();
+                int right = br.readUE();
+                int top = br.readUE();
+                int bottom = br.readUE();
+                int subWidthC = (chromaFormatIdc == 1 || chromaFormatIdc == 2) ? 2 : 1;
+                int subHeightC = (chromaFormatIdc == 1) ? 2 : 1;
+                int cropX = (chromaFormatIdc == 0 || separateColourPlaneFlag == 1) ? 1 : subWidthC;
+                int cropY = (chromaFormatIdc == 0 || separateColourPlaneFlag == 1) ? 1 : subHeightC;
+                width -= (left + right) * cropX;
+                height -= (top + bottom) * cropY;
+            }
+            if (width < 64 || width > 8192 || height < 64 || height > 8192) {
+                return null;
+            }
+            return new TsVideoInfo(width, height, 1.0f, false, "hevc");
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static TsVideoInfo parseMpeg2SequenceHeader(byte[] es, int offset, int totalLen) {
+        if (offset + 8 > totalLen) return null;
+        int w = ((es[offset + 1] & 0xFF) << 4) | ((es[offset + 2] & 0xF0) >> 4);
+        int h = ((es[offset + 2] & 0x0F) << 8) | (es[offset + 3] & 0xFF);
+        if (w < 64 || w > 8192 || h < 64 || h > 8192) return null;
+        int arInfo = (es[offset + 4] & 0xF0) >> 4;
+        float dar = 0f;
+        if (arInfo == 2) dar = 4f / 3f;
+        else if (arInfo == 3) dar = 16f / 9f;
+        else if (arInfo == 4) dar = 2.21f;
+        float sar = dar > 0f ? (dar * (float) h / (float) w) : 1.0f;
+
+        boolean interlaced = false;
+        int scanEnd = Math.min(totalLen, offset + 512);
+        for (int i = offset + 8; i + 5 < scanEnd; i++) {
+            if (es[i] == 0 && es[i + 1] == 0 && es[i + 2] == 1 && (es[i + 3] & 0xFF) == 0xB5) {
+                int extId = (es[i + 4] & 0xF0) >> 4;
+                if (extId == 1) {
+                    int progressiveSeq = (es[i + 5] >> 3) & 0x01;
+                    interlaced = (progressiveSeq == 0);
+                    break;
+                }
+            }
+        }
+        return new TsVideoInfo(w, h, sar, interlaced, "mpeg2");
+    }
+
+    private static final class ExpGolombReader {
+        private final byte[] data;
+        private int bitPos = 0;
+
+        ExpGolombReader(byte[] data) {
+            this.data = data;
+        }
+
+        boolean hasRemainingBits() {
+            return bitPos < data.length * 8;
+        }
+
+        int readBit() {
+            if (bitPos >= data.length * 8) {
+                throw new IndexOutOfBoundsException("EOF");
+            }
+            int byteIdx = bitPos >>> 3;
+            int bitOffset = 7 - (bitPos & 7);
+            bitPos++;
+            return (data[byteIdx] >>> bitOffset) & 1;
+        }
+
+        int readBits(int n) {
+            int val = 0;
+            for (int i = 0; i < n; i++) {
+                val = (val << 1) | readBit();
+            }
+            return val;
+        }
+
+        int readUE() {
+            int leadingZeros = 0;
+            while (readBit() == 0) {
+                leadingZeros++;
+                if (leadingZeros > 30) {
+                    throw new IllegalStateException("Invalid UE");
+                }
+            }
+            if (leadingZeros == 0) return 0;
+            int suffix = readBits(leadingZeros);
+            return ((1 << leadingZeros) - 1) + suffix;
+        }
+
+        int readSE() {
+            int ue = readUE();
+            int sign = ((ue & 1) == 0) ? -1 : 1;
+            return sign * ((ue + 1) >>> 1);
+        }
+    }
 }
