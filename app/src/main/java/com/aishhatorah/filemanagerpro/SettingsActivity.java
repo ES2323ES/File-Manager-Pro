@@ -22,7 +22,6 @@ import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.SeekBar;
-import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -32,10 +31,13 @@ import androidx.core.widget.NestedScrollView;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.aishhatorah.filemanagerpro.settings.HomeOrderDragAdapter;
+import com.google.android.material.materialswitch.MaterialSwitch;
 
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
@@ -43,6 +45,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
  * מסך הגדרות מתקדם בעיצוב זכוכית מודרני עם אקורדיונים נפתחים, תתי-רשימות מוטמעות,
@@ -51,6 +55,7 @@ import java.util.Set;
 public class SettingsActivity extends AppCompatActivity {
 
     private static final int REQ_PICK_WALLPAPER = 4102;
+    private static final int REQ_PICK_FONT = 4103;
 
     private static final String SEC_APPEARANCE = "appearance";
     private static final String SEC_MEDIA = "media";
@@ -68,6 +73,7 @@ public class SettingsActivity extends AppCompatActivity {
     private final Set<String> expandedSections = new HashSet<>();
     private boolean nestedGesturesExpanded = false;
     private boolean nestedSortExpanded = false;
+    private final ExecutorService bgExecutor = Executors.newSingleThreadExecutor();
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -83,15 +89,52 @@ public class SettingsActivity extends AppCompatActivity {
     }
 
     @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        bgExecutor.shutdownNow();
+    }
+
+    @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode == REQ_PICK_WALLPAPER && resultCode == RESULT_OK && data != null && data.getData() != null) {
+        if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
+        if (requestCode == REQ_PICK_WALLPAPER) {
             savePickedWallpaper(data.getData());
+        } else if (requestCode == REQ_PICK_FONT) {
+            savePickedCustomFont(data.getData());
+        }
+    }
+
+    private void savePickedCustomFont(Uri uri) {
+        bgExecutor.execute(() -> {
+            String importedName = FontManager.copyAndValidateCustomFont(this, uri);
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                if (importedName != null) {
+                    Toast.makeText(this,
+                            getString(R.string.settings_font_applied, importedName),
+                            Toast.LENGTH_SHORT).show();
+                    renderSettingsUi();
+                    FontManager.applyToActivity(this);
+                } else {
+                    Toast.makeText(this,
+                            getString(R.string.settings_font_invalid),
+                            Toast.LENGTH_LONG).show();
+                }
+            });
+        });
+    }
+
+    private void launchCustomFontPicker() {
+        try {
+            startActivityForResult(AppearanceSettingsSectionHelper.buildFontPickerIntent(this), REQ_PICK_FONT);
+        } catch (Throwable t) {
+            Toast.makeText(this, getString(R.string.cutter_err_no_picker), Toast.LENGTH_SHORT).show();
         }
     }
 
     private void savePickedWallpaper(Uri uri) {
-        new Thread(() -> {
+        bgExecutor.execute(() -> {
             try {
                 BitmapFactory.Options bounds = new BitmapFactory.Options();
                 bounds.inJustDecodeBounds = true;
@@ -113,7 +156,11 @@ public class SettingsActivity extends AppCompatActivity {
                     bmp = BitmapFactory.decodeStream(is2, null, opts);
                 }
                 if (bmp == null) {
-                    runOnUiThread(() -> Toast.makeText(this, "לא ניתן לקרוא את התמונה שנבחרה", Toast.LENGTH_SHORT).show());
+                    runOnUiThread(() -> {
+                        if (!isFinishing() && !isDestroyed()) {
+                            Toast.makeText(this, "לא ניתן לקרוא את התמונה שנבחרה", Toast.LENGTH_SHORT).show();
+                        }
+                    });
                     return;
                 }
                 File dest = new File(getFilesDir(), "home_wallpaper.jpg");
@@ -124,14 +171,19 @@ public class SettingsActivity extends AppCompatActivity {
                 ThemeHelper.invalidateWallpaperCache();
                 PrefsManager.setHomeWallpaperPath(this, dest.getAbsolutePath());
                 runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
                     Toast.makeText(this, "תמונת הרקע עודכנה לדף הבית ולתיקיות", Toast.LENGTH_SHORT).show();
                     renderSettingsUi();
                 });
             } catch (Throwable t) {
                 AppLogger.error(this, "SettingsWallpaper", "Failed to save wallpaper", t);
-                runOnUiThread(() -> Toast.makeText(this, "שגיאה בשמירת תמונת הרקע", Toast.LENGTH_SHORT).show());
+                runOnUiThread(() -> {
+                    if (!isFinishing() && !isDestroyed()) {
+                        Toast.makeText(this, "שגיאה בשמירת תמונת הרקע", Toast.LENGTH_SHORT).show();
+                    }
+                });
             }
-        }).start();
+        });
     }
 
     private void launchWallpaperPicker() {
@@ -205,7 +257,7 @@ public class SettingsActivity extends AppCompatActivity {
         topBar.addView(btnBack);
 
         TextView tvTitle = new TextView(this);
-        tvTitle.setText("הגדרות");
+        tvTitle.setText(getString(R.string.settings_title));
         tvTitle.setTextSize(ThemeHelper.spScaled(this, compactLand ? 16f : 17.5f));
         tvTitle.setTypeface(Typeface.DEFAULT_BOLD);
         tvTitle.setTextColor(textPrimary);
@@ -239,7 +291,7 @@ public class SettingsActivity extends AppCompatActivity {
                 body,
                 SEC_APPEARANCE,
                 "מראה וערכת נושא",
-                "ערכה (" + ThemeHelper.getThemeNameHe(theme) + "), צבע דגש, גודל תצוגה, רקע וטשטוש",
+                "ערכה (" + ThemeHelper.getThemeNameHe(theme) + "), גופן (" + FontManager.getActiveFontDisplayName(this) + "), צבע דגש ורקע",
                 R.drawable.ic_wallpaper,
                 theme, textPrimary, textSecondary, accent, divider, dark
         );
@@ -262,7 +314,7 @@ public class SettingsActivity extends AppCompatActivity {
                 body,
                 SEC_DISPLAY_SORT,
                 "תצוגה ומיון",
-                "רשת או רשימה, קבצים מוסתרים, גיבוי .bak, קיצור מהיר ומיון",
+                "רשת או רשימה, הצגת קבצים מוסתרים, גיבוי .bak, קיצור מהיר ומיון",
                 R.drawable.ic_sort,
                 theme, textPrimary, textSecondary, accent, divider, dark
         );
@@ -373,6 +425,7 @@ public class SettingsActivity extends AppCompatActivity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         setContentView(root);
+        FontManager.applyToActivity(this);
         final int targetScroll = savedScrollY;
         if (targetScroll > 0) {
             scroll.post(() -> scroll.scrollTo(0, targetScroll));
@@ -548,283 +601,38 @@ public class SettingsActivity extends AppCompatActivity {
             boolean dark,
             int dangerColor
     ) {
-        TextView tvThemeSub = new TextView(this);
-        tvThemeSub.setText("ערכה פעילה: " + ThemeHelper.getThemeNameHe(theme));
-        tvThemeSub.setTextColor(textSecondary);
-        tvThemeSub.setTextSize(ThemeHelper.spScaled(this, 12.5f));
-        tvThemeSub.setPadding(0, dp(4), 0, dp(10));
-        box.addView(tvThemeSub);
-
-        int[] themeIds = {
-                PrefsManager.THEME_LIGHT,
-                PrefsManager.THEME_SLATE,
-                PrefsManager.THEME_DARK,
-                PrefsManager.THEME_AMOLED,
-                PrefsManager.THEME_OCEAN,
-                PrefsManager.THEME_FOREST,
-                PrefsManager.THEME_NEON,
-                PrefsManager.THEME_ROSE,
-                PrefsManager.THEME_PURPLE,
-                PrefsManager.THEME_AMBER,
-                PrefsManager.THEME_TEAL,
-                PrefsManager.THEME_SYSTEM
-        };
-        float screenWidthDp = getResources().getDisplayMetrics().widthPixels
-                / Math.max(1f, getResources().getDisplayMetrics().density);
-        int themeCols = screenWidthDp >= 560f ? 4 : (screenWidthDp < 300f ? 2 : 3);
-        for (int rowStart = 0; rowStart < themeIds.length; rowStart += themeCols) {
-            LinearLayout tRow = new LinearLayout(this);
-            tRow.setOrientation(LinearLayout.HORIZONTAL);
-            tRow.setWeightSum((float) themeCols);
-            int end = Math.min(themeIds.length, rowStart + themeCols);
-            for (int i = rowStart; i < rowStart + themeCols; i++) {
-                if (i >= end) {
-                    View spacer = new View(this);
-                    LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(0, dp(68), 1f);
-                    sLp.setMargins(dp(4), 0, dp(4), 0);
-                    tRow.addView(spacer, sLp);
-                    continue;
-                }
-                final int tId = themeIds[i];
-                View cardItem = createEqualThemeCard(
-                        tId,
-                        ThemeHelper.getThemeNameHe(tId),
-                        theme == tId,
-                        accent,
-                        divider,
-                        dark,
-                        () -> {
-                            PrefsManager.setThemeMode(this, tId);
-                            PrefsManager.setCustomAccentColor(this, 0);
-                            ThemeHelper.invalidateSystemPaletteCache();
-                            renderSettingsUi();
-                        });
-                tRow.addView(cardItem);
-            }
-            LinearLayout.LayoutParams trLp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            if (rowStart > 0) trLp.topMargin = dp(8);
-            box.addView(tRow, trLp);
-        }
-
-        // צבע דגש
-        TextView tvAccentLabel = new TextView(this);
-        tvAccentLabel.setText("צבע דגש");
-        tvAccentLabel.setTextColor(textPrimary);
-        tvAccentLabel.setTextSize(ThemeHelper.spScaled(this, 13.5f));
-        tvAccentLabel.setTypeface(Typeface.DEFAULT_BOLD);
-        tvAccentLabel.setPadding(0, dp(16), 0, dp(10));
-        box.addView(tvAccentLabel);
-
-        int currentCustomAccent = PrefsManager.getCustomAccentColor(this);
-        int[] swatches = {
-                0,
-                Color.parseColor("#1D4ED8"),
-                Color.parseColor("#0284C7"),
-                Color.parseColor("#0891B2"),
-                Color.parseColor("#0D9488"),
-                Color.parseColor("#059669"),
-                Color.parseColor("#16A34A"),
-                Color.parseColor("#65A30D"),
-                Color.parseColor("#D97706"),
-                Color.parseColor("#EA580C"),
-                Color.parseColor("#DC2626"),
-                Color.parseColor("#E11D48"),
-                Color.parseColor("#DB2777"),
-                Color.parseColor("#9333EA"),
-                Color.parseColor("#7C3AED"),
-                Color.parseColor("#4F46E5")
-        };
-        int swatchCols = screenWidthDp < 360f ? 6 : 8;
-        int dotSizeDp = screenWidthDp < 360f ? 25 : 27;
-        for (int rowStart = 0; rowStart < swatches.length; rowStart += swatchCols) {
-            LinearLayout swatchRow = new LinearLayout(this);
-            swatchRow.setOrientation(LinearLayout.HORIZONTAL);
-            swatchRow.setGravity(Gravity.CENTER);
-            int end = Math.min(swatches.length, rowStart + swatchCols);
-            for (int i = rowStart; i < end; i++) {
-                final int swColor = swatches[i];
-                View dot = new View(this);
-                int sz = dp(dotSizeDp);
-                LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(sz, sz);
-                dlp.setMargins(dp(4), 0, dp(4), 0);
-                dot.setLayoutParams(dlp);
-                GradientDrawable gd = new GradientDrawable();
-                gd.setShape(GradientDrawable.OVAL);
-                gd.setColor(swColor == 0 ? ThemeHelper.getThemePreviewAccentColor(this, theme) : swColor);
-                boolean sel = currentCustomAccent == swColor;
-                gd.setStroke(sel ? dp(3) : dp(1), sel ? textPrimary : divider);
-                dot.setBackground(gd);
-                dot.setOnClickListener(v -> {
-                    PrefsManager.setCustomAccentColor(this, swColor);
-                    Toast.makeText(this, swColor == 0 ? "חזר לצבע ברירת המחדל של הערכה" : "צבע הדגש עודכן", Toast.LENGTH_SHORT).show();
-                    renderSettingsUi();
-                });
-                swatchRow.addView(dot);
-            }
-            LinearLayout.LayoutParams srLp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            if (rowStart > 0) srLp.topMargin = dp(9);
-            box.addView(swatchRow, srLp);
-        }
-
-        // גודל תצוגה
-        addRowDivider(box, divider, 14, 4);
-        float currentScale = PrefsManager.getUiScale(this);
-        LinearLayout scaleHeaderRow = new LinearLayout(this);
-        scaleHeaderRow.setOrientation(LinearLayout.HORIZONTAL);
-        scaleHeaderRow.setGravity(Gravity.CENTER_VERTICAL);
-        scaleHeaderRow.setPadding(0, dp(8), 0, dp(4));
-
-        TextView tvScaleLabel = new TextView(this);
-        tvScaleLabel.setText(String.format(Locale.US, "גודל תצוגה: %.0f%%", currentScale * 100f));
-        tvScaleLabel.setTextColor(textPrimary);
-        tvScaleLabel.setTextSize(ThemeHelper.spScaled(this, 13.5f));
-        tvScaleLabel.setTypeface(Typeface.DEFAULT_BOLD);
-        scaleHeaderRow.addView(tvScaleLabel, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-        final SeekBar sbScale = new SeekBar(this);
-        boolean isScaleDefault = Math.abs(currentScale - 1.0f) < 0.015f;
-        final ImageButton btnResetScale = ThemeHelper.createBorderlessSvgButton(
-                this, R.drawable.ic_reset, isScaleDefault ? textSecondary : accent,
-                "איפוס לברירת המחדל", 32, 6, null);
-        btnResetScale.setAlpha(isScaleDefault ? 0.5f : 1.0f);
-        btnResetScale.setOnClickListener(v -> {
-            PrefsManager.setUiScale(this, 1.0f);
-            sbScale.setProgress(15);
-            tvScaleLabel.setText("גודל תצוגה: 100%");
-            btnResetScale.setColorFilter(textSecondary);
-            btnResetScale.setAlpha(0.5f);
-            Toast.makeText(this, "גודל התצוגה אופס ל-100%", Toast.LENGTH_SHORT).show();
-        });
-        scaleHeaderRow.addView(btnResetScale);
-        box.addView(scaleHeaderRow);
-
-        ThemeHelper.applySeekBarTint(sbScale, accent);
-        sbScale.setMax(40);
-        sbScale.setProgress(Math.max(0, Math.min(40, Math.round((currentScale - 0.85f) * 100f))));
-        sbScale.setPadding(sbScale.getPaddingLeft(), dp(4), sbScale.getPaddingRight(), dp(8));
-        sbScale.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override
-            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
-                float val = 0.85f + (progress / 100f);
-                tvScaleLabel.setText(String.format(Locale.US, "גודל תצוגה: %.0f%%", val * 100f));
-                boolean defNow = Math.abs(val - 1.0f) < 0.015f;
-                btnResetScale.setColorFilter(defNow ? textSecondary : accent);
-                btnResetScale.setAlpha(defNow ? 0.5f : 1.0f);
-            }
-            @Override public void onStartTrackingTouch(SeekBar seekBar) {}
-            @Override
-            public void onStopTrackingTouch(SeekBar seekBar) {
-                float val = 0.85f + (seekBar.getProgress() / 100f);
-                PrefsManager.setUiScale(SettingsActivity.this, val);
-                Toast.makeText(SettingsActivity.this,
-                        String.format(Locale.US, "גודל תצוגה נשמר: %.0f%%", val * 100f),
-                        Toast.LENGTH_SHORT).show();
-            }
-        });
-        box.addView(sbScale);
-
-        addSwitchRow(box,
-                "הפחתת אנימציות",
-                "קיצור וביטול של מעברים ואנימציות בממשק",
-                PrefsManager.isReduceAnimations(this),
-                textPrimary, textSecondary,
-                checked -> PrefsManager.setReduceAnimations(this, checked));
-
-        // תמונת רקע וטשטוש (מוטמע כרשימת הגדרות מסודרת)
-        addRowDivider(box, divider, 4, 6);
-        TextView tvWallTitle = new TextView(this);
-        tvWallTitle.setText("תמונת רקע וטשטוש");
-        tvWallTitle.setTextColor(accent);
-        tvWallTitle.setTextSize(ThemeHelper.spScaled(this, 12.5f));
-        tvWallTitle.setTypeface(Typeface.DEFAULT_BOLD);
-        tvWallTitle.setPadding(0, dp(6), 0, dp(4));
-        box.addView(tvWallTitle);
-
-        boolean hasWall = ThemeHelper.hasWallpaper(this);
-        addActionListRow(box,
-                hasWall ? "החלפת תמונת רקע" : "בחירת תמונת רקע",
-                hasWall ? "תמונת רקע אישית פעילה ברקע האפליקציה" : "בחר תמונה מהגלריה לרקע שקוף ומטושטש",
-                R.drawable.ic_wallpaper,
-                accent, textPrimary, textSecondary, divider, true,
-                v -> launchWallpaperPicker());
-
-        if (hasWall) {
-            addActionListRow(box,
-                    "הסרת תמונת רקע",
-                    "חזרה לרקע ערכת הנושא בלבד",
-                    R.drawable.ic_delete,
-                    dangerColor, dangerColor, textSecondary, divider, false,
-                    v -> {
-                        String path = PrefsManager.getHomeWallpaperPath(this);
-                        if (path != null && !path.isEmpty()) {
-                            try {
-                                new File(path).delete();
-                            } catch (Throwable ignored) {
-                            }
-                        }
-                        PrefsManager.setHomeWallpaperPath(this, null);
-                        ThemeHelper.invalidateWallpaperCache();
-                        Toast.makeText(this, "תמונת הרקע הוסרה", Toast.LENGTH_SHORT).show();
+        AppearanceSettingsSectionHelper.populate(
+                this,
+                box,
+                rootBackdropTarget,
+                theme,
+                textPrimary,
+                textSecondary,
+                accent,
+                divider,
+                dark,
+                dangerColor,
+                new AppearanceSettingsSectionHelper.AppearanceCallbacks() {
+                    @Override
+                    public void onFullRefreshNeeded() {
                         renderSettingsUi();
-                    });
-        }
+                    }
 
-        addRowDivider(box, divider, 4, 6);
-        int curBlur = PrefsManager.getWallpaperBlurRadius(this);
-        LinearLayout blurHeaderRow = new LinearLayout(this);
-        blurHeaderRow.setOrientation(LinearLayout.HORIZONTAL);
-        blurHeaderRow.setGravity(Gravity.CENTER_VERTICAL);
-        blurHeaderRow.setPadding(0, dp(6), 0, dp(4));
+                    @Override
+                    public void onBackdropUpdatedOnly() {
+                    }
 
-        TextView tvBlurLabel = new TextView(this);
-        tvBlurLabel.setText("עוצמת טשטוש רקע: " + (curBlur == 0 ? "0%" : Math.round((curBlur / 28f) * 100f) + "%"));
-        tvBlurLabel.setTextColor(textPrimary);
-        tvBlurLabel.setTextSize(ThemeHelper.spScaled(this, 13.5f));
-        tvBlurLabel.setTypeface(Typeface.DEFAULT_BOLD);
-        blurHeaderRow.addView(tvBlurLabel, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                    @Override
+                    public void onLaunchWallpaperPicker() {
+                        launchWallpaperPicker();
+                    }
 
-        boolean isBlurDefault = (curBlur == PrefsManager.DEFAULT_WALLPAPER_BLUR);
-        final SeekBar sbBlur = new SeekBar(this);
-        final ImageButton btnResetBlur = ThemeHelper.createBorderlessSvgButton(
-                this, R.drawable.ic_reset, isBlurDefault ? textSecondary : accent,
-                "איפוס טשטוש", 32, 6, null);
-        btnResetBlur.setAlpha(isBlurDefault ? 0.5f : 1.0f);
-        btnResetBlur.setOnClickListener(v -> {
-            PrefsManager.setWallpaperBlurRadius(this, PrefsManager.DEFAULT_WALLPAPER_BLUR);
-            ThemeHelper.invalidateWallpaperCache();
-            ThemeHelper.applyWallpaperBackdrop(this, rootBackdropTarget, theme);
-            sbBlur.setProgress(PrefsManager.DEFAULT_WALLPAPER_BLUR);
-            tvBlurLabel.setText("עוצמת טשטוש רקע: " + Math.round((PrefsManager.DEFAULT_WALLPAPER_BLUR / 28f) * 100f) + "%");
-            btnResetBlur.setColorFilter(textSecondary);
-            btnResetBlur.setAlpha(0.5f);
-            Toast.makeText(this, "הטשטוש אופס לברירת המחדל", Toast.LENGTH_SHORT).show();
-        });
-        blurHeaderRow.addView(btnResetBlur);
-        box.addView(blurHeaderRow);
-
-        ThemeHelper.applySeekBarTint(sbBlur, accent);
-        sbBlur.setMax(28);
-        sbBlur.setProgress(curBlur);
-        sbBlur.setPadding(sbBlur.getPaddingLeft(), dp(4), sbBlur.getPaddingRight(), dp(4));
-        sbBlur.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override
-            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
-                tvBlurLabel.setText("עוצמת טשטוש רקע: " + (progress == 0 ? "0%" : Math.round((progress / 28f) * 100f) + "%"));
-                boolean defNow = (progress == PrefsManager.DEFAULT_WALLPAPER_BLUR);
-                btnResetBlur.setColorFilter(defNow ? textSecondary : accent);
-                btnResetBlur.setAlpha(defNow ? 0.5f : 1.0f);
-            }
-            @Override public void onStartTrackingTouch(SeekBar seekBar) {}
-            @Override
-            public void onStopTrackingTouch(SeekBar seekBar) {
-                PrefsManager.setWallpaperBlurRadius(SettingsActivity.this, seekBar.getProgress());
-                ThemeHelper.invalidateWallpaperCache();
-                ThemeHelper.applyWallpaperBackdrop(SettingsActivity.this, rootBackdropTarget, theme);
-            }
-        });
-        box.addView(sbBlur);
+                    @Override
+                    public void onLaunchCustomFontPicker() {
+                        launchCustomFontPicker();
+                    }
+                }
+        );
     }
 
     private void populateMediaSection(
@@ -1055,7 +863,7 @@ public class SettingsActivity extends AppCompatActivity {
         box.addView(segWrap);
 
         addSwitchRow(box,
-                "קבצים מוסתרים",
+                getString(R.string.setting_show_hidden_files),
                 "",
                 PrefsManager.isShowHidden(this),
                 textPrimary, textSecondary,
@@ -1422,12 +1230,28 @@ public class SettingsActivity extends AppCompatActivity {
                 checked -> PrefsManager.setAutoCheckUpdates(this, checked));
 
         addRowDivider(box, divider, 2, 2);
+        addSwitchRow(box,
+                getString(R.string.settings_strict_github_certs),
+                getString(R.string.settings_strict_github_certs_sub),
+                PrefsManager.isStrictGitHubSystemCertsOnly(this),
+                textPrimary, textSecondary,
+                checked -> PrefsManager.setStrictGitHubSystemCertsOnly(this, checked));
+
+        addRowDivider(box, divider, 2, 2);
         addActionListRow(box,
                 "בדיקת עדכון כעת",
                 "גרסה מותקנת: " + BuildConfig.VERSION_NAME,
                 R.drawable.ic_info,
                 accent, textPrimary, textSecondary, divider, true,
                 v -> UpdateChecker.checkForUpdates(this, true));
+
+        addRowDivider(box, divider, 2, 2);
+        addActionListRow(box,
+                getString(R.string.settings_replay_onboarding),
+                getString(R.string.settings_replay_onboarding_sub),
+                R.drawable.ic_info,
+                accent, textPrimary, textSecondary, divider, true,
+                v -> FirstLaunchOnboardingActivity.launchReplay(this));
 
         addRowDivider(box, divider, 2, 2);
         addActionListRow(box,
@@ -1527,16 +1351,19 @@ public class SettingsActivity extends AppCompatActivity {
         FileThumbnailLoader.clearMemoryCache();
         ThemeHelper.invalidateWallpaperCache();
         FileScanCache.invalidate();
-        new Thread(() -> {
+        bgExecutor.execute(() -> {
             long freed = deleteDirContentsSafe(getCacheDir()) + deleteDirContentsSafe(getExternalCacheDir());
-            runOnUiThread(() -> Toast.makeText(
-                    this,
-                    freed > 0
-                            ? "נוקה מטמון זמני (" + StorageUtils.formatSize(freed) + ")"
-                            : "המטמון הזמני כבר נקי",
-                    Toast.LENGTH_SHORT
-            ).show());
-        }).start();
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                Toast.makeText(
+                        this,
+                        freed > 0
+                                ? "נוקה מטמון זמני (" + StorageUtils.formatSize(freed) + ")"
+                                : "המטמון הזמני כבר נקי",
+                        Toast.LENGTH_SHORT
+                ).show();
+            });
+        });
     }
 
     private static long deleteDirContentsSafe(File dir) {
@@ -1547,11 +1374,18 @@ public class SettingsActivity extends AppCompatActivity {
         for (File f : children) {
             if (f.isDirectory()) {
                 bytes += deleteDirContentsSafe(f);
-                //noinspection ResultOfMethodCallIgnored
-                f.delete();
+                try {
+                    Files.deleteIfExists(f.toPath());
+                } catch (IOException ignored) {
+                }
             } else {
                 long len = f.length();
-                if (f.delete()) bytes += len;
+                try {
+                    if (Files.deleteIfExists(f.toPath())) {
+                        bytes += len;
+                    }
+                } catch (IOException ignored) {
+                }
             }
         }
         return bytes;
@@ -1563,6 +1397,7 @@ public class SettingsActivity extends AppCompatActivity {
         if (FileOpenWithHelper.ACTION_INTERNAL_AUDIO.equals(action)) return "נגן שמע מובנה";
         if (FileOpenWithHelper.ACTION_INTERNAL_VIDEO.equals(action)) return "נגן וידאו מובנה";
         if (FileOpenWithHelper.ACTION_INTERNAL_FONT.equals(action)) return "מציג גופנים מובנה";
+        if (FileOpenWithHelper.ACTION_INTERNAL_CONTACTS.equals(action)) return "מציג ועורך אנשי קשר";
         if (FileOpenWithHelper.ACTION_INTERNAL_ARCHIVE.equals(action)) return "מנהל ארכיונים מובנה";
         if (FileOpenWithHelper.ACTION_SYSTEM_APP.equals(action)) return "אפליקציית מערכת חיצונית";
         return action == null ? "" : action;
@@ -1640,76 +1475,6 @@ public class SettingsActivity extends AppCompatActivity {
         return card;
     }
 
-    private View createEqualThemeCard(
-            int themeId,
-            String label,
-            boolean active,
-            int activeAccent,
-            int divider,
-            boolean dark,
-            Runnable onClick
-    ) {
-        LinearLayout card = new LinearLayout(this);
-        card.setOrientation(LinearLayout.VERTICAL);
-        card.setGravity(Gravity.CENTER);
-        card.setPadding(dp(6), dp(8), dp(6), dp(8));
-
-        int previewBg = ThemeHelper.getBgColor(this, themeId);
-        int previewAccent = ThemeHelper.getThemePreviewAccentColor(this, themeId);
-        boolean previewDark = ThemeHelper.isDarkSurface(this, themeId);
-
-        GradientDrawable cardBg = new GradientDrawable();
-        cardBg.setCornerRadius(dp(14));
-        cardBg.setColor(active
-                ? ColorUtils.setAlphaComponent(activeAccent, dark ? 52 : 28)
-                : ColorUtils.setAlphaComponent(previewBg, 220));
-        cardBg.setStroke(dp(active ? 2 : 1), active ? activeAccent : ColorUtils.setAlphaComponent(divider, 180));
-        card.setBackground(cardBg);
-
-        LinearLayout swatchRow = new LinearLayout(this);
-        swatchRow.setOrientation(LinearLayout.HORIZONTAL);
-        swatchRow.setGravity(Gravity.CENTER);
-
-        View dotPrimary = new View(this);
-        GradientDrawable d1 = new GradientDrawable();
-        d1.setShape(GradientDrawable.OVAL);
-        d1.setColor(previewBg);
-        d1.setStroke(dp(1), previewDark ? Color.argb(120, 255, 255, 255) : Color.argb(90, 15, 23, 42));
-        dotPrimary.setBackground(d1);
-        LinearLayout.LayoutParams lpD1 = new LinearLayout.LayoutParams(dp(16), dp(16));
-        lpD1.setMarginEnd(dp(4));
-        swatchRow.addView(dotPrimary, lpD1);
-
-        View dotAccent = new View(this);
-        GradientDrawable d2 = new GradientDrawable();
-        d2.setShape(GradientDrawable.OVAL);
-        d2.setColor(previewAccent);
-        dotAccent.setBackground(d2);
-        swatchRow.addView(dotAccent, new LinearLayout.LayoutParams(dp(16), dp(16)));
-
-        card.addView(swatchRow);
-
-        TextView tvName = new TextView(this);
-        tvName.setText(label);
-        tvName.setTextSize(ThemeHelper.spScaled(this, 11.5f));
-        tvName.setTypeface(Typeface.DEFAULT_BOLD);
-        tvName.setSingleLine(true);
-        tvName.setEllipsize(TextUtils.TruncateAt.END);
-        tvName.setGravity(Gravity.CENTER);
-        tvName.setTextColor(active ? ThemeHelper.getPrimaryTextColor(this, PrefsManager.getThemeMode(this))
-                : ThemeHelper.getPrimaryTextColor(this, themeId));
-        LinearLayout.LayoutParams nameLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        nameLp.topMargin = dp(6);
-        card.addView(tvName, nameLp);
-
-        LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(0, dp(68), 1f);
-        cardLp.setMargins(dp(4), 0, dp(4), 0);
-        card.setLayoutParams(cardLp);
-        card.setOnClickListener(v -> onClick.run());
-        return card;
-    }
-
     private interface SwitchCallback {
         void onChanged(boolean checked);
     }
@@ -1762,9 +1527,8 @@ public class SettingsActivity extends AppCompatActivity {
         tLp.setMarginEnd(dp(12));
         row.addView(textCol, tLp);
 
-        Switch sw = new Switch(this);
+        MaterialSwitch sw = ThemeHelper.createThemedSwitch(this, theme);
         sw.setChecked(initial);
-        ThemeHelper.applySwitchTint(this, sw, theme);
         sw.setOnCheckedChangeListener((buttonView, isChecked) -> cb.onChanged(isChecked));
         row.addView(sw);
 

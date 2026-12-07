@@ -374,6 +374,19 @@ public class AudioViewerController {
         tvTotalNextToIt.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
         timeRowLtr.addView(tvTotalNextToIt);
 
+        View timeSpacer = new View(activity);
+        timeRowLtr.addView(timeSpacer, new LinearLayout.LayoutParams(0, 1, 1f));
+
+        final TextView tvSleepCountdown = new TextView(activity);
+        tvSleepCountdown.setTextColor(accent);
+        tvSleepCountdown.setTextSize(ThemeHelper.spScaled(activity, 11.5f));
+        tvSleepCountdown.setTypeface(Typeface.DEFAULT_BOLD);
+        tvSleepCountdown.setPadding(dp(8), dp(2), dp(8), dp(2));
+        tvSleepCountdown.setVisibility(View.GONE);
+        ThemeHelper.applySmartRtlText(tvSleepCountdown);
+        tvSleepCountdown.setOnClickListener(this::showSleepTimerDialog);
+        timeRowLtr.addView(tvSleepCountdown);
+
         controlsColumn.addView(timeRowLtr, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -494,6 +507,7 @@ public class AudioViewerController {
             }
             tvElapsedLeftmost.setTextColor(pal.accent);
             tvTotalNextToIt.setTextColor(pal.accent);
+            tvSleepCountdown.setTextColor(pal.accent);
             seekBar.setColors(pal.accent, ColorUtils.setAlphaComponent(pal.textPrimary, 58), pal.accent);
 
             if (btnPlayPause.getBackground() instanceof GradientDrawable) {
@@ -577,7 +591,8 @@ public class AudioViewerController {
                 showSleepTimerDialog(anchorBtn);
             });
 
-            ImageButton bEq = ViewerUiHelper.createCleanBorderlessIconButton(activity, R.drawable.ic_equalizer, iconSize, pal.textPrimary);
+            int eqTint = (mgr.isEqualizerActive() || mgr.getBassBoostStrength() > 0) ? pal.accent : pal.textPrimary;
+            ImageButton bEq = ViewerUiHelper.createCleanBorderlessIconButton(activity, R.drawable.ic_equalizer, iconSize, eqTint);
             bEq.setContentDescription("אקולייזר");
             bEq.setOnClickListener(iv -> {
                 if (popupRef[0] != null) popupRef[0].dismiss();
@@ -713,6 +728,19 @@ public class AudioViewerController {
                     lastTotalStr[0] = totStr;
                     tvTotalNextToIt.setText(totStr);
                 }
+                long sleepLeftMs = mgr.getSleepTimerRemainingMs();
+                if (sleepLeftMs > 0L) {
+                    String sleepStr = activity.getString(R.string.audio_sleep_remaining,
+                            ViewerUiHelper.formatClock((int) Math.min(Integer.MAX_VALUE, sleepLeftMs)));
+                    if (tvSleepCountdown.getVisibility() != View.VISIBLE) {
+                        tvSleepCountdown.setVisibility(View.VISIBLE);
+                    }
+                    if (!sleepStr.equals(tvSleepCountdown.getText().toString())) {
+                        tvSleepCountdown.setText(ThemeHelper.formatBidiRtlText(sleepStr));
+                    }
+                } else if (tvSleepCountdown.getVisibility() != View.GONE) {
+                    tvSleepCountdown.setVisibility(View.GONE);
+                }
                 host.getUiHandler().postDelayed(this, 250);
             }
         });
@@ -797,7 +825,8 @@ public class AudioViewerController {
                 }
                 h.row.setBackground(rowBg);
                 h.handle.setColorFilter(accent);
-                h.title.setText((position + 1) + ". " + track.getName());
+                h.title.setText(ThemeHelper.formatBidiRtlText((position + 1) + ". " + track.getName()));
+                ThemeHelper.applySmartRtlText(h.title);
                 h.title.setTextColor(isCurrent ? accent : textPrimary);
                 h.title.setTypeface(isCurrent ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
 
@@ -881,14 +910,52 @@ public class AudioViewerController {
     }
 
     private void showSleepTimerDialog(View anchor) {
-        List<String> opts = Arrays.asList("כבה טיימר שינה", "15 דקות", "30 דקות", "45 דקות", "60 דקות");
-        int[] mins = {0, 15, 30, 45, 60};
+        List<String> opts = Arrays.asList(
+                "כבה טיימר שינה", "15 דקות", "30 דקות", "45 דקות", "60 דקות",
+                activity.getString(R.string.audio_sleep_custom));
+        int[] mins = {0, 15, 30, 45, 60, -1};
         ThemedDialogHelper.showThemedMenu(activity, anchor, "טיימר שינה",
                 "האפליקציה תעצור את השמע בתום הזמן:", opts, idx -> {
-                    AudioPlayerManager.getInstance().setSleepTimerMinutes(activity, mins[idx]);
-                    Toast.makeText(activity, mins[idx] == 0
+                    int chosenMin = mins[idx];
+                    if (chosenMin < 0) {
+                        int theme = PrefsManager.getThemeMode(activity);
+                        android.widget.EditText etMins = new android.widget.EditText(activity);
+                        etMins.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+                        etMins.setHint(activity.getString(R.string.audio_sleep_custom_hint));
+                        etMins.setTextColor(ThemeHelper.getPrimaryTextColor(activity, theme));
+                        etMins.setHintTextColor(ThemeHelper.getSecondaryTextColor(activity, theme));
+                        etMins.setPadding(dp(14), dp(12), dp(14), dp(12));
+                        etMins.setBackground(ThemeHelper.createGlassCardBackground(activity, theme, 12f, false, false));
+                        ThemedDialogHelper.showCustomDialog(
+                                activity,
+                                activity.getString(R.string.audio_sleep_custom_title),
+                                activity.getString(R.string.audio_sleep_custom_prompt),
+                                etMins,
+                                activity.getString(R.string.btn_save),
+                                () -> {
+                                    String raw = etMins.getText() != null ? etMins.getText().toString().trim() : "";
+                                    try {
+                                        int m = Integer.parseInt(raw);
+                                        if (m < 1 || m > 1440) {
+                                            Toast.makeText(activity, activity.getString(R.string.audio_sleep_invalid_minutes), Toast.LENGTH_SHORT).show();
+                                            return;
+                                        }
+                                        AudioPlayerManager.getInstance().setSleepTimerMinutes(activity, m);
+                                        Toast.makeText(activity, "השמע ייעצר בעוד " + m + " דקות", Toast.LENGTH_SHORT).show();
+                                    } catch (NumberFormatException nfe) {
+                                        Toast.makeText(activity, activity.getString(R.string.audio_sleep_invalid_minutes), Toast.LENGTH_SHORT).show();
+                                    }
+                                },
+                                activity.getString(R.string.btn_cancel),
+                                null,
+                                false
+                        );
+                        return;
+                    }
+                    AudioPlayerManager.getInstance().setSleepTimerMinutes(activity, chosenMin);
+                    Toast.makeText(activity, chosenMin == 0
                                     ? "טיימר שינה כובה"
-                                    : ("השמע ייעצר בעוד " + mins[idx] + " דקות"),
+                                    : ("השמע ייעצר בעוד " + chosenMin + " דקות"),
                             Toast.LENGTH_SHORT).show();
                 });
     }
@@ -950,10 +1017,15 @@ public class AudioViewerController {
             }
             if (presetChipRef[0] != null) {
                 int selPreset = mgr.getSelectedEqPresetIndex();
-                String presetLabel = (selPreset >= 0 && selPreset < presets.size())
-                        ? presets.get(selPreset)
-                        : "ברירת מחדל / מותאם";
-                presetChipRef[0].setText("פרופיל אקולייזר: " + presetLabel);
+                String presetLabel;
+                if (!mgr.isEqualizerActive()) {
+                    presetLabel = activity.getString(R.string.audio_eq_bypass_label);
+                } else if (selPreset >= 0 && selPreset < presets.size()) {
+                    presetLabel = presets.get(selPreset);
+                } else {
+                    presetLabel = activity.getString(R.string.audio_eq_custom_label);
+                }
+                presetChipRef[0].setText(activity.getString(R.string.audio_eq_profile_prefix, presetLabel));
             }
         };
 
@@ -967,6 +1039,8 @@ public class AudioViewerController {
             pBg.setColor(ColorUtils.setAlphaComponent(accent, dark ? 30 : 18));
             pBg.setStroke(Math.max(1, dp(1)), ColorUtils.setAlphaComponent(accent, 95));
             presetBtn.setBackground(pBg);
+            presetBtn.setClickable(true);
+            presetBtn.setFocusable(true);
 
             ImageView ivTune = new ImageView(activity);
             ivTune.setImageResource(R.drawable.ic_equalizer);
@@ -1037,6 +1111,7 @@ public class AudioViewerController {
             panel.addView(rowHdr);
 
             SeekBar sb = new SeekBar(activity);
+            sb.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
             sb.setMax(span);
             ThemeHelper.applySeekBarTint(sb, accent);
             sb.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
@@ -1047,7 +1122,9 @@ public class AudioViewerController {
                         mgr.setEqBandLevel(bandIdx, level);
                         tvDb.setText(formatEqDb(level));
                         if (presetChipRef[0] != null) {
-                            presetChipRef[0].setText("פרופיל אקולייזר: מותאם אישית");
+                            presetChipRef[0].setText(activity.getString(
+                                    R.string.audio_eq_profile_prefix,
+                                    activity.getString(R.string.audio_eq_custom_label)));
                         }
                     }
                 }
@@ -1085,6 +1162,7 @@ public class AudioViewerController {
         panel.addView(bassHdr);
 
         SeekBar sbBass = new SeekBar(activity);
+        sbBass.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
         sbBass.setMax(1000);
         ThemeHelper.applySeekBarTint(sbBass, accent);
         sbBass.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {

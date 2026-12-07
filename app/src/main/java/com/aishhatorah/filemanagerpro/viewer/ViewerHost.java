@@ -11,6 +11,7 @@ import androidx.appcompat.app.AppCompatActivity;
 import com.aishhatorah.filemanagerpro.ZoomableImageView;
 
 import java.io.File;
+import java.util.List;
 import java.util.concurrent.ExecutorService;
 
 /**
@@ -26,6 +27,12 @@ public interface ViewerHost {
     File getTargetFile();
 
     void setTargetFile(File file);
+
+    List<String> getExtraMediaList();
+
+    boolean isScopedListOnly();
+
+    void switchMediaFromPlaylist(File nextFile, String forceAction);
 
     TextView getMarqueeTitleView();
 

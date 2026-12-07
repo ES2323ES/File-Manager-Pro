@@ -1469,16 +1469,14 @@ public class FileBrowserActivity extends AppCompatActivity {
     }
 
     private boolean isEffectiveLinearCategoryView() {
-        if (MODE_IMAGES.equals(currentMode) || MODE_VIDEOS.equals(currentMode) || MODE_AUDIO.equals(currentMode)) {
-            return PrefsManager.isCategoryLinearView(this, currentMode);
-        }
-        return !PrefsManager.isCategoryLinearView(this, currentMode);
+        return PrefsManager.isCategoryLinearView(this, currentMode);
     }
 
     private boolean isGroupedMediaCategoryMode() {
         return (MODE_IMAGES.equals(currentMode)
                 || MODE_VIDEOS.equals(currentMode)
-                || MODE_AUDIO.equals(currentMode))
+                || MODE_AUDIO.equals(currentMode)
+                || MODE_DOCUMENTS.equals(currentMode))
                 && !isEffectiveLinearCategoryView();
     }
 
@@ -1809,7 +1807,8 @@ public class FileBrowserActivity extends AppCompatActivity {
                             String lower = name.toLowerCase(Locale.ROOT);
                             boolean matches = (MODE_IMAGES.equals(currentMode) && MediaFormatHelper.isImageFile(lower))
                                     || (MODE_AUDIO.equals(currentMode) && MediaFormatHelper.isAudioFile(lower))
-                                    || (MODE_VIDEOS.equals(currentMode) && MediaFormatHelper.isVideoFile(lower));
+                                    || (MODE_VIDEOS.equals(currentMode) && MediaFormatHelper.isVideoFile(lower))
+                                    || (MODE_DOCUMENTS.equals(currentMode) && MediaFormatHelper.isDocumentFile(lower));
                             if (!matches) continue;
                             File f = childPath.toFile();
                             String abs = f.getAbsolutePath();
@@ -3669,6 +3668,7 @@ public class FileBrowserActivity extends AppCompatActivity {
                     String unit;
                     if (MODE_IMAGES.equals(currentMode)) unit = "תמונות";
                     else if (MODE_AUDIO.equals(currentMode)) unit = "קובצי שמע";
+                    else if (MODE_DOCUMENTS.equals(currentMode)) unit = "מסמכים";
                     else unit = "סירטונים";
                     h.tvMeta.setText(ThemeHelper.formatBidiRtlText(isGrid
                             ? (count + " " + unit)

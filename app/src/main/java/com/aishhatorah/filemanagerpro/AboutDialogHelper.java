@@ -11,6 +11,8 @@ import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.text.TextUtils;
+import android.transition.AutoTransition;
+import android.transition.TransitionManager;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -22,6 +24,8 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.core.graphics.ColorUtils;
+
+import com.google.android.material.materialswitch.MaterialSwitch;
 
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
@@ -96,11 +100,6 @@ public class AboutDialogHelper {
         linksRow.addView(buildLinkText(activity, activity.getString(R.string.about_link_ogenplay), linkColor, d,
                 () -> openExternalUrl(activity, activity.getString(R.string.ogenplay_url))));
 
-        linksRow.addView(buildDotSeparator(activity, textSecondary, d));
-
-        linksRow.addView(buildLinkText(activity, activity.getString(R.string.about_link_github), linkColor, d,
-                () -> openExternalUrl(activity, activity.getString(R.string.github_profile_url))));
-
         creditCard.addView(linksRow);
 
         LinearLayout.LayoutParams creditLp = new LinearLayout.LayoutParams(
@@ -108,29 +107,7 @@ public class AboutDialogHelper {
         creditLp.bottomMargin = Math.round((compact ? 10 : 12) * d);
         body.addView(creditCard, creditLp);
 
-        // 2. כרטיס בולט נפרד: יומן שינויים ומה חדש
-        LinearLayout featuredCard = new LinearLayout(activity);
-        featuredCard.setOrientation(LinearLayout.VERTICAL);
-        featuredCard.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        featuredCard.setBackground(ThemeHelper.createGlassCardBackground(activity, theme, 18f, true, true));
-        featuredCard.setElevation(Math.round(3 * d));
-
-        int featTileColor = accent;
-        addAboutCardRow(
-                featuredCard, activity,
-                R.drawable.ic_documents, featTileColor,
-                activity.getString(R.string.about_changelog),
-                activity.getString(R.string.about_changelog_sub),
-                textPrimary, textSecondary, d, compact,
-                () -> ChangelogDialogHelper.show(activity)
-        );
-
-        LinearLayout.LayoutParams featLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        featLp.bottomMargin = Math.round((compact ? 10 : 12) * d);
-        body.addView(featuredCard, featLp);
-
-        // 3. כרטיס מקובץ עבה ונקי עם קווי הפרדה דקים לשאר הפעולות
+        // 2. כרטיס מקובץ עבה ונקי עם קווי הפרדה דקים לכל פעולות המידע והתחזוקה
         LinearLayout groupCard = new LinearLayout(activity);
         groupCard.setOrientation(LinearLayout.VERTICAL);
         groupCard.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
@@ -144,6 +121,17 @@ public class AboutDialogHelper {
                 activity.getString(R.string.about_check_updates_sub),
                 textPrimary, textSecondary, d, compact,
                 () -> UpdateChecker.checkForUpdates(activity, true)
+        );
+
+        addInsetDivider(groupCard, divider, d, compact);
+
+        addAboutCardRow(
+                groupCard, activity,
+                R.drawable.ic_documents, accent,
+                activity.getString(R.string.about_changelog),
+                activity.getString(R.string.about_changelog_sub),
+                textPrimary, textSecondary, d, compact,
+                () -> ChangelogDialogHelper.show(activity)
         );
 
         addInsetDivider(groupCard, divider, d, compact);
@@ -466,73 +454,190 @@ public class AboutDialogHelper {
     }
 
     public static void showLicenseDialog(Activity activity) {
-        int theme = PrefsManager.getThemeMode(activity);
-        int textPrimary = ThemeHelper.getPrimaryTextColor(activity, theme);
-        int textSecondary = ThemeHelper.getSecondaryTextColor(activity, theme);
-        int accent = ThemeHelper.getAccentColor(activity, theme);
+        if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
 
-        LinearLayout body = new LinearLayout(activity);
+        final int theme = PrefsManager.getThemeMode(activity);
+        final int textPrimary = ThemeHelper.getPrimaryTextColor(activity, theme);
+        final int textSecondary = ThemeHelper.getSecondaryTextColor(activity, theme);
+        final int accent = ThemeHelper.getAccentColor(activity, theme);
+        final int divider = ThemeHelper.getDividerColor(activity, theme);
+        final boolean dark = ThemeHelper.isDarkSurface(activity, theme);
+        final boolean compact = ThemeHelper.isSmallScreen(activity) || ThemeHelper.isCompactLandscape(activity);
+        final float d = activity.getResources().getDisplayMetrics().density;
+
+        final String hebrewText = ThemeHelper.formatBidiRtlText(activity.getString(R.string.about_license_text));
+        final String englishText = loadBundledEnglishLicense(activity);
+
+        final LinearLayout body = new LinearLayout(activity);
         body.setOrientation(LinearLayout.VERTICAL);
         body.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        int pad = ThemeHelper.dpScaled(activity, 4);
-        body.setPadding(pad, pad, pad, pad);
+        int pad = Math.round(4 * d);
+        body.setPadding(pad, Math.round(6 * d), pad, pad);
 
-        TextView tvNotice = new TextView(activity);
+        final TextView tvNotice = new TextView(activity);
         tvNotice.setText(ThemeHelper.formatBidiRtlText(activity.getString(R.string.about_license_english_hint)));
         tvNotice.setTextColor(accent);
-        tvNotice.setTextSize(ThemeHelper.spScaled(activity, 12.5f));
+        tvNotice.setTextSize(ThemeHelper.spScaled(activity, 12.4f));
         tvNotice.setTypeface(Typeface.DEFAULT_BOLD);
-        tvNotice.setPadding(0, 0, 0, ThemeHelper.dpScaled(activity, 10));
+        tvNotice.setPadding(0, 0, 0, Math.round(10 * d));
         ThemeHelper.applySmartRtlText(tvNotice);
         body.addView(tvNotice);
 
-        TextView tvBody = new TextView(activity);
-        tvBody.setText(ThemeHelper.formatBidiRtlText(activity.getString(R.string.about_license_text)));
+        final TextView tvBody = new TextView(activity);
+        tvBody.setText(hebrewText);
         tvBody.setTextColor(textPrimary);
         tvBody.setTextSize(ThemeHelper.spScaled(activity, 13.2f));
-        tvBody.setLineSpacing(ThemeHelper.dpScaled(activity, 2), 1.2f);
+        tvBody.setLineSpacing(Math.round(2 * d), 1.2f);
         ThemeHelper.applySmartRtlText(tvBody);
-        body.addView(tvBody);
+        body.addView(tvBody, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        ThemedDialogHelper.showCustomDialog(
-                activity,
-                activity.getString(R.string.about_license_title),
-                null,
-                body,
-                activity.getString(R.string.btn_close),
-                null,
-                activity.getString(R.string.about_license_btn_english),
-                () -> showEnglishLicenseDialog(activity, textSecondary),
-                false
-        );
-    }
+        DialogScaffold.create(activity)
+                .setCustomHeader(dismissDialog -> {
+                    LinearLayout headerWrap = new LinearLayout(activity);
+                    headerWrap.setOrientation(LinearLayout.VERTICAL);
+                    headerWrap.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
 
-    private static void showEnglishLicenseDialog(Activity activity, int textSecondary) {
-        String englishText = loadBundledEnglishLicense(activity);
-        int theme = PrefsManager.getThemeMode(activity);
-        int textPrimary = ThemeHelper.getPrimaryTextColor(activity, theme);
+                    LinearLayout headerRow = new LinearLayout(activity);
+                    headerRow.setOrientation(LinearLayout.HORIZONTAL);
+                    headerRow.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+                    headerRow.setGravity(Gravity.CENTER_VERTICAL);
+                    headerRow.setPadding(Math.round(2 * d), 0, Math.round(2 * d), Math.round(10 * d));
 
-        TextView tv = new TextView(activity);
-        tv.setText(englishText);
-        tv.setTextColor(textPrimary);
-        tv.setTextSize(ThemeHelper.spScaled(activity, 12.2f));
-        tv.setTextDirection(View.TEXT_DIRECTION_LTR);
-        tv.setGravity(Gravity.LEFT);
-        tv.setLineSpacing(ThemeHelper.dpScaled(activity, 2), 1.15f);
-        int p = ThemeHelper.dpScaled(activity, 4);
-        tv.setPadding(p, p, p, p);
+                    ImageButton btnBackTopLeft = ThemeHelper.createBorderlessSvgButton(
+                            activity,
+                            R.drawable.ic_arrow_back,
+                            accent,
+                            activity.getString(R.string.cd_back_to_about),
+                            compact ? 34 : 38,
+                            8,
+                            v -> dismissDialog.run()
+                    );
+                    btnBackTopLeft.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+                    headerRow.addView(btnBackTopLeft);
 
-        ThemedDialogHelper.showCustomDialog(
-                activity,
-                "LICENSE (Governing English Text)",
-                null,
-                tv,
-                activity.getString(R.string.btn_close),
-                null,
-                null,
-                null,
-                false
-        );
+                    final LinearLayout titleCol = new LinearLayout(activity);
+                    titleCol.setOrientation(LinearLayout.VERTICAL);
+                    titleCol.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+
+                    final TextView tvHeader = new TextView(activity);
+                    tvHeader.setText(activity.getString(R.string.about_license_short_title));
+                    tvHeader.setTextColor(textPrimary);
+                    tvHeader.setTextSize(ThemeHelper.spScaled(activity, compact ? 15.5f : 17f));
+                    tvHeader.setTypeface(Typeface.DEFAULT_BOLD);
+                    tvHeader.setMaxLines(1);
+                    tvHeader.setEllipsize(TextUtils.TruncateAt.END);
+                    ThemeHelper.applySmartRtlText(tvHeader);
+                    titleCol.addView(tvHeader);
+
+                    final TextView tvSub = new TextView(activity);
+                    tvSub.setText(ThemeHelper.formatBidiRtlText(activity.getString(R.string.about_license_short_sub)));
+                    tvSub.setTextColor(textSecondary);
+                    tvSub.setTextSize(ThemeHelper.spScaled(activity, compact ? 11.2f : 12f));
+                    tvSub.setMaxLines(1);
+                    tvSub.setEllipsize(TextUtils.TruncateAt.END);
+                    ThemeHelper.applySmartRtlText(tvSub);
+                    titleCol.addView(tvSub);
+
+                    // מתג מעוצב למעבר לשפה האנגלית בשורת הכותרת העליונה
+                    final LinearLayout langTogglePill = new LinearLayout(activity);
+                    langTogglePill.setOrientation(LinearLayout.HORIZONTAL);
+                    langTogglePill.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+                    langTogglePill.setGravity(Gravity.CENTER_VERTICAL);
+                    langTogglePill.setPadding(
+                            Math.round((compact ? 8 : 10) * d),
+                            Math.round(3 * d),
+                            Math.round((compact ? 6 : 8) * d),
+                            Math.round(3 * d));
+
+                    final GradientDrawable pillBg = new GradientDrawable();
+                    pillBg.setCornerRadius(999f);
+                    pillBg.setColor(ColorUtils.setAlphaComponent(accent, dark ? 24 : 14));
+                    pillBg.setStroke(Math.max(1, Math.round(1 * d)),
+                            ColorUtils.setAlphaComponent(divider, 140));
+                    langTogglePill.setBackground(pillBg);
+
+                    final TextView tvLang = new TextView(activity);
+                    tvLang.setText(activity.getString(R.string.about_license_english_toggle));
+                    tvLang.setTextColor(textSecondary);
+                    tvLang.setTextSize(ThemeHelper.spScaled(activity, compact ? 11.2f : 12f));
+                    tvLang.setTypeface(Typeface.DEFAULT_BOLD);
+                    LinearLayout.LayoutParams langTxtLp = new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                    langTxtLp.setMarginEnd(Math.round(6 * d));
+                    langTogglePill.addView(tvLang, langTxtLp);
+
+                    final MaterialSwitch swEnglish = ThemeHelper.createThemedSwitch(activity, theme);
+                    swEnglish.setContentDescription(activity.getString(R.string.about_license_btn_english));
+                    swEnglish.setScaleX(0.84f);
+                    swEnglish.setScaleY(0.84f);
+                    langTogglePill.addView(swEnglish);
+
+                    swEnglish.setOnCheckedChangeListener((buttonView, isEnglish) -> {
+                        if (!PrefsManager.isReduceAnimations(activity)) {
+                            AutoTransition tr = new AutoTransition();
+                            tr.setDuration(180L);
+                            TransitionManager.beginDelayedTransition(body, tr);
+                        }
+                        if (isEnglish) {
+                            pillBg.setColor(ColorUtils.setAlphaComponent(accent, dark ? 44 : 26));
+                            pillBg.setStroke(Math.max(1, Math.round(1.2f * d)),
+                                    ColorUtils.setAlphaComponent(accent, 145));
+                            tvLang.setTextColor(accent);
+
+                            tvHeader.setText(activity.getString(R.string.about_license_english_title));
+                            tvSub.setText(activity.getString(R.string.about_license_english_sub));
+                            tvNotice.setVisibility(View.GONE);
+                            body.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+                            tvBody.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+                            tvBody.setTextDirection(View.TEXT_DIRECTION_LTR);
+                            tvBody.setGravity(Gravity.LEFT);
+                            tvBody.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
+                            tvBody.setTextSize(ThemeHelper.spScaled(activity, 12.2f));
+                            tvBody.setLineSpacing(Math.round(2 * d), 1.15f);
+                            tvBody.setText(englishText);
+                        } else {
+                            pillBg.setColor(ColorUtils.setAlphaComponent(accent, dark ? 24 : 14));
+                            pillBg.setStroke(Math.max(1, Math.round(1 * d)),
+                                    ColorUtils.setAlphaComponent(divider, 140));
+                            tvLang.setTextColor(textSecondary);
+
+                            tvHeader.setText(activity.getString(R.string.about_license_short_title));
+                            tvSub.setText(ThemeHelper.formatBidiRtlText(activity.getString(R.string.about_license_short_sub)));
+                            tvNotice.setVisibility(View.VISIBLE);
+                            body.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+                            tvBody.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+                            tvBody.setGravity(Gravity.RIGHT);
+                            tvBody.setTextSize(ThemeHelper.spScaled(activity, 13.2f));
+                            tvBody.setLineSpacing(Math.round(2 * d), 1.2f);
+                            tvBody.setText(hebrewText);
+                            ThemeHelper.applySmartRtlText(tvBody);
+                        }
+                    });
+                    langTogglePill.setOnClickListener(v -> swEnglish.toggle());
+
+                    LinearLayout.LayoutParams pillLp = new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                    pillLp.setMargins(Math.round(6 * d), 0, Math.round(6 * d), 0);
+                    headerRow.addView(langTogglePill, pillLp);
+
+                    LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(
+                            0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                    titleLp.setMarginStart(Math.round(6 * d));
+                    headerRow.addView(titleCol, titleLp);
+
+                    headerWrap.addView(headerRow);
+
+                    View sep = new View(activity);
+                    sep.setBackgroundColor(ColorUtils.setAlphaComponent(divider, 90));
+                    headerWrap.addView(sep, new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, Math.round(1 * d))));
+
+                    return headerWrap;
+                })
+                .setBody(body)
+                .setMaxWidthsDp(500, 680)
+                .show();
     }
 
     private static String loadBundledEnglishLicense(Activity activity) {

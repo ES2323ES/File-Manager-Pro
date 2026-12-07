@@ -72,6 +72,7 @@ public class AudioCutterActivity extends AppCompatActivity {
 
     private Uri selectedAudioUri = null;
     private File resolvedSourceFile = null;
+    private File tempCopiedCacheFile = null;
     private String resolvedDisplayName = "";
     private String sourceMimeType = "";
     private long sourceSizeBytes = 0L;
@@ -652,6 +653,7 @@ public class AudioCutterActivity extends AppCompatActivity {
             currentWaveTask = null;
         }
         releaseMediaPlayer();
+        cleanupTempCacheCopy();
 
         resolvedSourceFile = directFile;
         resolvedDisplayName = (displayName != null && !displayName.trim().isEmpty()) ? displayName : "audio";
@@ -676,69 +678,57 @@ public class AudioCutterActivity extends AppCompatActivity {
             long parsedDur = 0L;
             String detectedMime = "";
             long detectedSize = queryUriSizeBytes(uri, directFile);
+            File usableFile = directFile;
+            Uri effectiveUri = uri;
 
-            MediaMetadataRetriever mmr = new MediaMetadataRetriever();
-            ParcelFileDescriptor pfd = null;
-            try {
-                if (directFile != null && directFile.isFile()) {
-                    mmr.setDataSource(directFile.getAbsolutePath());
-                } else {
-                    pfd = getContentResolver().openFileDescriptor(uri, "r");
-                    if (pfd != null) {
-                        mmr.setDataSource(pfd.getFileDescriptor());
-                    } else {
-                        mmr.setDataSource(this, uri);
-                    }
-                }
-                String durStr = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION);
-                if (durStr != null) parsedDur = Long.parseLong(durStr.trim());
-                String mimeStr = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_MIMETYPE);
-                if (mimeStr != null) detectedMime = mimeStr;
-            } catch (Throwable ignored) {
-            } finally {
-                try { mmr.release(); } catch (Throwable ignored) {}
-                if (pfd != null) try { pfd.close(); } catch (Throwable ignored) {}
-            }
+            long[] durOut = new long[1];
+            String[] mimeOut = new String[1];
+            probeAudioMetadata(uri, directFile, durOut, mimeOut);
+            parsedDur = durOut[0];
+            detectedMime = mimeOut[0];
 
-            // גיבוי דרך MediaExtractor אם MMR החזיר 0 או לא זיהה MIME
-            MediaExtractor ext = new MediaExtractor();
-            ParcelFileDescriptor extPfd = null;
-            try {
-                if (directFile != null && directFile.isFile()) {
-                    ext.setDataSource(directFile.getAbsolutePath());
-                } else {
-                    extPfd = getContentResolver().openFileDescriptor(uri, "r");
-                    if (extPfd != null) {
-                        ext.setDataSource(extPfd.getFileDescriptor());
-                    } else {
-                        ext.setDataSource(this, uri, null);
+            // אם ספק Content אינו מאפשר קריאה ישירה או גישה אקראית (SAF/ענן/OTG) - נכין עותק מטמון עמיד ומהיר
+            if (usableFile == null && "content".equalsIgnoreCase(uri.getScheme()) && parsedDur <= 0L) {
+                try {
+                    MediaUriCopyHelper.sweepStaleCacheFiles(getCacheDir());
+                    String ext = resolvedDisplayName.contains(".")
+                            ? resolvedDisplayName.substring(resolvedDisplayName.lastIndexOf('.'))
+                            : ".m4a";
+                    if (ext.length() > 10 || ext.contains("/")) ext = ".m4a";
+                    File cached = new File(getCacheDir(), MediaUriCopyHelper.CACHE_PREFIX + System.currentTimeMillis() + ext);
+                    MediaUriCopyHelper.copyUriAtomically(
+                            AudioCutterActivity.this,
+                            uri,
+                            cached,
+                            detectedSize,
+                            () -> gen != loadGeneration.get() || Thread.currentThread().isInterrupted(),
+                            null);
+                    if (cached.exists() && cached.length() > 0L) {
+                        tempCopiedCacheFile = cached;
+                        usableFile = cached;
+                        effectiveUri = Uri.fromFile(cached);
+                        detectedSize = cached.length();
+                        probeAudioMetadata(effectiveUri, usableFile, durOut, mimeOut);
+                        parsedDur = durOut[0];
+                        if (!mimeOut[0].isEmpty()) detectedMime = mimeOut[0];
                     }
+                } catch (Throwable copyErr) {
+                    AppLogger.warn(AudioCutterActivity.this, "AudioCutter", "Cache fallback copy skipped: " + copyErr.getMessage());
                 }
-                for (int i = 0; i < ext.getTrackCount(); i++) {
-                    MediaFormat fmt = ext.getTrackFormat(i);
-                    String mime = fmt.getString(MediaFormat.KEY_MIME);
-                    if (mime != null && mime.startsWith("audio/")) {
-                        detectedMime = mime;
-                        if (parsedDur <= 0L && fmt.containsKey(MediaFormat.KEY_DURATION)) {
-                            parsedDur = fmt.getLong(MediaFormat.KEY_DURATION) / 1000L;
-                        }
-                        break;
-                    }
-                }
-            } catch (Throwable ignored) {
-            } finally {
-                try { ext.release(); } catch (Throwable ignored) {}
-                if (extPfd != null) try { extPfd.close(); } catch (Throwable ignored) {}
             }
 
             if (gen != loadGeneration.get() || Thread.currentThread().isInterrupted()) return;
             final long finalDur = Math.max(0L, parsedDur);
             final String finalMime = detectedMime;
             final long finalSize = detectedSize;
+            final File finalUsable = usableFile;
+            final Uri finalUri = effectiveUri;
 
             runOnUiThread(() -> {
                 if (gen != loadGeneration.get() || isFinishing() || isDestroyed()) return;
                 if (loadingStrip != null) loadingStrip.setVisibility(View.GONE);
+                resolvedSourceFile = finalUsable;
+                selectedAudioUri = finalUri;
                 sourceMimeType = finalMime;
                 sourceSizeBytes = finalSize;
                 if (!isLosslessAudioMuxerSupported(sourceMimeType)) {
@@ -747,14 +737,75 @@ public class AudioCutterActivity extends AppCompatActivity {
                 }
                 if (finalDur > 0L) {
                     applyLoadedDuration(finalDur);
-                    preparePreviewAsync(gen, uri);
-                    extractWaveformAsync(gen, uri, directFile, finalDur);
+                    preparePreviewAsync(gen, finalUri);
+                    extractWaveformAsync(gen, finalUri, finalUsable, finalDur);
                 } else {
                     // ניסיון הכנה אסינכרוני של MediaPlayer לקבלת משך אם נכשל קודם
-                    preparePreviewAsync(gen, uri);
+                    preparePreviewAsync(gen, finalUri);
                 }
             });
         });
+    }
+
+    private void probeAudioMetadata(Uri uri, @Nullable File file, long[] durOut, String[] mimeOut) {
+        long parsedDur = 0L;
+        String detectedMime = "";
+
+        MediaMetadataRetriever mmr = new MediaMetadataRetriever();
+        ParcelFileDescriptor pfd = null;
+        try {
+            if (file != null && file.isFile()) {
+                mmr.setDataSource(file.getAbsolutePath());
+            } else {
+                pfd = getContentResolver().openFileDescriptor(uri, "r");
+                if (pfd != null) {
+                    mmr.setDataSource(pfd.getFileDescriptor());
+                } else {
+                    mmr.setDataSource(this, uri);
+                }
+            }
+            String durStr = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION);
+            if (durStr != null) parsedDur = Long.parseLong(durStr.trim());
+            String mimeStr = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_MIMETYPE);
+            if (mimeStr != null) detectedMime = mimeStr;
+        } catch (Throwable ignored) {
+        } finally {
+            try { mmr.release(); } catch (Throwable ignored) {}
+            if (pfd != null) try { pfd.close(); } catch (Throwable ignored) {}
+        }
+
+        // גיבוי דרך MediaExtractor אם MMR החזיר 0 או לא זיהה MIME
+        MediaExtractor ext = new MediaExtractor();
+        ParcelFileDescriptor extPfd = null;
+        try {
+            if (file != null && file.isFile()) {
+                ext.setDataSource(file.getAbsolutePath());
+            } else {
+                extPfd = getContentResolver().openFileDescriptor(uri, "r");
+                if (extPfd != null) {
+                    ext.setDataSource(extPfd.getFileDescriptor());
+                } else {
+                    ext.setDataSource(this, uri, null);
+                }
+            }
+            for (int i = 0; i < ext.getTrackCount(); i++) {
+                MediaFormat fmt = ext.getTrackFormat(i);
+                String mime = fmt.getString(MediaFormat.KEY_MIME);
+                if (mime != null && mime.startsWith("audio/")) {
+                    detectedMime = mime;
+                    if (parsedDur <= 0L && fmt.containsKey(MediaFormat.KEY_DURATION)) {
+                        parsedDur = fmt.getLong(MediaFormat.KEY_DURATION) / 1000L;
+                    }
+                    break;
+                }
+            }
+        } catch (Throwable ignored) {
+        } finally {
+            try { ext.release(); } catch (Throwable ignored) {}
+            if (extPfd != null) try { extPfd.close(); } catch (Throwable ignored) {}
+        }
+        durOut[0] = Math.max(0L, parsedDur);
+        mimeOut[0] = detectedMime != null ? detectedMime : "";
     }
 
     private void preparePreviewAsync(int gen, Uri uri) {
@@ -1690,6 +1741,11 @@ public class AudioCutterActivity extends AppCompatActivity {
         syncPlayButton();
     }
 
+    private void cleanupTempCacheCopy() {
+        MediaUriCopyHelper.deleteQuietly(tempCopiedCacheFile);
+        tempCopiedCacheFile = null;
+    }
+
     @Override
     protected void onDestroy() {
         super.onDestroy();
@@ -1697,6 +1753,7 @@ public class AudioCutterActivity extends AppCompatActivity {
         if (currentLoadTask != null) currentLoadTask.cancel(true);
         if (currentWaveTask != null) currentWaveTask.cancel(true);
         releaseMediaPlayer();
+        cleanupTempCacheCopy();
         loadExecutor.shutdownNow();
         waveExecutor.shutdownNow();
         cutExecutor.shutdownNow();

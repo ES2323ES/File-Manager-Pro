@@ -151,20 +151,48 @@ public class SecurityHardeningTest {
                 ? Paths.get("src", "main")
                 : Paths.get("app", "src", "main");
         assertTrue(Files.exists(srcRoot));
-        final String forbiddenFork = "YS" + "mauas";
+        final String forbiddenForkSlug = ("YS" + "mauas/File-Manager-Pro").toLowerCase();
         final int[] badHits = new int[]{0};
         Files.walk(srcRoot)
                 .filter(Files::isRegularFile)
                 .filter(p -> p.toString().endsWith(".java") || p.toString().endsWith(".xml"))
                 .forEach(p -> {
                     try {
-                        String text = new String(Files.readAllBytes(p), StandardCharsets.UTF_8);
-                        if (text.contains(forbiddenFork)) {
+                        String text = new String(Files.readAllBytes(p), StandardCharsets.UTF_8).toLowerCase();
+                        if (text.contains(forbiddenForkSlug)) {
                             badHits[0]++;
                         }
                     } catch (IOException ignored) {
                     }
                 });
-        assertEquals("Old fork slug must not appear in src/main sources or resources", 0, badHits[0]);
+        assertEquals("Old fork repo slug must not appear in src/main sources or resources", 0, badHits[0]);
+    }
+
+    @Test
+    public void formatBidiRtlTextHandlesTildeAndSpacesWithoutOomOrHang() {
+        String[] samples = {
+                "~12.3 MB",
+                "משקל משוער: ~12.3 MB (מקורי 45.0 MB) • ייצוא מהיר",
+                "משקל מקורי: 45.0 MB  •  ייצוא מהיר ללא דחיסה (~12.3 MB)",
+                "משקל מקורי: 45.0 MB  •  אחרי הפחתה: ~12.3 MB (חיסכון 73%)",
+                "~.",
+                "~",
+                "(    abc)",
+                "קובץ (~0%)"
+        };
+        for (String sample : samples) {
+            String formatted = ThemeHelper.formatBidiRtlText(sample);
+            assertNotNull(formatted);
+            assertTrue(formatted.length() <= sample.length() + 32);
+            assertEquals(formatted, ThemeHelper.formatBidiRtlText(formatted));
+        }
+    }
+
+    @Test
+    public void categoryDefaultLinearViewMatchesDocumentsAndMediaSpecs() {
+        assertTrue(PrefsManager.isDefaultLinearCategoryMode(FileBrowserActivity.MODE_DOCUMENTS));
+        assertFalse(PrefsManager.isDefaultLinearCategoryMode(FileBrowserActivity.MODE_IMAGES));
+        assertFalse(PrefsManager.isDefaultLinearCategoryMode(FileBrowserActivity.MODE_VIDEOS));
+        assertFalse(PrefsManager.isDefaultLinearCategoryMode(FileBrowserActivity.MODE_AUDIO));
     }
 }

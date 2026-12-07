@@ -1,5 +1,7 @@
 package com.aishhatorah.filemanagerpro;
 
+import android.content.Context;
+
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.security.KeyStore;
@@ -14,13 +16,14 @@ import javax.net.ssl.TrustManagerFactory;
 import javax.net.ssl.X509TrustManager;
 
 /**
- * סעיף 1: תמיכה מלאה ברשתות מסוננות (כגון נטפרי) לבדיקת והורדת עדכונים מ-GitHub,
- * ע"י שילוב מאובטח של תעודות אבטחה שהמשתמש התקין במכשיר (AndroidCAStore user certs)
- * תוך הגבלה מוחלטת וקשיחה לדומיינים הרשמיים של GitHub בלבד!
+ * סעיף 1 + 4.1.1: תמיכה מלאה ברשתות מסוננות (כגון נטפרי) לבדיקת והורדת עדכונים מ-GitHub,
+ * עם אפשרות להקשחה לתעודות מערכת בלבד (strict_github_system_certs_only)
+ * והגבלה קשיחה לדומיינים הרשמיים של GitHub בלבד.
  */
 public final class GitHubTrustHelper {
 
     private static volatile SSLSocketFactory cachedGitHubSocketFactory = null;
+    private static volatile SSLSocketFactory cachedSystemOnlySocketFactory = null;
 
     private GitHubTrustHelper() {
     }
@@ -50,6 +53,11 @@ public final class GitHubTrustHelper {
     }
 
     public static HttpURLConnection openRedirectAwareConnection(String urlStr, String acceptHeader) throws Exception {
+        return openRedirectAwareConnection(null, urlStr, acceptHeader);
+    }
+
+    public static HttpURLConnection openRedirectAwareConnection(Context context, String urlStr, String acceptHeader) throws Exception {
+        boolean strictSystemOnly = context != null && PrefsManager.isStrictGitHubSystemCertsOnly(context);
         String currentUrl = urlStr;
         for (int hop = 0; hop < 8; hop++) {
             URL url = new URL(currentUrl);
@@ -58,7 +66,9 @@ public final class GitHubTrustHelper {
             }
 
             HttpsURLConnection conn = (HttpsURLConnection) url.openConnection();
-            SSLSocketFactory sf = getOrBuildGitHubSocketFactory();
+            SSLSocketFactory sf = strictSystemOnly
+                    ? getOrBuildSystemOnlySocketFactory()
+                    : getOrBuildGitHubSocketFactory();
             if (sf != null) {
                 conn.setSSLSocketFactory(sf);
             }
@@ -91,6 +101,24 @@ public final class GitHubTrustHelper {
             return conn;
         }
         throw new IllegalStateException("Too many redirects");
+    }
+
+    private static synchronized SSLSocketFactory getOrBuildSystemOnlySocketFactory() {
+        if (cachedSystemOnlySocketFactory != null) {
+            return cachedSystemOnlySocketFactory;
+        }
+        try {
+            TrustManagerFactory sysTmf = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
+            sysTmf.init((KeyStore) null);
+            X509TrustManager sysTm = findX509TrustManager(sysTmf.getTrustManagers());
+            if (sysTm != null) {
+                SSLContext sc = SSLContext.getInstance("TLS");
+                sc.init(null, new TrustManager[]{sysTm}, null);
+                cachedSystemOnlySocketFactory = sc.getSocketFactory();
+            }
+        } catch (Throwable ignored) {
+        }
+        return cachedSystemOnlySocketFactory;
     }
 
     private static synchronized SSLSocketFactory getOrBuildGitHubSocketFactory() {

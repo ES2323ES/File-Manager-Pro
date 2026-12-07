@@ -62,9 +62,9 @@ public class PrefsManager {
         prefs(context).edit().putInt("custom_accent_color", argbColor).apply();
     }
 
-    // סעיף 6: גודל תצוגה באפליקציה
+    // סעיף 6 + #22: גודל תצוגה באפליקציה (ברירת מחדל 105%)
     public static float getUiScale(Context context) {
-        float val = prefs(context).getFloat("ui_scale_factor", 1.0f);
+        float val = prefs(context).getFloat("ui_scale_factor", 1.05f);
         return Math.max(0.82f, Math.min(1.32f, val));
     }
 
@@ -80,6 +80,22 @@ public class PrefsManager {
     public static void setReduceAnimations(Context context, boolean reduce) {
         if (context == null) return;
         prefs(context).edit().putBoolean("reduce_animations", reduce).apply();
+    }
+
+    public static final int GLASS_OPACITY_SOFT = 0;
+    public static final int GLASS_OPACITY_BALANCED = 1;
+    public static final int GLASS_OPACITY_OPAQUE = 2;
+
+    public static int getGlassOpacityLevel(Context context) {
+        if (context == null) return GLASS_OPACITY_BALANCED;
+        int lvl = prefs(context).getInt("glass_opacity_level", GLASS_OPACITY_BALANCED);
+        return Math.max(GLASS_OPACITY_SOFT, Math.min(GLASS_OPACITY_OPAQUE, lvl));
+    }
+
+    public static void setGlassOpacityLevel(Context context, int level) {
+        if (context == null) return;
+        int clamped = Math.max(GLASS_OPACITY_SOFT, Math.min(GLASS_OPACITY_OPAQUE, level));
+        prefs(context).edit().putInt("glass_opacity_level", clamped).apply();
     }
 
     // סעיף 6: בחירת מנוע ניגון/צפייה (אפליקציה מול מערכת)
@@ -334,9 +350,13 @@ public class PrefsManager {
     }
 
     // סעיף 26: תצוגה ליניארית (כל הקבצים) או מחולקת לפי תיקיות
+    public static boolean isDefaultLinearCategoryMode(String mode) {
+        return FileBrowserActivity.MODE_DOCUMENTS.equals(mode);
+    }
+
     public static boolean isCategoryLinearView(Context context, String mode) {
         String key = "linear_view_" + (mode == null ? "" : mode);
-        return prefs(context).getBoolean(key, false);
+        return prefs(context).getBoolean(key, isDefaultLinearCategoryMode(mode));
     }
 
     public static void setCategoryLinearView(Context context, String mode, boolean linear) {
@@ -638,8 +658,92 @@ public class PrefsManager {
         prefs(context).edit().remove("recent_searches_list").apply();
     }
 
+    public static boolean isStorageOnboardingHandled(Context context) {
+        return context != null && prefs(context).getBoolean("storage_onboarding_handled", false);
+    }
+
+    public static void setStorageOnboardingHandled(Context context, boolean handled) {
+        if (context == null) return;
+        prefs(context).edit().putBoolean("storage_onboarding_handled", handled).apply();
+    }
+
+    public static boolean isStorageRestrictedMode(Context context) {
+        return context != null && prefs(context).getBoolean("storage_restricted_mode", false);
+    }
+
+    public static void setStorageRestrictedMode(Context context, boolean restricted) {
+        if (context == null) return;
+        prefs(context).edit().putBoolean("storage_restricted_mode", restricted).apply();
+    }
+
+    public static boolean isStrictGitHubSystemCertsOnly(Context context) {
+        return context != null && prefs(context).getBoolean("strict_github_system_certs_only", false);
+    }
+
+    public static void setStrictGitHubSystemCertsOnly(Context context, boolean strict) {
+        if (context == null) return;
+        prefs(context).edit().putBoolean("strict_github_system_certs_only", strict).apply();
+    }
+
+    // דגל פנימי המאפשר לכבות/להפעיל את עקיפות MTS/M2TS לבדיקה מול גרסאות Media3 חדשות
+    public static boolean isMtsWorkaroundEnabled(Context context) {
+        return context == null || prefs(context).getBoolean("mts_workaround_enabled", true);
+    }
+
+    public static void setMtsWorkaroundEnabled(Context context, boolean enabled) {
+        if (context == null) return;
+        prefs(context).edit().putBoolean("mts_workaround_enabled", enabled).apply();
+    }
+
+    public static String getAppFontKey(Context context) {
+        if (context == null) return FontManager.KEY_SYSTEM;
+        String val = prefs(context).getString("app_font_key", FontManager.KEY_SYSTEM);
+        return (val == null || val.trim().isEmpty()) ? FontManager.KEY_SYSTEM : val.trim();
+    }
+
+    public static void setAppFontKey(Context context, String key) {
+        if (context == null) return;
+        String clean = (key == null || key.trim().isEmpty()) ? FontManager.KEY_SYSTEM : key.trim();
+        prefs(context).edit().putString("app_font_key", clean).apply();
+    }
+
+    public static String getCustomFontPath(Context context) {
+        if (context == null) return "";
+        return prefs(context).getString("custom_font_path", "");
+    }
+
+    public static void setCustomFontPath(Context context, String path) {
+        if (context == null) return;
+        prefs(context).edit().putString("custom_font_path", path == null ? "" : path).apply();
+    }
+
+    public static String getCustomFontDisplayName(Context context) {
+        if (context == null) return "";
+        return prefs(context).getString("custom_font_name", "");
+    }
+
+    public static void setCustomFontDisplayName(Context context, String name) {
+        if (context == null) return;
+        prefs(context).edit().putString("custom_font_name", name == null ? "" : name).apply();
+    }
+
+    public static boolean isFirstLaunchOnboardingDone(Context context) {
+        return context != null && prefs(context).getBoolean("first_launch_onboarding_done", false);
+    }
+
+    public static void setFirstLaunchOnboardingDone(Context context, boolean done) {
+        if (context == null) return;
+        prefs(context).edit().putBoolean("first_launch_onboarding_done", done).apply();
+    }
+
     public static void resetAll(Context context) {
         String currentKnown = getLastKnownAppVersion(context);
-        prefs(context).edit().clear().putString("last_known_app_version", currentKnown).apply();
+        boolean onboardingDone = isFirstLaunchOnboardingDone(context);
+        prefs(context).edit()
+                .clear()
+                .putString("last_known_app_version", currentKnown)
+                .putBoolean("first_launch_onboarding_done", onboardingDone)
+                .apply();
+        FontManager.invalidateCache();
     }
 }

@@ -28,19 +28,18 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import java.io.File;
-import java.nio.file.DirectoryStream;
-import java.nio.file.Files;
-import java.nio.file.LinkOption;
 import java.nio.file.Path;
-import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.PriorityQueue;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 public class StorageAnalyzerActivity extends AppCompatActivity {
@@ -61,6 +60,7 @@ public class StorageAnalyzerActivity extends AppCompatActivity {
     private final AtomicInteger scanGen = new AtomicInteger(0);
     private final List<SizedFile> largestFiles = new ArrayList<>();
 
+    private LinearLayout rootContainer;
     private TextView tvStatusSummary;
     private ProgressBar scanSpinner;
     private HeavyAdapter adapter;
@@ -87,6 +87,7 @@ public class StorageAnalyzerActivity extends AppCompatActivity {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        rootContainer = root;
         ThemeHelper.applyWallpaperBackdrop(this, root, theme);
 
         LinearLayout topBar = new LinearLayout(this);
@@ -108,8 +109,8 @@ public class StorageAnalyzerActivity extends AppCompatActivity {
         lpTitle.setMarginStart(dp(6));
         topBar.addView(tvTitle, lpTitle);
 
-        Button btnRescan = ThemedDialogHelper.createThemedButton(this, "סרוק שוב", theme, true, false);
-        btnRescan.setOnClickListener(v -> runHeavyFilesScan());
+        Button btnRescan = ThemedDialogHelper.createThemedButton(this, "סריקה עמוקה", theme, true, false);
+        btnRescan.setOnClickListener(v -> runHeavyFilesScan(true));
         topBar.addView(btnRescan);
 
         root.addView(topBar);
@@ -161,86 +162,134 @@ public class StorageAnalyzerActivity extends AppCompatActivity {
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         setContentView(root);
-        runHeavyFilesScan();
+        runHeavyFilesScan(false);
     }
 
-    private void runHeavyFilesScan() {
+    @Override
+    protected void onResume() {
+        super.onResume();
+        StoragePermissionHelper.onActivityResumed(this, rootContainer, 1, () -> runHeavyFilesScan(false));
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, @NonNull String[] permissions, @NonNull int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        StoragePermissionHelper.onRequestPermissionsResult(
+                this, rootContainer, 1, requestCode, () -> runHeavyFilesScan(false));
+    }
+
+    private void runHeavyFilesScan(final boolean forceDeepScan) {
         final int gen = scanGen.incrementAndGet();
         scanSpinner.setVisibility(View.VISIBLE);
-        tvStatusSummary.setText("סורק אחסון פנימי וכרטיס SD לאיתור הקבצים הכבדים ביותר...");
+        tvStatusSummary.setText(forceDeepScan
+                ? "מבצע סריקה מקבילית עמוקה באחסון הפנימי ובכרטיס ה-SD..."
+                : "טוען נתוני אחסון והקבצים הכבדים מהאינדקס...");
 
         executor.execute(() -> {
-            PriorityQueue<SizedFile> minHeap = new PriorityQueue<>(TOP_FILES_LIMIT + 1,
+            long startNs = System.nanoTime();
+            boolean showHidden = PrefsManager.isShowHidden(this);
+            StorageUtils.StorageStat st = StorageUtils.getInternalStorageStat();
+            String alertNote = StorageUtils.checkAndNotify96Threshold(this);
+
+            List<SizedFile> quickTop = new ArrayList<>();
+            if (!forceDeepScan) {
+                Map<String, SizedFile> merged = new HashMap<>();
+                List<FileIndexDatabase.IndexedFileRecord> dbRecs = FileIndexDatabase.getInstance(this)
+                        .queryLargestFiles(showHidden, TOP_FILES_LIMIT);
+                for (FileIndexDatabase.IndexedFileRecord rec : dbRecs) {
+                    merged.put(rec.file.getAbsolutePath(), new SizedFile(rec.file, rec.sizeBytes));
+                }
+                List<FileIndexDatabase.IndexedFileRecord> msRecs = StorageUtils
+                        .queryLargestMediaStoreFiles(this, showHidden, TOP_FILES_LIMIT);
+                for (FileIndexDatabase.IndexedFileRecord rec : msRecs) {
+                    merged.putIfAbsent(rec.file.getAbsolutePath(), new SizedFile(rec.file, rec.sizeBytes));
+                }
+                quickTop.addAll(merged.values());
+                Collections.sort(quickTop, (a, b) -> Long.compare(b.size, a.size));
+                if (quickTop.size() > TOP_FILES_LIMIT) {
+                    quickTop = new ArrayList<>(quickTop.subList(0, TOP_FILES_LIMIT));
+                }
+            }
+
+            if (scanGen.get() != gen) return;
+
+            if (!forceDeepScan && !quickTop.isEmpty()) {
+                long instantMs = (System.nanoTime() - startNs) / 1_000_000L;
+                AppLogger.info(this, "ScanTiming", "analyzer_instant_ms=" + instantMs + " count=" + quickTop.size());
+                final List<SizedFile> readyQuick = quickTop;
+                runOnUiThread(() -> publishHeavyResult(gen, readyQuick, st, alertNote, false));
+                return;
+            }
+
+            // סריקה עמוקה מקבילית (2-4 תהליכונים) תוך דילוג על Android/data, Android/obb, .thumbnails ו-cache
+            final AtomicBoolean cancelFlag = new AtomicBoolean(false);
+            final PriorityQueue<SizedFile> minHeap = new PriorityQueue<>(TOP_FILES_LIMIT + 1,
                     (a, b) -> Long.compare(a.size, b.size));
+            final Object heapLock = new Object();
 
+            List<Path> roots = new ArrayList<>();
             File internalRoot = Environment.getExternalStorageDirectory();
-            if (internalRoot != null) {
-                scanRecursive(internalRoot.toPath(), minHeap, 0, gen);
-            }
-
+            if (internalRoot != null && internalRoot.exists()) roots.add(internalRoot.toPath());
             StorageUtils.StorageStat sd = StorageUtils.getExternalSdCardStat(this);
-            if (sd.available && sd.root != null) {
-                scanRecursive(sd.root.toPath(), minHeap, 0, gen);
-            }
+            if (sd.available && sd.root != null && sd.root.exists()) roots.add(sd.root.toPath());
+
+            FileIndexDatabase.scanRootsParallel(
+                    roots,
+                    8,
+                    FileIndexDatabase.recommendedWorkerThreads(),
+                    cancelFlag,
+                    batch -> {
+                        if (scanGen.get() != gen) {
+                            cancelFlag.set(true);
+                            return;
+                        }
+                        synchronized (heapLock) {
+                            for (FileIndexDatabase.ScannedEntry e : batch) {
+                                if (e.isDir || e.sizeBytes <= 1024L * 100L) continue;
+                                if (!showHidden && e.isHidden) continue;
+                                if (minHeap.size() < TOP_FILES_LIMIT) {
+                                    minHeap.offer(new SizedFile(new File(e.path), e.sizeBytes));
+                                } else if (!minHeap.isEmpty() && e.sizeBytes > minHeap.peek().size) {
+                                    minHeap.poll();
+                                    minHeap.offer(new SizedFile(new File(e.path), e.sizeBytes));
+                                }
+                            }
+                        }
+                    }
+            );
             if (scanGen.get() != gen) return;
 
             List<SizedFile> top = new ArrayList<>(minHeap);
             Collections.sort(top, (a, b) -> Long.compare(b.size, a.size));
+            long deepMs = (System.nanoTime() - startNs) / 1_000_000L;
+            AppLogger.info(this, "ScanTiming", "analyzer_deep_parallel_ms=" + deepMs + " count=" + top.size());
 
-            StorageUtils.StorageStat st = StorageUtils.getInternalStorageStat();
-            String alertNote = StorageUtils.checkAndNotify96Threshold(this);
-
-            runOnUiThread(() -> {
-                if (isFinishing() || isDestroyed() || scanGen.get() != gen) return;
-                scanSpinner.setVisibility(View.GONE);
-                largestFiles.clear();
-                largestFiles.addAll(top);
-                adapter.notifyDataSetChanged();
-
-                String header = String.format(Locale.US,
-                        "אחסון ראשי: %.1f%% תפוס (%s פנויים) • נמצאו %d קבצים מובילים במשקל",
-                        st.usedPercent, StorageUtils.formatSize(st.freeBytes), top.size());
-                if (alertNote != null) {
-                    header = "אזהרה: התפוסה מעל 96%! מומלץ לפנות קבצים כבדים:\n" + header;
-                    tvStatusSummary.setTextColor(Color.parseColor("#DC2626"));
-                }
-                tvStatusSummary.setText(header);
-            });
+            runOnUiThread(() -> publishHeavyResult(gen, top, st, alertNote, true));
         });
     }
 
-    private void scanRecursive(Path dir, PriorityQueue<SizedFile> minHeap, int depth, int gen) {
-        if (dir == null || depth > 8 || scanGen.get() != gen) return;
-        Path dirNamePath = dir.getFileName();
-        String dirName = dirNamePath != null ? dirNamePath.toString() : "";
-        if ("Android".equals(dirName) || ".FileManagerPro_Trash".equals(dirName)) return;
+    private void publishHeavyResult(
+            int gen,
+            List<SizedFile> top,
+            StorageUtils.StorageStat st,
+            String alertNote,
+            boolean fromDeepScan
+    ) {
+        if (isFinishing() || isDestroyed() || scanGen.get() != gen) return;
+        scanSpinner.setVisibility(View.GONE);
+        largestFiles.clear();
+        largestFiles.addAll(top);
+        adapter.notifyDataSetChanged();
 
-        try (DirectoryStream<Path> stream = Files.newDirectoryStream(dir)) {
-            for (Path child : stream) {
-                if (scanGen.get() != gen) return;
-                BasicFileAttributes attr;
-                try {
-                    attr = Files.readAttributes(child, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
-                } catch (Throwable ignored) {
-                    continue;
-                }
-                if (attr.isSymbolicLink()) continue;
-                if (attr.isDirectory()) {
-                    scanRecursive(child, minHeap, depth + 1, gen);
-                } else {
-                    long len = attr.size();
-                    if (len > 1024L * 100L) {
-                        if (minHeap.size() < TOP_FILES_LIMIT) {
-                            minHeap.offer(new SizedFile(child.toFile(), len));
-                        } else if (!minHeap.isEmpty() && len > minHeap.peek().size) {
-                            minHeap.poll();
-                            minHeap.offer(new SizedFile(child.toFile(), len));
-                        }
-                    }
-                }
-            }
-        } catch (Throwable ignored) {
+        String suffix = fromDeepScan ? " (סריקה עמוקה)" : " (תצוגה מיידית מהאינדקס)";
+        String header = String.format(Locale.US,
+                "אחסון ראשי: %.1f%% תפוס (%s פנויים) • נמצאו %d קבצים מובילים%s",
+                st.usedPercent, StorageUtils.formatSize(st.freeBytes), top.size(), suffix);
+        if (alertNote != null) {
+            header = "אזהרה: התפוסה מעל 96%! מומלץ לפנות קבצים כבדים:\n" + header;
+            tvStatusSummary.setTextColor(Color.parseColor("#DC2626"));
         }
+        tvStatusSummary.setText(ThemeHelper.formatBidiRtlText(header));
     }
 
     private void showHeavyFileActions(File f, View anchor) {
@@ -262,8 +311,10 @@ public class StorageAnalyzerActivity extends AppCompatActivity {
                         startActivity(viewer);
                     } else if (index == 1) {
                         if (RecycleBinManager.moveToTrash(this, f)) {
+                            FileIndexDatabase.getInstance(this).removePath(f.getAbsolutePath());
+                            FileScanCache.onPathRemoved(this, f.getAbsolutePath());
                             Toast.makeText(this, "הועבר לסל המיחזור", Toast.LENGTH_SHORT).show();
-                            runHeavyFilesScan();
+                            runHeavyFilesScan(false);
                         }
                     } else if (index == 2) {
                         ThemedDialogHelper.showCustomDialog(
@@ -274,8 +325,10 @@ public class StorageAnalyzerActivity extends AppCompatActivity {
                                 "מחק לצמיתות",
                                 () -> {
                                     if (StorageUtils.deleteRecursively(f)) {
+                                        FileIndexDatabase.getInstance(this).removePath(f.getAbsolutePath());
+                                        FileScanCache.onPathRemoved(this, f.getAbsolutePath());
                                         Toast.makeText(this, "נמחק לצמיתות ופינה מקום", Toast.LENGTH_SHORT).show();
-                                        runHeavyFilesScan();
+                                        runHeavyFilesScan(false);
                                     }
                                 },
                                 "סגור",

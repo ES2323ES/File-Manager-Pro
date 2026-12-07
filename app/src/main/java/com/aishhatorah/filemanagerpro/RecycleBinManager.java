@@ -10,8 +10,10 @@ import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
+import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -58,7 +60,7 @@ public class RecycleBinManager {
                 File parentNm = new File(parent, ".nomedia");
                 if (!parentNm.exists()) parentNm.createNewFile();
                 File innerNm = new File(dir, ".nomedia");
-                if (innerNm.exists()) innerNm.delete();
+                Files.deleteIfExists(innerNm.toPath());
                 return;
             }
             File nm = new File(dir, ".nomedia");
@@ -78,30 +80,39 @@ public class RecycleBinManager {
             if (children != null) {
                 for (File child : children) {
                     if (".nomedia".equals(child.getName())) {
-                        child.delete();
+                        Files.deleteIfExists(child.toPath());
                         continue;
                     }
                     if (MANIFEST_FILE.equals(child.getName())) {
                         mergeManifest(context, child, newDir);
-                        child.delete();
+                        Files.deleteIfExists(child.toPath());
                         continue;
                     }
                     File target = StorageUtils.uniqueDestinationFile(newDir, child.getName());
                     if (!child.renameTo(target)) {
                         try {
                             if (StorageUtils.copyFileOrDir(child, newDir)) {
-                                StorageUtils.deleteRecursively(child);
+                                File copied = new File(newDir, child.getName());
+                                if (copied.exists() && !copied.equals(target)) {
+                                    copied.renameTo(target);
+                                }
+                                if (!StorageUtils.deleteRecursively(child)) {
+                                    StorageUtils.deleteRecursively(target);
+                                    AppLogger.warn(context, "RecycleBin", "Migration rollback for " + child.getName());
+                                }
                             }
-                        } catch (Exception ignored) {
+                        } catch (Exception ex) {
+                            AppLogger.warn(context, "RecycleBin", "Legacy trash migration error: " + ex.getMessage());
                         }
                     }
                 }
             }
             File[] rem = legacy.listFiles();
             if (rem == null || rem.length == 0) {
-                legacy.delete();
+                Files.deleteIfExists(legacy.toPath());
             }
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
+            AppLogger.warn(context, "RecycleBin", "Failed migrating legacy trash: " + t.getMessage());
         }
     }
 
@@ -140,11 +151,17 @@ public class RecycleBinManager {
             if (!moved) {
                 if (StorageUtils.copyFileOrDir(target, trashDir)) {
                     File copied = new File(trashDir, target.getName());
-                    if (copied.exists() && !copied.equals(dest)) {
-                        copied.renameTo(dest);
+                    File createdDest = copied;
+                    if (copied.exists() && !copied.equals(dest) && copied.renameTo(dest)) {
+                        createdDest = dest;
                     }
-                    StorageUtils.deleteRecursively(target);
-                    moved = true;
+                    if (StorageUtils.deleteRecursively(target)) {
+                        dest = createdDest;
+                        moved = true;
+                    } else {
+                        StorageUtils.deleteRecursively(createdDest);
+                        AppLogger.warn(context, "RecycleBin", "Rolled back trash copy because source delete failed: " + target.getName());
+                    }
                 }
             }
 
@@ -154,7 +171,8 @@ public class RecycleBinManager {
                 saveEntries(trashDir, entries);
                 return true;
             }
-        } catch (Exception ignored) {
+        } catch (Exception ex) {
+            AppLogger.warn(context, "RecycleBin", "moveToTrash failed: " + ex.getMessage());
         }
         return false;
     }
@@ -193,11 +211,16 @@ public class RecycleBinManager {
             if (!ok && destFile.getParentFile() != null) {
                 if (StorageUtils.copyFileOrDir(trashFile, destFile.getParentFile())) {
                     File copied = new File(destFile.getParentFile(), trashFile.getName());
-                    if (copied.exists() && !copied.equals(destFile)) {
-                        copied.renameTo(destFile);
+                    File createdDest = copied;
+                    if (copied.exists() && !copied.equals(destFile) && copied.renameTo(destFile)) {
+                        createdDest = destFile;
                     }
-                    StorageUtils.deleteRecursively(trashFile);
-                    ok = true;
+                    if (StorageUtils.deleteRecursively(trashFile)) {
+                        ok = true;
+                    } else {
+                        StorageUtils.deleteRecursively(createdDest);
+                        AppLogger.warn(context, "RecycleBin", "Rolled back restore copy because trash delete failed: " + trashFile.getName());
+                    }
                 }
             }
 
@@ -207,6 +230,7 @@ public class RecycleBinManager {
             }
             return ok;
         } catch (Exception e) {
+            AppLogger.warn(context, "RecycleBin", "restoreFromTrash failed: " + e.getMessage());
             return false;
         }
     }

@@ -205,6 +205,32 @@ public final class GlassAnchoredPopoverHelper {
         handleRef[0] = showPanel(activity, anchor, title, subtitle, null, scroll, 296, forceDarkGlass, null);
     }
 
+    private static View resolveValidWindowDecor(Activity activity, View anchor) {
+        if (activity == null) return null;
+        View actDecor = activity.getWindow() != null ? activity.getWindow().getDecorView() : null;
+        View dlgDecor = ThemedDialogHelper.getTopDialogDecorView(activity);
+        View candidate = null;
+        if (anchor != null && anchor.isAttachedToWindow()) {
+            View root = anchor.getRootView();
+            if (root != null && root.getWindowToken() != null) {
+                boolean isHostWindow = (root == actDecor || root == dlgDecor);
+                boolean isPopupWindowDecor = root.getClass().getSimpleName().contains("PopupDecor");
+                if (isHostWindow || !isPopupWindowDecor) {
+                    candidate = root;
+                }
+            }
+        }
+        if (candidate == null && dlgDecor != null
+                && dlgDecor.isAttachedToWindow() && dlgDecor.getWindowToken() != null) {
+            candidate = dlgDecor;
+        }
+        if (candidate == null && actDecor != null
+                && actDecor.isAttachedToWindow() && actDecor.getWindowToken() != null) {
+            candidate = actDecor;
+        }
+        return candidate;
+    }
+
     public static PopoverHandle showPanel(
             Activity activity,
             View anchor,
@@ -219,8 +245,10 @@ public final class GlassAnchoredPopoverHelper {
         if (activity == null || activity.isFinishing() || activity.isDestroyed() || customContent == null) {
             return () -> { };
         }
-        View decor = activity.getWindow() != null ? activity.getWindow().getDecorView() : anchor;
-        if (decor == null) return () -> { };
+        View decor = resolveValidWindowDecor(activity, anchor);
+        if (decor == null || decor.getWindowToken() == null) {
+            return () -> { };
+        }
 
         float d = activity.getResources().getDisplayMetrics().density;
         DisplayMetrics dm = activity.getResources().getDisplayMetrics();
@@ -260,7 +288,10 @@ public final class GlassAnchoredPopoverHelper {
 
         GradientDrawable glassBg = new GradientDrawable();
         glassBg.setCornerRadius((compactLand ? 16f : 20f) * d);
-        glassBg.setColor(ColorUtils.setAlphaComponent(cardBase, dark ? 236 : 244));
+        int fillColor = forceDarkGlass
+                ? ColorUtils.setAlphaComponent(cardBase, ThemeHelper.GLASS_ALPHA_READING_NO_WALLPAPER_DARK)
+                : ThemeHelper.getGlassCardFillColor(activity, theme, true);
+        glassBg.setColor(fillColor);
         glassBg.setStroke(Math.max(2, Math.round(1.2f * d)),
                 ColorUtils.setAlphaComponent(dark ? Color.WHITE : accent, dark ? 56 : 75));
         card.setBackground(glassBg);
@@ -346,8 +377,8 @@ public final class GlassAnchoredPopoverHelper {
         if (validAnchor) {
             int[] aLoc = new int[2];
             int[] dLoc = new int[2];
-            anchor.getLocationInWindow(aLoc);
-            decor.getLocationInWindow(dLoc);
+            anchor.getLocationOnScreen(aLoc);
+            decor.getLocationOnScreen(dLoc);
             int relLeft = aLoc[0] - dLoc[0];
             int relTop = aLoc[1] - dLoc[1];
             int anchorW = anchor.getWidth();
@@ -452,13 +483,23 @@ public final class GlassAnchoredPopoverHelper {
             card.setTranslationY(0f);
             card.setAlpha(1f);
             backdrop.setAlpha(1f);
-            popup.showAtLocation(decor, Gravity.NO_GRAVITY, 0, 0);
+            try {
+                popup.showAtLocation(decor, Gravity.NO_GRAVITY, 0, 0);
+            } catch (android.view.WindowManager.BadTokenException ex) {
+                AppLogger.warn(activity, "Popover", "Failed showing popover: " + ex.getMessage());
+                return () -> { };
+            }
         } else {
             card.setScaleX(0.86f);
             card.setScaleY(0.82f);
             card.setTranslationY(enterDy);
             card.setAlpha(0f);
-            popup.showAtLocation(decor, Gravity.NO_GRAVITY, 0, 0);
+            try {
+                popup.showAtLocation(decor, Gravity.NO_GRAVITY, 0, 0);
+            } catch (android.view.WindowManager.BadTokenException ex) {
+                AppLogger.warn(activity, "Popover", "Failed showing popover: " + ex.getMessage());
+                return () -> { };
+            }
 
             backdrop.animate().alpha(1f).setDuration(175).start();
             card.animate()
@@ -470,6 +511,8 @@ public final class GlassAnchoredPopoverHelper {
                     .setInterpolator(new DecelerateInterpolator())
                     .start();
         }
+
+        FontManager.applyToViewTree(activity, overlay);
 
         return dismissAction::run;
     }

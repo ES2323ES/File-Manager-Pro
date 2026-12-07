@@ -5,11 +5,11 @@
     android:viewportHeight="48">
     <!-- Document body -->
     <path
-        android:fillColor="#3B82F6"
+        android:fillColor="#4A83DB"
         android:pathData="M13,6 H29 L38,15 V38 C38,40.2 36.2,42 34,42 H13 C10.8,42 9,40.2 9,38 V10 C9,7.8 10.8,6 13,6 Z" />
     <!-- Folded corner -->
     <path
-        android:fillColor="#93C5FD"
+        android:fillColor="#A5CAFA"
         android:pathData="M29,6 V13 C29,14.1 29.9,15 31,15 H38 Z" />
     <!-- Document lines -->
     <path
