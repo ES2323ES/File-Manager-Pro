@@ -8,7 +8,7 @@
         errorLine2="                      ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/java/com/aishhatorah/filemanagerpro/UpdateChecker.java"
-            line="860"
+            line="844"
             column="23"/>
     </issue>
 
@@ -470,7 +470,7 @@
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/java/com/aishhatorah/filemanagerpro/UpdateChecker.java"
-            line="840"
+            line="824"
             column="13"/>
     </issue>
 

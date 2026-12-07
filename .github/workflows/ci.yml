@@ -56,11 +56,13 @@ jobs:
       - name: Build Signed Release APK
         run: |
           ./gradlew assembleRelease --no-daemon
-          APK_PATH=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
-          if [ -z "$APK_PATH" ]; then
+          APKS=$(find app/build/outputs/apk/release -name "*.apk" | sort)
+          if [ -z "$APKS" ]; then
             echo "ERROR: Release APK not produced"
             exit 1
           fi
-          SIZE_BYTES=$(stat -c%s "$APK_PATH")
-          SIZE_MB=$((SIZE_BYTES / 1024 / 1024))
-          echo "Release APK: $APK_PATH (${SIZE_BYTES} bytes, ~${SIZE_MB} MB)"
+          while IFS= read -r APK_PATH; do
+            SIZE_BYTES=$(stat -c%s "$APK_PATH")
+            SIZE_MB=$(awk "BEGIN {printf \"%.2f\", $SIZE_BYTES / 1048576}")
+            echo "Release APK: $APK_PATH (${SIZE_BYTES} bytes, ${SIZE_MB} MB)"
+          done <<< "$APKS"

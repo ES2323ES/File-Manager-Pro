@@ -76,29 +76,41 @@ jobs:
           VERSION_NAME: ${{ steps.app_ver.outputs.version }}
         run: |
           mkdir -p dist-artifacts
-          APK_PATH=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
-          if [ -z "$APK_PATH" ]; then
-            echo "ERROR: Release APK not found"
+          APK_ARM64=$(find app/build/outputs/apk/release -name "*arm64-v8a*.apk" | head -n 1)
+          APK_ARM32=$(find app/build/outputs/apk/release -name "*armeabi-v7a*.apk" | head -n 1)
+          if [ -z "$APK_ARM64" ] || [ -z "$APK_ARM32" ]; then
+            echo "ERROR: Expected ABI split APKs not found in app/build/outputs/apk/release"
+            ls -la app/build/outputs/apk/release || true
             exit 1
           fi
-          SIZE_BYTES=$(stat -c%s "$APK_PATH")
+          SIZE_BYTES=$(stat -c%s "$APK_ARM64")
           SIZE_MB=$(awk "BEGIN {printf \"%.2f\", $SIZE_BYTES / 1048576}")
+          ARM32_SIZE_BYTES=$(stat -c%s "$APK_ARM32")
+          ARM32_SIZE_MB=$(awk "BEGIN {printf \"%.2f\", $ARM32_SIZE_BYTES / 1048576}")
+
           VERSIONED_APK="File-Manager-Pro-v${VERSION_NAME}.apk"
           CANONICAL_APK="File-Manager-Pro.apk"
+          ARM32_APK="File-Manager-Pro-v${VERSION_NAME}-armeabi-v7a.apk"
           SOURCE_ZIP="File-Manager-Pro-v${VERSION_NAME}-Source.zip"
 
-          cp "$APK_PATH" "dist-artifacts/${VERSIONED_APK}"
-          cp "$APK_PATH" "dist-artifacts/${CANONICAL_APK}"
+          cp "$APK_ARM64" "dist-artifacts/${VERSIONED_APK}"
+          cp "$APK_ARM64" "dist-artifacts/${CANONICAL_APK}"
+          cp "$APK_ARM32" "dist-artifacts/${ARM32_APK}"
           git archive --format=zip --prefix="File-Manager-Pro-v${VERSION_NAME}/" -o "dist-artifacts/${SOURCE_ZIP}" HEAD
 
-          (cd dist-artifacts && sha256sum "${CANONICAL_APK}" "${VERSIONED_APK}" > SHA256SUMS)
+          (cd dist-artifacts && sha256sum "${CANONICAL_APK}" "${VERSIONED_APK}" "${ARM32_APK}" > SHA256SUMS)
           APK_SHA=$(sha256sum "dist-artifacts/${VERSIONED_APK}" | awk '{print $1}')
+          ARM32_SHA=$(sha256sum "dist-artifacts/${ARM32_APK}" | awk '{print $1}')
 
           echo "size_mb=${SIZE_MB}" >> "$GITHUB_OUTPUT"
+          echo "arm32_size_mb=${ARM32_SIZE_MB}" >> "$GITHUB_OUTPUT"
           echo "apk_sha=${APK_SHA}" >> "$GITHUB_OUTPUT"
+          echo "arm32_sha=${ARM32_SHA}" >> "$GITHUB_OUTPUT"
+          echo "arm64-v8a APK size: ${SIZE_MB} MB (${SIZE_BYTES} bytes)"
+          echo "armeabi-v7a APK size: ${ARM32_SIZE_MB} MB (${ARM32_SIZE_BYTES} bytes)"
           cat dist-artifacts/SHA256SUMS
 
-      - name: Calculate Next Auto-Increment Release Tag (V1..V24...)
+      - name: Calculate Next Auto-Increment Release Tag (V1..V25...)
         id: calc_tag
         env:
           MANUAL_TAG: ${{ github.event.inputs.release_slot }}
@@ -124,7 +136,9 @@ jobs:
           VERSION_CODE: ${{ steps.app_ver.outputs.code }}
           TAG: ${{ steps.calc_tag.outputs.tag }}
           SIZE_MB: ${{ steps.artifacts.outputs.size_mb }}
+          ARM32_SIZE_MB: ${{ steps.artifacts.outputs.arm32_size_mb }}
           APK_SHA: ${{ steps.artifacts.outputs.apk_sha }}
+          ARM32_SHA: ${{ steps.artifacts.outputs.arm32_sha }}
           REPO: ${{ github.repository }}
         run: |
           python3 scripts/changelog_tool.py --release-notes "$VERSION_NAME" > release-notes.md
@@ -134,10 +148,13 @@ jobs:
             echo ""
             echo "### פרטי גרסה והורדה ישירה"
             echo "- גרסה: \`${VERSION_NAME}\` (VersionCode: ${VERSION_CODE}, תגית: \`${TAG}\`)"
-            echo "- גודל APK (כולל מנוע LibVLC מלא להשמעה חדה של MTS/M2TS): ${SIZE_MB} MB"
-            echo "- SHA-256: \`${APK_SHA}\`"
-            echo "- [הורדת APK גרסה v${VERSION_NAME}](https://github.com/${REPO}/releases/download/${TAG}/File-Manager-Pro-v${VERSION_NAME}.apk)"
-            echo "- [הורדת קובץ התקנה ראשי](https://github.com/${REPO}/releases/download/${TAG}/File-Manager-Pro.apk)"
+            echo "- קובץ ראשי \`arm64-v8a\` (למכשירי אנדרואיד 64-ביט, כולל LibVLC מלא ל-MTS/M2TS): ${SIZE_MB} MB"
+            echo "- קובץ תואם \`armeabi-v7a\` (למכשירי 32-ביט ישנים, כולל LibVLC מלא): ${ARM32_SIZE_MB} MB"
+            echo "- SHA-256 (arm64-v8a): \`${APK_SHA}\`"
+            echo "- SHA-256 (armeabi-v7a): \`${ARM32_SHA}\`"
+            echo "- [הורדת APK ראשי arm64-v8a (v${VERSION_NAME})](https://github.com/${REPO}/releases/download/${TAG}/File-Manager-Pro-v${VERSION_NAME}.apk)"
+            echo "- [הורדת קובץ התקנה קבוע (arm64-v8a)](https://github.com/${REPO}/releases/download/${TAG}/File-Manager-Pro.apk)"
+            echo "- [הורדת APK למכשירי 32-ביט (armeabi-v7a)](https://github.com/${REPO}/releases/download/${TAG}/File-Manager-Pro-v${VERSION_NAME}-armeabi-v7a.apk)"
             echo "- [הורדת קוד מקור](https://github.com/${REPO}/releases/download/${TAG}/File-Manager-Pro-v${VERSION_NAME}-Source.zip)"
           } >> release-notes.md
 
@@ -164,6 +181,7 @@ jobs:
             gh release upload "$TAG" \
               "dist-artifacts/File-Manager-Pro.apk" \
               "dist-artifacts/File-Manager-Pro-v${VERSION_NAME}.apk" \
+              "dist-artifacts/File-Manager-Pro-v${VERSION_NAME}-armeabi-v7a.apk" \
               "dist-artifacts/File-Manager-Pro-v${VERSION_NAME}-Source.zip" \
               "dist-artifacts/SHA256SUMS" \
               --clobber
@@ -171,6 +189,7 @@ jobs:
             gh release create "$TAG" \
               "dist-artifacts/File-Manager-Pro.apk" \
               "dist-artifacts/File-Manager-Pro-v${VERSION_NAME}.apk" \
+              "dist-artifacts/File-Manager-Pro-v${VERSION_NAME}-armeabi-v7a.apk" \
               "dist-artifacts/File-Manager-Pro-v${VERSION_NAME}-Source.zip" \
               "dist-artifacts/SHA256SUMS" \
               --target "$GITHUB_SHA" \

@@ -43,7 +43,9 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -180,25 +182,7 @@ public class UpdateChecker {
     }
 
     private static JSONObject resolveReleaseApkAsset(JSONArray assets, String remoteVer) {
-        if (assets == null) return null;
-        String versionedName = "File-Manager-Pro-v" + remoteVer + ".apk";
-        for (int i = 0; i < assets.length(); i++) {
-            JSONObject asset = assets.optJSONObject(i);
-            if (asset == null) continue;
-            String name = asset.optString("name", "");
-            if (versionedName.equalsIgnoreCase(name) || "File-Manager-Pro.apk".equalsIgnoreCase(name)) {
-                return asset;
-            }
-        }
-        for (int i = 0; i < assets.length(); i++) {
-            JSONObject asset = assets.optJSONObject(i);
-            if (asset == null) continue;
-            String name = asset.optString("name", "").toLowerCase(Locale.ROOT);
-            if (name.endsWith(".apk")) {
-                return asset;
-            }
-        }
-        return null;
+        return resolveReleaseApkAssetForAbis(assets, remoteVer, Build.SUPPORTED_ABIS);
     }
 
     private static String resolveReleaseSha256SumsUrl(JSONArray assets) {
@@ -897,6 +881,78 @@ public class UpdateChecker {
                 Toast.makeText(activity, activity.getString(R.string.update_download_failed), Toast.LENGTH_LONG).show();
             }
         }
+    }
+
+    static JSONObject resolveReleaseApkAssetForAbis(JSONArray assets, String remoteVer, String[] supportedAbis) {
+        if (assets == null) return null;
+        List<String> names = new ArrayList<>(assets.length());
+        for (int i = 0; i < assets.length(); i++) {
+            JSONObject asset = assets.optJSONObject(i);
+            names.add(asset != null ? asset.optString("name", "") : "");
+        }
+        String chosen = selectPreferredApkAssetName(names, remoteVer, supportedAbis);
+        if (chosen == null) return null;
+        for (int i = 0; i < assets.length(); i++) {
+            JSONObject asset = assets.optJSONObject(i);
+            if (asset != null && chosen.equals(asset.optString("name", ""))) {
+                return asset;
+            }
+        }
+        return null;
+    }
+
+    static String selectPreferredApkAssetName(List<String> assetNames, String remoteVer, String[] supportedAbis) {
+        if (assetNames == null || assetNames.isEmpty()) return null;
+        boolean supportsArm64 = false;
+        boolean supportsArm32 = false;
+        if (supportedAbis != null) {
+            for (String abi : supportedAbis) {
+                if ("arm64-v8a".equalsIgnoreCase(abi)) {
+                    supportsArm64 = true;
+                } else if ("armeabi-v7a".equalsIgnoreCase(abi)) {
+                    supportsArm32 = true;
+                }
+            }
+        }
+        boolean preferArm32Only = supportsArm32 && !supportsArm64;
+        if (preferArm32Only) {
+            String arm32Versioned = "File-Manager-Pro-v" + remoteVer + "-armeabi-v7a.apk";
+            for (String name : assetNames) {
+                if (name != null && arm32Versioned.equalsIgnoreCase(name)) {
+                    return name;
+                }
+            }
+            for (String name : assetNames) {
+                if (name == null) continue;
+                String lower = name.toLowerCase(Locale.ROOT);
+                if (lower.endsWith(".apk") && lower.contains("armeabi-v7a")) {
+                    return name;
+                }
+            }
+        }
+
+        String arm64Versioned = "File-Manager-Pro-v" + remoteVer + "-arm64-v8a.apk";
+        String versionedName = "File-Manager-Pro-v" + remoteVer + ".apk";
+        for (String name : assetNames) {
+            if (name != null && (versionedName.equalsIgnoreCase(name)
+                    || arm64Versioned.equalsIgnoreCase(name)
+                    || "File-Manager-Pro.apk".equalsIgnoreCase(name))) {
+                return name;
+            }
+        }
+        for (String name : assetNames) {
+            if (name == null) continue;
+            String lower = name.toLowerCase(Locale.ROOT);
+            if (lower.endsWith(".apk") && !lower.contains("armeabi-v7a")) {
+                return name;
+            }
+        }
+        for (String name : assetNames) {
+            if (name != null && name.toLowerCase(Locale.ROOT).endsWith(".apk")) {
+                return name;
+            }
+        }
+        return null;
     }
 
     private static void deleteQuietlyLogged(Activity activity, File file) {
