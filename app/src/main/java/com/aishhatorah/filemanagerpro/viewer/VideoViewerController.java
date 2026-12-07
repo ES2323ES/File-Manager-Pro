@@ -68,11 +68,14 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import androidx.media3.extractor.ExtractorsFactory;
 
 import com.aishhatorah.filemanagerpro.AudioPlayerManager;
+import com.aishhatorah.filemanagerpro.FileConflictDialogHelper;
+import com.aishhatorah.filemanagerpro.FileOpenWithHelper;
 import com.aishhatorah.filemanagerpro.GifToolsHelper;
 import com.aishhatorah.filemanagerpro.GlassSideDrawerHelper;
 import com.aishhatorah.filemanagerpro.MediaFormatHelper;
 import com.aishhatorah.filemanagerpro.MpegTsNormalizer;
 import com.aishhatorah.filemanagerpro.NormalizedTsExoDataSource;
+import com.aishhatorah.filemanagerpro.OperationProgressHelper;
 import com.aishhatorah.filemanagerpro.PrefsManager;
 import com.aishhatorah.filemanagerpro.ProVideoEditorActivity;
 import com.aishhatorah.filemanagerpro.R;
@@ -188,6 +191,10 @@ public class VideoViewerController {
         return awaitingInitialVideoPlay;
     }
 
+    public int getPlaylistSize() {
+        return videoPlaylist.size();
+    }
+
     public void render(int theme, LinearLayout topBar) {
         ViewerUiHelper.applyMediaTransparentSystemBars(activity);
         File targetFile = host.getTargetFile();
@@ -264,6 +271,30 @@ public class VideoViewerController {
         FrameLayout.LayoutParams centerLp = new FrameLayout.LayoutParams(
                 centerPlaySize, centerPlaySize, Gravity.CENTER);
         stageRoot.addView(btnCenterPlayPause, centerLp);
+
+        ImageButton btnFloatPrev = ViewerUiHelper.createCleanBorderlessIconButton(activity, R.drawable.ic_skip_prev, dp(42), Color.WHITE);
+        GradientDrawable prevScrim = new GradientDrawable();
+        prevScrim.setShape(GradientDrawable.OVAL);
+        prevScrim.setColor(Color.argb(125, 8, 12, 22));
+        prevScrim.setStroke(Math.max(1, dp(1)), Color.argb(75, 255, 255, 255));
+        btnFloatPrev.setBackground(prevScrim);
+        btnFloatPrev.setPadding(dp(9), dp(9), dp(9), dp(9));
+        btnFloatPrev.setContentDescription("קודם");
+        FrameLayout.LayoutParams prevFlp = new FrameLayout.LayoutParams(dp(42), dp(42), Gravity.LEFT | Gravity.CENTER_VERTICAL);
+        prevFlp.leftMargin = dp(10);
+        stageRoot.addView(btnFloatPrev, prevFlp);
+
+        ImageButton btnFloatNext = ViewerUiHelper.createCleanBorderlessIconButton(activity, R.drawable.ic_skip_next, dp(42), Color.WHITE);
+        GradientDrawable nextScrim = new GradientDrawable();
+        nextScrim.setShape(GradientDrawable.OVAL);
+        nextScrim.setColor(Color.argb(125, 8, 12, 22));
+        nextScrim.setStroke(Math.max(1, dp(1)), Color.argb(75, 255, 255, 255));
+        btnFloatNext.setBackground(nextScrim);
+        btnFloatNext.setPadding(dp(9), dp(9), dp(9), dp(9));
+        btnFloatNext.setContentDescription("הבא");
+        FrameLayout.LayoutParams nextFlp = new FrameLayout.LayoutParams(dp(42), dp(42), Gravity.RIGHT | Gravity.CENTER_VERTICAL);
+        nextFlp.rightMargin = dp(10);
+        stageRoot.addView(btnFloatNext, nextFlp);
 
         final ImageButton btnFloatingUnlock = ViewerUiHelper.createCleanBorderlessIconButton(activity, R.drawable.ic_lock, dp(48), Color.WHITE);
         btnFloatingUnlock.setContentDescription("שחרור נעילת מסך");
@@ -500,7 +531,7 @@ public class VideoViewerController {
         });
 
         host.registerMediaChrome(false, true, false, stageRoot, videoViewport, topBar, bottomCard,
-                null, null, btnCenterPlayPause, btnFloatingUnlock, null);
+                btnFloatPrev, btnFloatNext, btnCenterPlayPause, btnFloatingUnlock, null);
 
         final boolean[] lastSyncedPlaying = new boolean[]{false};
         final int[] lastSyncedPlayRes = new int[]{0};
@@ -591,6 +622,8 @@ public class VideoViewerController {
         btnVidPlayPause.setOnClickListener(playPauseClick);
         btnVidBack10.setOnClickListener(v -> seekVideoBy(-10_000));
         btnVidFwd10.setOnClickListener(v -> seekVideoBy(10_000));
+        btnFloatPrev.setOnClickListener(v -> advanceVideoPlaylist(-1, syncVidButtons));
+        btnFloatNext.setOnClickListener(v -> advanceVideoPlaylist(1, syncVidButtons));
         btnVidPrev.setOnClickListener(v -> advanceVideoPlaylist(-1, syncVidButtons));
         btnVidNext.setOnClickListener(v -> advanceVideoPlaylist(1, syncVidButtons));
 
@@ -960,16 +993,28 @@ public class VideoViewerController {
                 }));
         items.add(GlassSideDrawerHelper.DrawerItem.action(
                 "ייצוא קטע פתיחה ל-GIF", R.drawable.ic_images, () -> {
-                    Toast.makeText(activity, "מייצר GIF מהסרטון...", Toast.LENGTH_SHORT).show();
-                    host.getExecutor().execute(() -> {
-                        try {
-                            File parent = tf.getParentFile() != null ? tf.getParentFile() : activity.getFilesDir();
-                            File outGif = StorageUtils.uniqueDestinationFile(parent, tf.getName() + ".gif");
-                            GifToolsHelper.videoToGif(activity, tf, outGif, 480, 10);
-                            host.getUiHandler().post(() -> Toast.makeText(activity, "נוצר GIF: " + outGif.getName(), Toast.LENGTH_LONG).show());
-                        } catch (Exception e) {
-                            host.getUiHandler().post(() -> Toast.makeText(activity, "שגיאה: " + e.getMessage(), Toast.LENGTH_LONG).show());
-                        }
+                    File parent = tf.getParentFile() != null ? tf.getParentFile() : activity.getFilesDir();
+                    String stem = tf.getName().replaceFirst("\\.[^.]+$", "");
+                    File candidate = new File(parent, (stem.isEmpty() ? tf.getName() : stem) + ".gif");
+                    resolveVideoGifTarget(candidate, outGif -> {
+                        final OperationProgressHelper.Handle progress = OperationProgressHelper.show(
+                                activity, "ייצוא קטע פתיחה ל-GIF", outGif.getName(), true);
+                        host.getExecutor().execute(() -> {
+                            try (OperationProgressHelper.ThreadScope ignored = progress.bindWorkerThread()) {
+                                GifToolsHelper.videoToGif(activity, tf, outGif, 480, 10,
+                                        (done, total) -> progress.updateCounts(outGif.getName(), done, total, "מעבד פריים " + done));
+                                host.getUiHandler().post(() -> Toast.makeText(activity, "נוצר GIF: " + outGif.getName(), Toast.LENGTH_LONG).show());
+                            } catch (Throwable e) {
+                                if (OperationProgressHelper.isCancellationException(e)) {
+                                    if (outGif.exists()) StorageUtils.deleteRecursively(outGif);
+                                    host.getUiHandler().post(() -> Toast.makeText(activity, "ייצוא ה-GIF בוטל", Toast.LENGTH_SHORT).show());
+                                } else {
+                                    host.getUiHandler().post(() -> Toast.makeText(activity, "שגיאה: " + e.getMessage(), Toast.LENGTH_LONG).show());
+                                }
+                            } finally {
+                                progress.finish();
+                            }
+                        });
                     });
                 }));
         items.add(GlassSideDrawerHelper.DrawerItem.action(
@@ -1204,16 +1249,43 @@ public class VideoViewerController {
         }
     }
 
+    private interface VideoFileTargetCallback {
+        void onReady(File destFile);
+    }
+
+    private void resolveVideoGifTarget(File candidate, VideoFileTargetCallback onReady) {
+        if (!candidate.exists()) {
+            onReady.onReady(candidate);
+            return;
+        }
+        FileConflictDialogHelper.showAsync(activity, candidate, false, false, decision -> {
+            FileConflictDialogHelper.Resolution res = decision.resolution;
+            if (res == FileConflictDialogHelper.Resolution.CANCEL
+                    || res == FileConflictDialogHelper.Resolution.SKIP) {
+                return;
+            }
+            if (res == FileConflictDialogHelper.Resolution.RENAME) {
+                File parent = candidate.getParentFile() != null ? candidate.getParentFile() : activity.getFilesDir();
+                onReady.onReady(StorageUtils.uniqueDestinationFile(parent, candidate.getName()));
+            } else {
+                StorageUtils.deleteRecursively(candidate);
+                onReady.onReady(candidate);
+            }
+        });
+    }
+
     private void advanceVideoPlaylist(int direction, Runnable onReadyUi) {
-        awaitingInitialVideoPlay = false;
-        suppressNextVideoAutoPlay = false;
+        boolean keepAwaiting = awaitingInitialVideoPlay && !isVideoPlayingSafely();
+        awaitingInitialVideoPlay = keepAwaiting;
+        suppressNextVideoAutoPlay = keepAwaiting;
         if (videoPlaylist.isEmpty()) return;
         if (videoPlaylist.size() == 1) {
             currentVideoIdx = 0;
             loadVideoTrackAtIndex(0, onReadyUi);
+            host.applyMediaImmersiveAndLayoutState();
             return;
         }
-        if (videoShuffleMode) {
+        if (videoShuffleMode && !keepAwaiting) {
             int nextIdx = currentVideoIdx;
             for (int attempt = 0; attempt < 6 && nextIdx == currentVideoIdx; attempt++) {
                 nextIdx = ThreadLocalRandom.current().nextInt(videoPlaylist.size());
@@ -1227,17 +1299,46 @@ public class VideoViewerController {
             currentVideoIdx = (currentVideoIdx + step + videoPlaylist.size()) % videoPlaylist.size();
         }
         loadVideoTrackAtIndex(currentVideoIdx, onReadyUi);
+        host.applyMediaImmersiveAndLayoutState();
     }
 
     private void buildVideoFolderPlaylist(File initialVideo) {
         videoPlaylist.clear();
         currentVideoIdx = 0;
+        List<String> extra = host.getExtraMediaList();
+        if (host.isScopedListOnly() && extra != null && !extra.isEmpty()) {
+            for (String p : extra) {
+                File f = new File(p);
+                if (f.isFile() && (MediaFormatHelper.isVideoFile(f.getName())
+                        || MediaFormatHelper.isImageFile(f.getName()))) {
+                    videoPlaylist.add(f);
+                }
+            }
+            if (videoPlaylist.isEmpty()) {
+                videoPlaylist.add(initialVideo);
+            } else {
+                boolean found = false;
+                for (int i = 0; i < videoPlaylist.size(); i++) {
+                    if (videoPlaylist.get(i).getAbsolutePath().equals(initialVideo.getAbsolutePath())) {
+                        currentVideoIdx = i;
+                        found = true;
+                        break;
+                    }
+                }
+                if (!found) {
+                    videoPlaylist.add(0, initialVideo);
+                    currentVideoIdx = 0;
+                }
+            }
+            return;
+        }
         File parent = initialVideo.getParentFile();
         if (parent != null && parent.exists() && parent.isDirectory()) {
             File[] siblings = parent.listFiles();
             if (siblings != null) {
                 for (File f : siblings) {
-                    if (f.isFile() && MediaFormatHelper.isVideoFile(f.getName())) {
+                    if (f.isFile() && (MediaFormatHelper.isVideoFile(f.getName())
+                            || MediaFormatHelper.isImageFile(f.getName()))) {
                         videoPlaylist.add(f);
                     }
                 }
@@ -1257,10 +1358,17 @@ public class VideoViewerController {
     }
 
     private void loadVideoTrackAtIndex(int idx, Runnable onReadyUi) {
-        if (activeVideoSurface == null || videoPlaylist.isEmpty()) return;
+        if (videoPlaylist.isEmpty()) return;
+        File nextFile = videoPlaylist.get(Math.max(0, Math.min(videoPlaylist.size() - 1, idx)));
+        if (MediaFormatHelper.isImageFile(nextFile.getName())) {
+            releasePlayer();
+            cleanupActiveRemuxedCache();
+            host.switchMediaFromPlaylist(nextFile, FileOpenWithHelper.ACTION_INTERNAL_IMAGE);
+            return;
+        }
+        if (activeVideoSurface == null) return;
         releasePlayer();
         cleanupActiveRemuxedCache();
-        File nextFile = videoPlaylist.get(Math.max(0, Math.min(videoPlaylist.size() - 1, idx)));
         host.setTargetFile(nextFile);
         host.updateMarqueeHeaderName(nextFile.getName());
         resetVideoZoom();
@@ -2200,7 +2308,11 @@ public class VideoViewerController {
                                 gestureMovedBeyondSlop[0] = true;
                             }
                             if (swipeMode[0] == 0) {
-                                if (videoPrepared && PrefsManager.isGestureVideoSeekSwipe(activity)
+                                if (awaitingInitialVideoPlay && !isVideoPlayingSafely() && videoPlaylist.size() > 1
+                                        && Math.abs(dx) > touchSlopPx * 1.5f
+                                        && Math.abs(dx) > Math.abs(dy) * 1.3f) {
+                                    swipeMode[0] = 4;
+                                } else if (videoPrepared && PrefsManager.isGestureVideoSeekSwipe(activity)
                                         && Math.abs(dx) > touchSlopPx * 1.5f
                                         && Math.abs(dx) > Math.abs(dy) * 1.3f) {
                                     swipeMode[0] = 1;
@@ -2341,6 +2453,11 @@ public class VideoViewerController {
                     } else if (swipeMode[0] == 2 || swipeMode[0] == 3) {
                         host.getUiHandler().removeCallbacks(hideHudRunnable);
                         host.getUiHandler().postDelayed(hideHudRunnable, 520L);
+                    } else if (swipeMode[0] == 4) {
+                        float finalDx = event.getRawX() - swipeDownRawX[0];
+                        if (Math.abs(finalDx) > dp(52) && videoPlaylist.size() > 1) {
+                            advanceVideoPlaylist(finalDx < 0 ? 1 : -1, activeVideoSyncRunnable);
+                        }
                     }
                     swipeMode[0] = 0;
                     gestureMovedBeyondSlop[0] = false;

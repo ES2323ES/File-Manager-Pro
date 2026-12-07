@@ -124,10 +124,26 @@ public final class VideoCompressor {
             QualityPreset preset,
             ProgressCallback progressCb
     ) throws IOException {
+        compressVideo(sourceFile, outFile, startUs, endUs, extraRotationDeg,
+                muteAudio, speed, preset, false, progressCb);
+    }
+
+    public static void compressVideo(
+            File sourceFile,
+            File outFile,
+            long startUs,
+            long endUs,
+            int extraRotationDeg,
+            boolean muteAudio,
+            float speed,
+            QualityPreset preset,
+            boolean allowOriginalReencode,
+            ProgressCallback progressCb
+    ) throws IOException {
         if (sourceFile == null || !sourceFile.exists()) {
             throw new IOException("קובץ המקור אינו זמין");
         }
-        if (preset == null || preset == QualityPreset.ORIGINAL) {
+        if (preset == null || (preset == QualityPreset.ORIGINAL && !allowOriginalReencode)) {
             throw new IllegalArgumentException("Preset must be a compressed preset");
         }
 
@@ -204,7 +220,12 @@ public final class VideoCompressor {
             int[] dims = computeTargetDimensions(srcW, srcH, preset.maxShortSide);
             int outW = dims[0];
             int outH = dims[1];
-            int targetBitrate = clampBitrateForResolution(preset.targetBitrateBps, srcBitrate);
+            int requestedBitrate = preset.targetBitrateBps > 0
+                    ? preset.targetBitrateBps
+                    : (srcBitrate > 0 ? srcBitrate : 6_000_000);
+            int targetBitrate = (preset == QualityPreset.ORIGINAL && allowOriginalReencode)
+                    ? Math.max(1_500_000, requestedBitrate)
+                    : clampBitrateForResolution(requestedBitrate, srcBitrate);
 
             MediaFormat encFmt = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, outW, outH);
             encFmt.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
@@ -244,6 +265,7 @@ public final class VideoCompressor {
             long clipSpanUs = Math.max(100_000L, boundedEndUs - effStartUs);
 
             while (!encoderDone) {
+                OperationProgressHelper.throwIfCancelled();
                 if (!extractorDone) {
                     int inIdx = decoder.dequeueInputBuffer(10_000);
                     if (inIdx >= 0) {
@@ -347,6 +369,7 @@ public final class VideoCompressor {
                 ByteBuffer audioBuf = ByteBuffer.allocate(bufSize);
                 MediaCodec.BufferInfo aInfo = new MediaCodec.BufferInfo();
                 while (true) {
+                    OperationProgressHelper.throwIfCancelled();
                     int sz = audioExtractor.readSampleData(audioBuf, 0);
                     if (sz < 0) break;
                     long pts = audioExtractor.getSampleTime();

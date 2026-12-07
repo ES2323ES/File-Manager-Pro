@@ -26,13 +26,13 @@ import android.widget.HorizontalScrollView;
 import android.widget.ImageButton;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
-import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
-import androidx.core.content.FileProvider;
+
+import com.google.android.material.materialswitch.MaterialSwitch;
 
 import java.io.File;
 import java.nio.ByteBuffer;
@@ -313,9 +313,8 @@ public class ProVideoEditorActivity extends AppCompatActivity {
         tvMute.setTypeface(Typeface.DEFAULT_BOLD);
         muteRow.addView(tvMute, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        Switch swMute = new Switch(this);
+        MaterialSwitch swMute = ThemeHelper.createThemedSwitch(this, theme);
         swMute.setChecked(false);
-        ThemeHelper.applySwitchTint(this, swMute, theme);
         swMute.setOnCheckedChangeListener((btn, checked) -> {
             muteAudio = checked;
             if (vlcPreviewPlayer != null) {
@@ -338,12 +337,14 @@ public class ProVideoEditorActivity extends AppCompatActivity {
         btnShareOutput.setOnClickListener(v -> {
             if (lastExportedFile != null && lastExportedFile.exists()) {
                 try {
-                    Uri uri = FileProvider.getUriForFile(this, getPackageName() + ".fileprovider", lastExportedFile);
+                    Uri uri = ShareUriHelper.getUriForAllowedFile(this, lastExportedFile);
                     Intent share = new Intent(Intent.ACTION_SEND);
                     share.setType(lastExportedFile.getName().endsWith(".gif") ? "image/gif" : "video/*");
                     share.putExtra(Intent.EXTRA_STREAM, uri);
                     share.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
                     startActivity(Intent.createChooser(share, "שיתוף קובץ ערוך"));
+                } catch (IllegalArgumentException scopeEx) {
+                    ShareUriHelper.notifyShareUnavailable(this);
                 } catch (Exception e) {
                     Toast.makeText(this, "שגיאה בשיתוף: " + e.getMessage(), Toast.LENGTH_SHORT).show();
                 }
@@ -597,7 +598,7 @@ public class ProVideoEditorActivity extends AppCompatActivity {
         final OperationProgressHelper.Handle progress = OperationProgressHelper.show(
                 this, "ייצוא GIF מונפש", sourceVideo.getName(), false);
         executor.execute(() -> {
-            try {
+            try (OperationProgressHelper.ThreadScope ignored = progress.bindWorkerThread()) {
                 File outDir = sourceVideo.getParentFile();
                 if (outDir == null || !outDir.canWrite()) {
                     outDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES);
@@ -614,7 +615,10 @@ public class ProVideoEditorActivity extends AppCompatActivity {
                 });
             } catch (Exception e) {
                 progress.finish();
-                runOnUiThread(() -> Toast.makeText(this, "שגיאה ביצירת GIF: " + e.getMessage(), Toast.LENGTH_LONG).show());
+                final boolean cancelled = OperationProgressHelper.isCancellationException(e);
+                runOnUiThread(() -> Toast.makeText(this,
+                        cancelled ? "ייצוא ה-GIF בוטל" : ("שגיאה ביצירת GIF: " + e.getMessage()),
+                        Toast.LENGTH_LONG).show());
             }
         });
     }
@@ -648,7 +652,7 @@ public class ProVideoEditorActivity extends AppCompatActivity {
             File outFile = StorageUtils.uniqueDestinationFile(outDir, base + suffix);
 
             if (compress) {
-                try {
+                try (OperationProgressHelper.ThreadScope ignored = progress.bindWorkerThread()) {
                     VideoCompressor.compressVideo(
                             sourceVideo,
                             outFile,
@@ -680,17 +684,18 @@ public class ProVideoEditorActivity extends AppCompatActivity {
                 } catch (Exception e) {
                     progress.finish();
                     if (outFile.exists()) outFile.delete();
+                    final boolean cancelled = OperationProgressHelper.isCancellationException(e);
                     runOnUiThread(() -> {
                         btnExport.setText("ייצא ושמור");
                         btnExport.setEnabled(true);
-                        Toast.makeText(this, "שגיאה בדחיסה: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                        Toast.makeText(this, cancelled ? "ייצוא הווידאו בוטל" : ("שגיאה בדחיסה: " + e.getMessage()), Toast.LENGTH_LONG).show();
                     });
                 }
                 return;
             }
 
             if (isMtsOrTsSource && !dropAudio && rot == 0 && Math.abs(speedVal - 1.0f) < 0.02f) {
-                try {
+                try (OperationProgressHelper.ThreadScope ignored = progress.bindWorkerThread()) {
                     TsToMp4Remuxer.remuxToMp4(
                             sourceVideo,
                             outFile,
@@ -713,10 +718,11 @@ public class ProVideoEditorActivity extends AppCompatActivity {
                 } catch (Exception e) {
                     progress.finish();
                     if (outFile.exists()) outFile.delete();
+                    final boolean cancelled = OperationProgressHelper.isCancellationException(e);
                     runOnUiThread(() -> {
                         btnExport.setText("ייצא ושמור");
                         btnExport.setEnabled(true);
-                        Toast.makeText(this, "שגיאה בייצוא MTS: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                        Toast.makeText(this, cancelled ? "ייצוא הווידאו בוטל" : ("שגיאה בייצוא MTS: " + e.getMessage()), Toast.LENGTH_LONG).show();
                     });
                 }
                 return;
@@ -725,7 +731,7 @@ public class ProVideoEditorActivity extends AppCompatActivity {
             MediaExtractor extractor = new MediaExtractor();
             MediaMuxer muxer = null;
             File tempMtsRemux = null;
-            try {
+            try (OperationProgressHelper.ThreadScope ignored = progress.bindWorkerThread()) {
                 File mp4Input = sourceVideo;
                 long extStartUs = startUs;
                 long extEndUs = endUs;
@@ -784,6 +790,7 @@ public class ProVideoEditorActivity extends AppCompatActivity {
                 int lastPct = -1;
                 long cutOriginUs = -1L;
                 while (true) {
+                    OperationProgressHelper.throwIfCancelled();
                     info.offset = 0;
                     info.size = extractor.readSampleData(buf, 0);
                     if (info.size < 0) break;
@@ -832,10 +839,11 @@ public class ProVideoEditorActivity extends AppCompatActivity {
             } catch (Exception e) {
                 progress.finish();
                 if (outFile.exists()) outFile.delete();
+                final boolean cancelled = OperationProgressHelper.isCancellationException(e);
                 runOnUiThread(() -> {
                     btnExport.setText("ייצא ושמור");
                     btnExport.setEnabled(true);
-                    Toast.makeText(this, "שגיאה בייצוא הסרטון: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                    Toast.makeText(this, cancelled ? "ייצוא הווידאו בוטל" : ("שגיאה בייצוא הסרטון: " + e.getMessage()), Toast.LENGTH_LONG).show();
                 });
             } finally {
                 try { extractor.release(); } catch (Exception ignored) {}

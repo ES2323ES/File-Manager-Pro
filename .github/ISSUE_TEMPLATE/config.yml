@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: "דיווח ללא חשבון GitHub (מתוך האפליקציה)"
+    url: https://github.com/ES2323ES/File-Manager-Pro#דיווח-על-תקלות-ושימוש-באבחון
+    about: "השתמשו בכפתור 'שגיאות ודיווח' במסך האודות לשיתוף לוגים או שליחת אימייל ללא חשבון GitHub."

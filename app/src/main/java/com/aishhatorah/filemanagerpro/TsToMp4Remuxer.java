@@ -260,6 +260,9 @@ public final class TsToMp4Remuxer {
         try {
             while (pktSource.nextPacket(pkt)) {
                 pktIndex++;
+                if ((pktIndex & 0x3FFL) == 0L) {
+                    OperationProgressHelper.throwIfCancelled();
+                }
                 if (progressCb != null && totalPackets > 0 && (pktIndex & 0x7FFL) == 0L) {
                     int pct = (int) Math.min(99L, (pktIndex * 100L) / totalPackets);
                     if (pct != lastPct) {

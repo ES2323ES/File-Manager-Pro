@@ -643,9 +643,10 @@ public final class AppPackageInstaller {
         PackageManager pm = activity.getPackageManager();
         StagedPackagePlan plan = new StagedPackagePlan();
 
-        File stageRoot = new File(activity.getCacheDir(), "fmp_pkg_stage_" + System.currentTimeMillis());
-        //noinspection ResultOfMethodCallIgnored
-        stageRoot.mkdirs();
+        File pkgStageBase = new File(activity.getCacheDir(), ShareUriHelper.SUBDIR_PKG_STAGE);
+        if (!pkgStageBase.exists()) pkgStageBase.mkdirs();
+        File stageRoot = new File(pkgStageBase, "stage_" + System.currentTimeMillis());
+        if (!stageRoot.exists()) stageRoot.mkdirs();
         plan.stagingDir = stageRoot;
 
         // בדיקה ראשונה: האם הקובץ עצמו הוא APK ישיר (למשל .apk או .apkx/.apk+ שהוא קובץ APK בודד)?
@@ -1078,7 +1079,7 @@ public final class AppPackageInstaller {
             }
             if (targetApk == null) return false;
 
-            Uri uri = FileProvider.getUriForFile(activity, activity.getPackageName() + ".fileprovider", targetApk);
+            Uri uri = ShareUriHelper.getUriForAllowedFile(activity, targetApk);
             Intent install = new Intent(Intent.ACTION_VIEW);
             install.setDataAndType(uri, "application/vnd.android.package-archive");
             install.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
