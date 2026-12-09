@@ -978,9 +978,13 @@ public class UpdateChecker {
         String versionedName = "File-Manager-Pro-v" + remoteVer + ".apk";
         for (String name : assetNames) {
             if (name == null || name.toLowerCase(Locale.ROOT).contains("kosher")) continue;
-            if (versionedName.equalsIgnoreCase(name)
-                    || arm64Versioned.equalsIgnoreCase(name)
-                    || "File-Manager-Pro.apk".equalsIgnoreCase(name)) {
+            if (versionedName.equalsIgnoreCase(name) || arm64Versioned.equalsIgnoreCase(name)) {
+                return name;
+            }
+        }
+        for (String name : assetNames) {
+            if (name == null || name.toLowerCase(Locale.ROOT).contains("kosher")) continue;
+            if ("File-Manager-Pro.apk".equalsIgnoreCase(name)) {
                 return name;
             }
         }
