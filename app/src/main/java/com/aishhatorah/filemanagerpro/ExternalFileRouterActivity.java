@@ -271,14 +271,14 @@ public class ExternalFileRouterActivity extends AppCompatActivity {
             allowedRoots.add("/sdcard");
             try {
                 StorageUtils.StorageStat sd = StorageUtils.getExternalSdCardStat(this);
-                if (sd != null && sd.path != null && !sd.path.isEmpty()) {
-                    allowedRoots.add(new File(sd.path).getCanonicalPath());
+                if (sd != null && sd.root != null) {
+                    allowedRoots.add(sd.root.getCanonicalPath());
                 }
                 List<StorageUtils.StorageStat> otgs = StorageUtils.getConnectedUsbOtgVolumes(this);
                 if (otgs != null) {
                     for (StorageUtils.StorageStat otg : otgs) {
-                        if (otg != null && otg.path != null && !otg.path.isEmpty()) {
-                            allowedRoots.add(new File(otg.path).getCanonicalPath());
+                        if (otg != null && otg.root != null) {
+                            allowedRoots.add(otg.root.getCanonicalPath());
                         }
                     }
                 }
