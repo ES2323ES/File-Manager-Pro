@@ -480,7 +480,7 @@ public class BuiltInViewerActivity extends AppCompatActivity implements ViewerHo
         } else {
             isImageMode = MediaFormatHelper.isImageFile(lower);
             isAudioMode = !isImageMode && MediaFormatHelper.isAudioFile(lower);
-            isVideoMode = !BuildConfig.KOSHER && !isImageMode && !isAudioMode && MediaFormatHelper.isVideoFile(targetFile);
+            isVideoMode = !isImageMode && !isAudioMode && MediaFormatHelper.isVideoFile(targetFile);
             isPdfMode = !isImageMode && !isAudioMode && !isVideoMode && MediaFormatHelper.isPdfFile(lower);
         }
 
@@ -669,7 +669,9 @@ public class BuiltInViewerActivity extends AppCompatActivity implements ViewerHo
         centerTitleCol.setOrientation(LinearLayout.VERTICAL);
         centerTitleCol.setGravity(Gravity.CENTER);
 
-        lastHeaderTitleName = targetFile.getName();
+        lastHeaderTitleName = forAudio
+                ? AudioPlayerManager.getInstance().getDisplayTitle(targetFile)
+                : targetFile.getName();
         if (forAudio) {
             tvMarqueeTitle = new TextView(this);
             tvMarqueeTitle.setText(ThemeHelper.formatBidiRtlText(lastHeaderTitleName));

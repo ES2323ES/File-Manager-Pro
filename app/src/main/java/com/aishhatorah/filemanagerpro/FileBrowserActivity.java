@@ -233,10 +233,16 @@ public class FileBrowserActivity extends AppCompatActivity {
         if (currentMode == null || (externalCaller && MODE_RECYCLE_BIN.equals(currentMode))) {
             currentMode = MODE_INTERNAL;
         }
-        if (BuildConfig.KOSHER && MODE_VIDEOS.equals(currentMode)) {
-            Toast.makeText(this, getString(R.string.kosher_video_blocked_msg), Toast.LENGTH_SHORT).show();
-            finish();
-            return;
+        if (BuildConfig.KOSHER) {
+            if (MODE_VIDEOS.equals(currentMode)) {
+                Toast.makeText(this, getString(R.string.kosher_video_blocked_msg), Toast.LENGTH_SHORT).show();
+                finish();
+                return;
+            }
+            if (MODE_DOWNLOADS.equals(currentMode)) {
+                finish();
+                return;
+            }
         }
         String title = launch != null ? launch.getStringExtra(EXTRA_TITLE) : null;
         if (title == null) title = getString(R.string.cat_internal);

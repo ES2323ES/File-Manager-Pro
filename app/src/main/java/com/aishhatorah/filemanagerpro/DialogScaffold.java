@@ -158,7 +158,12 @@ public final class DialogScaffold {
         final View scrollSection = wrapScrollableBody();
 
         if (useTwoCol) {
-            // עמודת כותרת קבועה בצד ימין (START) + עמודת תוכן גולל ופס פעולות בצד שמאל (END)
+            // עמודת כותרת גוללת בעת הצורך בצד ימין (START) + עמודת תוכן גולל ופס פעולות בצד שמאל (END)
+            ScrollView leftScroll = new ScrollView(activity);
+            leftScroll.setFillViewport(true);
+            leftScroll.setVerticalScrollBarEnabled(false);
+            leftScroll.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
+
             LinearLayout leftColHeader = new LinearLayout(activity);
             leftColHeader.setOrientation(LinearLayout.VERTICAL);
             leftColHeader.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
@@ -168,11 +173,13 @@ public final class DialogScaffold {
             }
             leftColHeader.addView(headerToAdd, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            leftScroll.addView(leftColHeader, new ScrollView.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
             LinearLayout.LayoutParams hdrColLp = new LinearLayout.LayoutParams(
-                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.42f);
+                    0, ViewGroup.LayoutParams.MATCH_PARENT, 0.42f);
             hdrColLp.setMarginEnd(Math.round(12 * d));
-            container.addView(leftColHeader, hdrColLp);
+            container.addView(leftScroll, hdrColLp);
 
             View vDiv = new View(activity);
             vDiv.setBackgroundColor(ColorUtils.setAlphaComponent(

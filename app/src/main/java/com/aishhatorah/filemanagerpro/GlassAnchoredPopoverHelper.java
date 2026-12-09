@@ -267,7 +267,10 @@ public final class GlassAnchoredPopoverHelper {
 
         final boolean compactLand = ThemeHelper.isCompactLandscape(activity);
         final int panelW = Math.min(Math.round(preferredMaxWidthDp * d), Math.round(screenW * (compactLand ? 0.78f : 0.90f)));
-        final int maxPanelH = Math.max(Math.round(120 * d), Math.round(screenH * (compactLand ? 0.78f : 0.64f)));
+        final int safeTop = Math.round((compactLand ? 16 : 28) * d);
+        final int safeBottom = Math.round((compactLand ? 10 : 14) * d);
+        final int usableH = Math.max(Math.round(120 * d), screenH - safeTop - safeBottom);
+        final int maxPanelH = Math.min(usableH, Math.max(Math.round(120 * d), Math.round(screenH * (compactLand ? 0.78f : 0.64f))));
 
         FrameLayout overlay = new FrameLayout(activity);
         overlay.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
@@ -361,10 +364,8 @@ public final class GlassAnchoredPopoverHelper {
         int measuredH = Math.min(maxPanelH, Math.max(Math.round(72 * d), card.getMeasuredHeight()));
 
         int sidePad = Math.round(10 * d);
-        int safeTop = Math.round((compactLand ? 16 : 28) * d);
-        int safeBottom = Math.round((compactLand ? 10 : 14) * d);
         int gap = Math.round(6 * d);
-        int minAvailFloor = Math.min(Math.round(120 * d), Math.max(Math.round(72 * d), screenH - safeTop - safeBottom));
+        int minAvailFloor = Math.min(Math.round(120 * d), Math.max(Math.round(72 * d), usableH));
 
         int cardX;
         int cardY;
@@ -397,7 +398,7 @@ public final class GlassAnchoredPopoverHelper {
             } else {
                 int availH = Math.max(minAvailFloor, Math.min(maxPanelH, spaceAbove));
                 measuredH = Math.min(measuredH, availH);
-                cardY = Math.max(safeTop, relTop - gap - measuredH);
+                cardY = Math.max(safeTop, Math.min(screenH - safeBottom - measuredH, relTop - gap - measuredH));
                 opensAbove = true;
             }
             pivotX = Math.max(Math.round(18 * d), Math.min(panelW - Math.round(18 * d), anchorCenterX - cardX));
