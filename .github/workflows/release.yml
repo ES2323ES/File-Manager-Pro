@@ -3,9 +3,8 @@ name: Build Signed APK & Publish Release
 on:
   push:
     branches: [ "main" ]
-    paths-ignore:
-      - '**.md'
-      - '.github/ISSUE_TEMPLATE/**'
+    paths:
+      - 'app/build.gradle'
   workflow_dispatch:
     inputs:
       release_slot:
@@ -21,7 +20,50 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  detect-release:
+    runs-on: ubuntu-24.04
+    outputs:
+      should_release: ${{ steps.check.outputs.should_release }}
+    steps:
+      - name: Checkout Commit Pair (for push version check)
+        if: github.event_name == 'push'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+
+      - name: Check Whether Build & Release Should Run
+        id: check
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "should_release=true" >> "$GITHUB_OUTPUT"
+            echo "Triggered by manual dispatch: building & publishing release."
+            exit 0
+          fi
+
+          if ! git rev-parse --verify HEAD~1 >/dev/null 2>&1; then
+            echo "should_release=false" >> "$GITHUB_OUTPUT"
+            echo "No parent commit to compare version bump; skipping release build."
+            exit 0
+          fi
+
+          CURR_CODE=$(grep -E '^[[:space:]]*versionCode[[:space:]]+' app/build.gradle | head -n 1 | sed -E 's/[^0-9]*([0-9]+).*/\1/')
+          CURR_VER=$(grep -E '^[[:space:]]*versionName[[:space:]]+' app/build.gradle | head -n 1 | sed -E 's/.*"([^"]+)".*/\1/')
+          PREV_GRADLE=$(git show HEAD~1:app/build.gradle 2>/dev/null || true)
+          PREV_CODE=$(printf '%s\n' "$PREV_GRADLE" | grep -E '^[[:space:]]*versionCode[[:space:]]+' | head -n 1 | sed -E 's/[^0-9]*([0-9]+).*/\1/')
+          PREV_VER=$(printf '%s\n' "$PREV_GRADLE" | grep -E '^[[:space:]]*versionName[[:space:]]+' | head -n 1 | sed -E 's/.*"([^"]+)".*/\1/')
+
+          echo "Previous version: ${PREV_VER} (${PREV_CODE}), Current version: ${CURR_VER} (${CURR_CODE})"
+          if [ -n "$CURR_CODE" ] && [ -n "$CURR_VER" ] && { [ "$CURR_CODE" != "$PREV_CODE" ] || [ "$CURR_VER" != "$PREV_VER" ]; }; then
+            echo "should_release=true" >> "$GITHUB_OUTPUT"
+            echo "Version bump detected — proceeding to build & publish release."
+          else
+            echo "should_release=false" >> "$GITHUB_OUTPUT"
+            echo "No version bump in app/build.gradle — skipping build and release."
+          fi
+
   build-and-release:
+    needs: detect-release
+    if: needs.detect-release.outputs.should_release == 'true'
     runs-on: ubuntu-24.04
     permissions:
       contents: write

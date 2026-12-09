@@ -40,7 +40,7 @@
     <string name="about_link_ogenplay">בעוגן פליי</string>
     <string name="about_check_updates">בדיקת עדכונים</string>
     <string name="about_check_updates_sub">בדוק אם קיימת גירסה חדשה ועדכוני אבטחה</string>
-    <string name="about_changelog">יומן שינויים ומה חדש</string>
+    <string name="about_changelog">יומן שינויים</string>
     <string name="about_changelog_sub">כל התכונות החדשות ותיקוני הבאגים בגירסה</string>
     <string name="about_user_guide">מדריך למשתמש</string>
     <string name="about_user_guide_sub">סקירה קצרה של כלי הניהול, הנגנים והמחוות</string>
