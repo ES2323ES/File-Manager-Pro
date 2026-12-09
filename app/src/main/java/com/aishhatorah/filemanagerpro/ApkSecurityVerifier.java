@@ -65,8 +65,7 @@ public final class ApkSecurityVerifier {
     public static String parseExpectedSha256(String sumsContent, String targetFileName) {
         if (sumsContent == null || sumsContent.trim().isEmpty()) return null;
         String cleanTarget = targetFileName == null ? "" : leafName(targetFileName).toLowerCase(Locale.ROOT);
-        String singleApkFallback = null;
-        int apkLines = 0;
+        if (cleanTarget.isEmpty()) return null;
 
         String[] lines = sumsContent.split("\\r?\\n");
         for (String line : lines) {
@@ -75,16 +74,9 @@ public final class ApkSecurityVerifier {
             String hex = m.group(1).toLowerCase(Locale.ROOT);
             String pathToken = m.group(2);
             String leaf = leafName(pathToken).toLowerCase(Locale.ROOT);
-            if (!cleanTarget.isEmpty() && leaf.equals(cleanTarget)) {
+            if (leaf.equals(cleanTarget)) {
                 return hex;
             }
-            if (leaf.endsWith(".apk")) {
-                apkLines++;
-                singleApkFallback = hex;
-            }
-        }
-        if (apkLines == 1) {
-            return singleApkFallback;
         }
         return null;
     }

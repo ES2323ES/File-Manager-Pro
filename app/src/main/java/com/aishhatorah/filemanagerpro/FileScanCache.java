@@ -323,7 +323,7 @@ public final class FileScanCache {
             snap.audio.add(0, file);
             snap.summary.audioCount++;
             snap.summary.audioBytes += len;
-        } else if (MediaFormatHelper.isVideoFile(lower)) {
+        } else if (MediaFormatHelper.isVideoFile(file)) {
             snap.videos.add(0, file);
             snap.summary.videosCount++;
             snap.summary.videosBytes += len;

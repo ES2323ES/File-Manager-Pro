@@ -13,7 +13,7 @@ body:
     id: app_version
     attributes:
       label: גרסת האפליקציה
-      placeholder: "לדוגמה: v0.3.87"
+      placeholder: "לדוגמה: v0.3.9"
     validations:
       required: true
 

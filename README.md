@@ -1,6 +1,6 @@
 # File Manager Pro — מנהל קבצים מתקדם לאנדרואיד
 
-**File Manager Pro** הוא מנהל קבצים נייטיב מהיר ומאובטח לאנדרואיד (`Java 17`), המעוצב בעברית מלאה (`RTL` + `Smart RTL`) עם ממשק זכוכית שקופה, גופנים עבריים מובנים, מסך פתיחה והדרכה בהפעלה ראשונה, נגני מדיה פנימיים כולל ניגון `MTS/M2TS` צלול עם `LibVLC` + `Media3 1.11.1`, חותכי אודיו ווידאו, עורך קוד מובנה, מנהל ארכיונים מלא וכלי אפליקציות ואבחון.
+**File Manager Pro** (`v0.3.9`) הוא מנהל קבצים נייטיב מהיר ומאובטח לאנדרואיד (`Java 17`), המעוצב בעברית מלאה (`RTL` + `Smart RTL`) עם ממשק זכוכית שקופה, גופנים עבריים מובנים, מסך פתיחה והדרכה בהפעלה ראשונה, נגני מדיה פנימיים כולל ניגון `MTS/M2TS` צלול עם `LibVLC` + `Media3 1.11.1`, חותכי אודיו ווידאו, עורך קוד מובנה, מנהל ארכיונים מלא וכלי אפליקציות ואבחון. החל מגרסה `0.3.9` האפליקציה זמינה הן במהדורה **רגילה** והן במהדורה **כשרה** (ללא אינטרנט, ללא וידאו וללא קישורים חיצוניים).
 
 ---
 
@@ -38,8 +38,8 @@
 ├── CONTRIBUTING.md                   # הנחיות תרומה ודיווח תקלות
 ├── scripts/changelog_tool.py         # אימות CHANGELOG.md, ייצור changelog.json וחילוץ הערות שחרור
 ├── .github/
-│   ├── workflows/ci.yml              # בדיקות CI אוטומטיות (CHANGELOG, יחידה, Lint ומשקל APK)
-│   ├── workflows/release.yml         # בנייה ושחרור קובץ APK יחיד מתויג גירסה ל-Releases
+│   ├── workflows/ci.yml              # בדיקות CI אוטומטיות (CHANGELOG, שני ה-flavors, Lint ומשקל APK < 40 MB)
+│   ├── workflows/release.yml         # בנייה ושחרור מהדורות Regular + Kosher ו-SHA256SUMS מאוחד ל-Releases
 │   └── ISSUE_TEMPLATE/               # תבניות Bug Report / Feature Request
 └── app/src/main/java/com/aishhatorah/filemanagerpro/
     ├── MainActivity.java
@@ -65,11 +65,11 @@
 # אימות יומן השינויים וייצור changelog.json
 python3 scripts/changelog_tool.py --validate --generate-assets
 
-# הרצת בדיקות היחידה ובדיקות Lint
-./gradlew testDebugUnitTest testReleaseUnitTest lintRelease --no-daemon
+# הרצת בדיקות היחידה ובדיקות Lint לשתי המהדורות (רגילה וכשרה)
+./gradlew testRegularDebugUnitTest testKosherDebugUnitTest testRegularReleaseUnitTest testKosherReleaseUnitTest lintRegularRelease lintKosherRelease --no-daemon
 
-# בניית קובץ התקנה חתום
-./gradlew assembleRelease --no-daemon
+# בניית קובצי ההתקנה החתומים (Regular + Kosher, פיצול arm64-v8a ו-armeabi-v7a)
+./gradlew assembleRegularRelease assembleKosherRelease --no-daemon
 ```
 
 ---

@@ -7,6 +7,7 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.graphics.Bitmap;
 import android.media.AudioManager;
+import android.media.MediaMetadataRetriever;
 import android.media.MediaPlayer;
 import android.media.PlaybackParams;
 import android.media.audiofx.BassBoost;
@@ -22,7 +23,10 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArraySet;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
  * סעיפים 6, 22, 46: מנהל ניגון אודיו מתקדם הפועל ברקע,
@@ -48,6 +52,8 @@ public class AudioPlayerManager {
     private final Set<PlaybackListener> listeners = new CopyOnWriteArraySet<>();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final List<File> playlist = new ArrayList<>();
+    private final ConcurrentHashMap<String, String> titleCache = new ConcurrentHashMap<>();
+    private final ExecutorService metadataExecutor = Executors.newSingleThreadExecutor();
 
     private MediaPlayer mediaPlayer;
     private Equalizer equalizer;
@@ -147,6 +153,64 @@ public class AudioPlayerManager {
 
     public File getCurrentFile() {
         return currentFile;
+    }
+
+    public static String stripExtension(String name) {
+        if (name == null) return "";
+        String trimmed = name.trim();
+        int dot = trimmed.lastIndexOf('.');
+        if (dot > 0 && dot < trimmed.length() - 1) {
+            return trimmed.substring(0, dot);
+        }
+        return trimmed;
+    }
+
+    public static String resolveFallbackTitle(String filename) {
+        return stripExtension(filename);
+    }
+
+    public String getDisplayTitle(File file) {
+        if (file == null) return "";
+        final String path = file.getAbsolutePath();
+        String cached = titleCache.get(path);
+        if (cached != null) return cached;
+        final String fallback = resolveFallbackTitle(file.getName());
+        titleCache.put(path, fallback);
+        if (file.isFile()) {
+            metadataExecutor.execute(() -> {
+                MediaMetadataRetriever mmr = new MediaMetadataRetriever();
+                try {
+                    mmr.setDataSource(path);
+                    String tagTitle = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE);
+                    if (tagTitle != null) {
+                        String clean = tagTitle.trim();
+                        if (!clean.isEmpty() && !clean.equals(fallback)) {
+                            titleCache.put(path, clean);
+                            if (lastAppContext != null && currentFile != null
+                                    && path.equals(currentFile.getAbsolutePath())) {
+                                mainHandler.post(() -> {
+                                    if (lastAppContext != null) syncForegroundService(lastAppContext);
+                                    notifyListeners();
+                                });
+                            } else {
+                                notifyListeners();
+                            }
+                        }
+                    }
+                } catch (Throwable ignored) {
+                } finally {
+                    try {
+                        mmr.release();
+                    } catch (Throwable ignored) {
+                    }
+                }
+            });
+        }
+        return fallback;
+    }
+
+    public String getCurrentDisplayTitle() {
+        return currentFile != null ? getDisplayTitle(currentFile) : "";
     }
 
     public Bitmap getCurrentArtwork() {

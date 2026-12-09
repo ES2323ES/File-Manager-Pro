@@ -33,6 +33,7 @@ import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 
+import com.aishhatorah.filemanagerpro.BuildConfig;
 import com.aishhatorah.filemanagerpro.CodeEditorActivity;
 import com.aishhatorah.filemanagerpro.FileConflictDialogHelper;
 import com.aishhatorah.filemanagerpro.FileOpenWithHelper;
@@ -169,7 +170,11 @@ public class ImageViewerController {
 
         btnPlayVideoItem.setOnClickListener(v -> {
             File tf = host.getTargetFile();
-            if (tf != null && tf.exists() && MediaFormatHelper.isVideoFile(tf.getName())) {
+            if (tf != null && tf.exists() && MediaFormatHelper.isVideoFile(tf)) {
+                if (BuildConfig.KOSHER) {
+                    Toast.makeText(activity, activity.getString(R.string.kosher_video_blocked_msg), Toast.LENGTH_SHORT).show();
+                    return;
+                }
                 host.switchMediaFromPlaylist(tf, FileOpenWithHelper.ACTION_INTERNAL_VIDEO);
             }
         });
@@ -377,7 +382,7 @@ public class ImageViewerController {
             }
 
             String nameLow = imgFile.getName().toLowerCase(Locale.ROOT);
-            if (MediaFormatHelper.isVideoFile(nameLow)) {
+            if (!BuildConfig.KOSHER && MediaFormatHelper.isVideoFile(imgFile)) {
                 fallbackSvgWebView.setVisibility(View.GONE);
                 zoomView.setVisibility(View.VISIBLE);
                 zoomView.setImageBitmap(null);
@@ -670,16 +675,22 @@ public class ImageViewerController {
         File targetFile = host.getTargetFile();
         if (targetFile == null) return;
         String lower = targetFile.getName().toLowerCase(Locale.ROOT);
-        boolean isVideo = MediaFormatHelper.isVideoFile(lower);
+        boolean isVideo = MediaFormatHelper.isVideoFile(targetFile);
         boolean isSvg = MediaFormatHelper.isSvgFile(lower);
         boolean isGif = MediaFormatHelper.isGifFile(lower);
         boolean autoMode = PrefsManager.isAutoGestureMode(activity);
 
         List<GlassSideDrawerHelper.DrawerItem> drawerItems = new ArrayList<>();
         if (isVideo) {
-            drawerItems.add(GlassSideDrawerHelper.DrawerItem.action(
-                    "נגן בנגן הווידאו המובנה", R.drawable.ic_play,
-                    () -> host.switchMediaFromPlaylist(targetFile, FileOpenWithHelper.ACTION_INTERNAL_VIDEO)));
+            if (BuildConfig.KOSHER) {
+                drawerItems.add(GlassSideDrawerHelper.DrawerItem.action(
+                        activity.getString(R.string.kosher_video_blocked_msg), R.drawable.ic_video_blocked,
+                        () -> Toast.makeText(activity, activity.getString(R.string.kosher_video_blocked_msg), Toast.LENGTH_SHORT).show()));
+            } else {
+                drawerItems.add(GlassSideDrawerHelper.DrawerItem.action(
+                        "נגן בנגן הווידאו המובנה", R.drawable.ic_play,
+                        () -> host.switchMediaFromPlaylist(targetFile, FileOpenWithHelper.ACTION_INTERNAL_VIDEO)));
+            }
             drawerItems.add(GlassSideDrawerHelper.DrawerItem.action(
                     "שיתוף", R.drawable.ic_share, host::shareCurrentFile));
         } else {
@@ -984,8 +995,10 @@ public class ImageViewerController {
         if (host.isScopedListOnly() && extra != null && !extra.isEmpty()) {
             for (String p : extra) {
                 File f = new File(p);
-                if (f.isFile() && (MediaFormatHelper.isImageFile(f.getName())
-                        || MediaFormatHelper.isVideoFile(f.getName()))) {
+                boolean includeVideo = !BuildConfig.KOSHER
+                        && MediaFormatHelper.isVideoFile(f.getName())
+                        && !MediaFormatHelper.isMpegTsAmbiguousExtension(f.getName());
+                if (f.isFile() && (MediaFormatHelper.isImageFile(f.getName()) || includeVideo)) {
                     imagePlaylist.add(f);
                 }
             }
@@ -1012,8 +1025,10 @@ public class ImageViewerController {
             File[] siblings = parent.listFiles();
             if (siblings != null) {
                 for (File f : siblings) {
-                    if (f.isFile() && (MediaFormatHelper.isImageFile(f.getName())
-                            || MediaFormatHelper.isVideoFile(f.getName()))) {
+                    boolean includeVideo = !BuildConfig.KOSHER
+                            && MediaFormatHelper.isVideoFile(f.getName())
+                            && !MediaFormatHelper.isMpegTsAmbiguousExtension(f.getName());
+                    if (f.isFile() && (MediaFormatHelper.isImageFile(f.getName()) || includeVideo)) {
                         imagePlaylist.add(f);
                     }
                 }

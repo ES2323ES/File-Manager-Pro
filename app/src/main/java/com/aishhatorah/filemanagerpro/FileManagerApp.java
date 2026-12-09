@@ -33,6 +33,7 @@ public class FileManagerApp extends Application {
 
         Executors.newSingleThreadExecutor().execute(() -> {
             try {
+                AppLogger.cleanupOldLogs(AppLogger.getLogsDir(this), System.currentTimeMillis());
                 CacheCleanupManager.pruneCaches(this);
                 RecycleBinManager.migrateLegacyTrashIfNeeded(this);
                 FileScanCache.prewarm(this);

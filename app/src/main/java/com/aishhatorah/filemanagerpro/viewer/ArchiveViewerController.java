@@ -24,6 +24,7 @@ import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.graphics.ColorUtils;
 
 import com.aishhatorah.filemanagerpro.ArchiveUtils;
+import com.aishhatorah.filemanagerpro.BuildConfig;
 import com.aishhatorah.filemanagerpro.CacheCleanupManager;
 import com.aishhatorah.filemanagerpro.CodeEditorActivity;
 import com.aishhatorah.filemanagerpro.FileConflictDialogHelper;
@@ -681,9 +682,16 @@ public class ArchiveViewerController {
             return;
         }
         String leaf = new File(item.name).getName().toLowerCase(Locale.ROOT);
+        if (BuildConfig.KOSHER
+                && MediaFormatHelper.isVideoFile(leaf)
+                && !MediaFormatHelper.isMpegTsAmbiguousExtension(leaf)) {
+            Toast.makeText(activity, activity.getString(R.string.kosher_video_blocked_msg), Toast.LENGTH_SHORT).show();
+            return;
+        }
         if (MediaFormatHelper.isZipContainer(targetFile.getName())
                 && !item.encrypted
-                && (MediaFormatHelper.isTextFile(leaf) || MediaFormatHelper.isCodeOrSyntaxFile(leaf))) {
+                && (MediaFormatHelper.isTextFile(leaf) || MediaFormatHelper.isCodeOrSyntaxFile(leaf))
+                && !MediaFormatHelper.isMpegTsAmbiguousExtension(leaf)) {
             Intent ci = new Intent(activity, CodeEditorActivity.class);
             ci.putExtra(CodeEditorActivity.EXTRA_ARCHIVE_PATH, targetFile.getAbsolutePath());
             ci.putExtra(CodeEditorActivity.EXTRA_ARCHIVE_ENTRY, item.name);

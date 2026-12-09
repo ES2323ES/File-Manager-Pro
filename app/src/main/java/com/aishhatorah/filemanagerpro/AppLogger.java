@@ -24,7 +24,7 @@ import java.util.regex.Pattern;
 
 /**
  * סעיף 37: מנגנון לוגים יומי מקצועי עם סינון רמות (אדום=שגיאה, ורוד=אזהרה, כחול=מידע),
- * ניקוי אוטומטי לאחר 14 יום, והסתרה קפדנית של מידע אישי (נתיבים, מיילים, מספרי טלפון, טוקנים).
+ * ניקוי אוטומטי לאחר 3 ימים ברקע, והסתרה קפדנית של מידע אישי (נתיבים, מיילים, מספרי טלפון, טוקנים).
  */
 public final class AppLogger {
 
@@ -32,7 +32,7 @@ public final class AppLogger {
     public static final String LEVEL_WARN = "WARN";
     public static final String LEVEL_ERROR = "ERROR";
 
-    private static final int RETENTION_DAYS = 14;
+    private static final int RETENTION_DAYS = 3;
     private static final int MAX_CRASH_TRACE_CHARS = 12_000;
     private static final Object FILE_LOCK = new Object();
     private static final DateTimeFormatter FORMAT_DAY = DateTimeFormatter.ofPattern("yyyy-MM-dd", Locale.US);
@@ -99,7 +99,6 @@ public final class AppLogger {
         if (context == null) return;
         File dir = getLogsDir(context);
         cachedLogsDir = dir;
-        cleanupOldLogs(dir, System.currentTimeMillis());
     }
 
     public static File getLogsDir(Context context) {

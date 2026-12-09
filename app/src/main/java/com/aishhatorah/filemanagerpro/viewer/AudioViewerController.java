@@ -652,7 +652,7 @@ public class AudioViewerController {
             File active = mgr.getCurrentFile();
             if (active != null) {
                 host.setTargetFile(active);
-                host.updateMarqueeHeaderName(active.getName());
+                host.updateMarqueeHeaderName(mgr.getDisplayTitle(active));
             }
             TextView tvCounter = host.getFolderTrackCounterView();
             if (tvCounter != null) {
@@ -825,7 +825,7 @@ public class AudioViewerController {
                 }
                 h.row.setBackground(rowBg);
                 h.handle.setColorFilter(accent);
-                h.title.setText(ThemeHelper.formatBidiRtlText((position + 1) + ". " + track.getName()));
+                h.title.setText(ThemeHelper.formatBidiRtlText((position + 1) + ". " + mgr.getDisplayTitle(track)));
                 ThemeHelper.applySmartRtlText(h.title);
                 h.title.setTextColor(isCurrent ? accent : textPrimary);
                 h.title.setTypeface(isCurrent ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);

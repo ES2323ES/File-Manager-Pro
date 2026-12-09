@@ -68,6 +68,25 @@ def iter_checked_files():
         p = ROOT_DIR / doc
         if p.exists():
             yield p
+    docs_dir = ROOT_DIR / "docs"
+    if docs_dir.exists():
+        for path in docs_dir.rglob("*.md"):
+            if path.is_file():
+                yield path
+
+
+OWNER_PRIVACY_FORBIDDEN = ("es" + "2323es").lower()
+PRIVACY_SENSITIVE_FILES = [
+    ROOT_DIR / "app" / "src" / "main" / "res" / "values" / "strings.xml",
+    ROOT_DIR / "app" / "src" / "kosher" / "res" / "values" / "strings.xml",
+    ROOT_DIR / "app" / "src" / "main" / "assets" / "LICENSE",
+    ROOT_DIR / "CHANGELOG.md",
+    ROOT_DIR / "app" / "src" / "main" / "assets" / "changelog.json",
+    ROOT_DIR / "app" / "src" / "main" / "java" / "com" / "aishhatorah" / "filemanagerpro" / "AboutDialogHelper.java",
+    ROOT_DIR / "app" / "src" / "main" / "java" / "com" / "aishhatorah" / "filemanagerpro" / "DiagnosticsActivity.java",
+    ROOT_DIR / "app" / "src" / "main" / "java" / "com" / "aishhatorah" / "filemanagerpro" / "FirstLaunchOnboardingActivity.java",
+    ROOT_DIR / "app" / "src" / "main" / "java" / "com" / "aishhatorah" / "filemanagerpro" / "UpdateChecker.java",
+]
 
 
 def check_repo_and_emojis():
@@ -83,6 +102,14 @@ def check_repo_and_emojis():
                 errors.append(
                     f"Emoji character U+{ord(m_emoji.group(0)[0]):04X} not allowed by AGENTS.md in {rel}:{line_no}"
                 )
+    for sensitive in PRIVACY_SENSITIVE_FILES:
+        if not sensitive.exists():
+            continue
+        text = sensitive.read_text(encoding="utf-8", errors="replace")
+        rel = sensitive.relative_to(ROOT_DIR)
+        for line_no, line in enumerate(text.splitlines(), start=1):
+            if OWNER_PRIVACY_FORBIDDEN in line.lower():
+                errors.append(f"Privacy violation: GitHub owner handle exposed in {rel}:{line_no}")
     return errors
 
 
@@ -139,7 +166,7 @@ def main():
             print(f"ERROR: {err}", file=sys.stderr)
         sys.exit(1)
 
-    print("check_i18n_and_repo.py PASSED (0 forbidden fork refs, 0 emojis, 0 missing R.string refs)")
+    print("check_i18n_and_repo.py PASSED (0 forbidden refs, 0 privacy leaks, 0 emojis, 0 missing R.string refs)")
 
 
 if __name__ == "__main__":

@@ -183,6 +183,22 @@ public class FileBrowserActivity extends AppCompatActivity {
     private InstalledAppsAdapter installedAdapter;
     private AudioPlayerManager.PlaybackListener miniAudioListener;
 
+    private final Map<String, ScrollState> scrollStateByScope = new HashMap<>();
+    private String lastInteractedPath = null;
+    private Runnable pendingSearchRunnable = null;
+
+    private static final class ScrollState {
+        final int firstPos;
+        final int topOffset;
+        final String selectedPath;
+
+        ScrollState(int firstPos, int topOffset, String selectedPath) {
+            this.firstPos = firstPos;
+            this.topOffset = topOffset;
+            this.selectedPath = selectedPath;
+        }
+    }
+
     private FrameLayout rightFastScrollContainer;
     private View rightFastScrollThumb;
     private boolean isDraggingFastScroll = false;
@@ -216,6 +232,11 @@ public class FileBrowserActivity extends AppCompatActivity {
         currentMode = launch != null ? launch.getStringExtra(EXTRA_MODE) : null;
         if (currentMode == null || (externalCaller && MODE_RECYCLE_BIN.equals(currentMode))) {
             currentMode = MODE_INTERNAL;
+        }
+        if (BuildConfig.KOSHER && MODE_VIDEOS.equals(currentMode)) {
+            Toast.makeText(this, getString(R.string.kosher_video_blocked_msg), Toast.LENGTH_SHORT).show();
+            finish();
+            return;
         }
         String title = launch != null ? launch.getStringExtra(EXTRA_TITLE) : null;
         if (title == null) title = getString(R.string.cat_internal);
@@ -323,12 +344,28 @@ public class FileBrowserActivity extends AppCompatActivity {
         etSearch.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
-                filterCurrentList(s.toString());
+                final String q = s != null ? s.toString() : "";
+                if (pendingSearchRunnable != null) {
+                    fastScrollHideHandler.removeCallbacks(pendingSearchRunnable);
+                }
+                searchGeneration.incrementAndGet();
+                long delayMs = q.trim().isEmpty() ? 0L : 120L;
+                pendingSearchRunnable = () -> {
+                    pendingSearchRunnable = null;
+                    if (!isFinishing() && !isDestroyed()) {
+                        filterCurrentList(q);
+                    }
+                };
+                fastScrollHideHandler.postDelayed(pendingSearchRunnable, delayMs);
             }
             @Override public void afterTextChanged(Editable s) {}
         });
         etSearch.setOnEditorActionListener((v, actionId, event) -> {
             if (actionId == EditorInfo.IME_ACTION_SEARCH || actionId == EditorInfo.IME_ACTION_DONE) {
+                if (pendingSearchRunnable != null) {
+                    fastScrollHideHandler.removeCallbacks(pendingSearchRunnable);
+                    pendingSearchRunnable = null;
+                }
                 String q = etSearch.getText().toString().trim();
                 if (!q.isEmpty()) {
                     PrefsManager.addRecentSearch(this, q);
@@ -348,6 +385,10 @@ public class FileBrowserActivity extends AppCompatActivity {
         btnRunSearch.setPadding(dp(8), dp(8), dp(8), dp(8));
         btnRunSearch.setContentDescription("חיפוש");
         btnRunSearch.setOnClickListener(v -> {
+            if (pendingSearchRunnable != null) {
+                fastScrollHideHandler.removeCallbacks(pendingSearchRunnable);
+                pendingSearchRunnable = null;
+            }
             String q = etSearch.getText().toString().trim();
             if (!q.isEmpty()) {
                 PrefsManager.addRecentSearch(this, q);
@@ -583,7 +624,7 @@ public class FileBrowserActivity extends AppCompatActivity {
         recyclerView.setItemAnimator(null);
         recyclerView.setItemViewCacheSize(24);
         recyclerView.setClipToPadding(false);
-        recyclerView.setPadding(dp(2), dp(2), dp(20), dp(12));
+        recyclerView.setPadding(dp(2), dp(2), dp(16), dp(12));
         recyclerView.addItemDecoration(new RecyclerView.ItemDecoration() {
             private final Paint divPaint = new Paint();
 
@@ -864,6 +905,10 @@ public class FileBrowserActivity extends AppCompatActivity {
             renderRecentSearches();
             etSearch.requestFocus();
         } else {
+            if (pendingSearchRunnable != null) {
+                fastScrollHideHandler.removeCallbacks(pendingSearchRunnable);
+                pendingSearchRunnable = null;
+            }
             searchGeneration.incrementAndGet();
         }
     }
@@ -1170,16 +1215,8 @@ public class FileBrowserActivity extends AppCompatActivity {
     // ==================== פס הרצה בצד ימין ====================
     private void buildRightFastScrollerOverlay(FrameLayout hostFrame) {
         rightFastScrollContainer = new FrameLayout(this);
-        rightFastScrollContainer.setPadding(dp(4), dp(8), dp(3), dp(8));
+        rightFastScrollContainer.setPadding(dp(4), dp(8), dp(4), dp(8));
         rightFastScrollContainer.setVisibility(View.GONE);
-
-        View trackLine = new View(this);
-        GradientDrawable trackBg = new GradientDrawable();
-        trackBg.setCornerRadius(dp(3));
-        trackBg.setColor(Color.argb(40, Color.red(accent), Color.green(accent), Color.blue(accent)));
-        trackLine.setBackground(trackBg);
-        rightFastScrollContainer.addView(trackLine,
-                new FrameLayout.LayoutParams(dp(4), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER_HORIZONTAL));
 
         rightFastScrollThumb = new View(this);
         GradientDrawable thumbBg = new GradientDrawable();
@@ -1187,10 +1224,10 @@ public class FileBrowserActivity extends AppCompatActivity {
         thumbBg.setColor(accent);
         rightFastScrollThumb.setBackground(thumbBg);
         rightFastScrollContainer.addView(rightFastScrollThumb,
-                new FrameLayout.LayoutParams(dp(8), dp(48), Gravity.TOP | Gravity.CENTER_HORIZONTAL));
+                new FrameLayout.LayoutParams(dp(8), dp(48), Gravity.TOP | Gravity.RIGHT));
 
         hostFrame.addView(rightFastScrollContainer,
-                new FrameLayout.LayoutParams(dp(22), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.RIGHT));
+                new FrameLayout.LayoutParams(dp(48), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.RIGHT));
 
         rightFastScrollContainer.setOnTouchListener((v, event) -> {
             int count = showingInstalledAppsTab ? displayedInstalledApps.size() : displayedFiles.size();
@@ -1326,6 +1363,11 @@ public class FileBrowserActivity extends AppCompatActivity {
             exitMultiSelectMode();
             String newMode = intent.getStringExtra(EXTRA_MODE);
             if (newMode != null) currentMode = newMode;
+            if (BuildConfig.KOSHER && MODE_VIDEOS.equals(currentMode)) {
+                Toast.makeText(this, getString(R.string.kosher_video_blocked_msg), Toast.LENGTH_SHORT).show();
+                finish();
+                return;
+            }
             String newTitle = intent.getStringExtra(EXTRA_TITLE);
             if (newTitle != null) {
                 baseCategoryTitle = newTitle;
@@ -1353,6 +1395,12 @@ public class FileBrowserActivity extends AppCompatActivity {
         snapShowFolderSizes = PrefsManager.isShowFolderSizes(this);
         snapGlobalSortMode = PrefsManager.getSortMode(this);
         snapGlobalSortAsc = PrefsManager.isSortAscending(this);
+    }
+
+    @Override
+    protected void onPause() {
+        saveCurrentScrollState(lastInteractedPath);
+        super.onPause();
     }
 
     @Override
@@ -1682,6 +1730,7 @@ public class FileBrowserActivity extends AppCompatActivity {
             tv.setPadding(dp(4), dp(2), dp(4), dp(2));
             if (!isLast && isDirectoryMode()) {
                 tv.setOnClickListener(v -> {
+                    saveCurrentScrollState(null);
                     currentDir = seg;
                     tvHeaderTitle.setText(ThemeHelper.formatBidiRtlText(
                             seg.equals(rootBoundary) ? baseCategoryTitle : seg.getName()));
@@ -1807,7 +1856,8 @@ public class FileBrowserActivity extends AppCompatActivity {
                             String lower = name.toLowerCase(Locale.ROOT);
                             boolean matches = (MODE_IMAGES.equals(currentMode) && MediaFormatHelper.isImageFile(lower))
                                     || (MODE_AUDIO.equals(currentMode) && MediaFormatHelper.isAudioFile(lower))
-                                    || (MODE_VIDEOS.equals(currentMode) && MediaFormatHelper.isVideoFile(lower))
+                                    || (MODE_VIDEOS.equals(currentMode) && !BuildConfig.KOSHER
+                                    && MediaFormatHelper.isVideoFile(childPath.toFile()))
                                     || (MODE_DOCUMENTS.equals(currentMode) && MediaFormatHelper.isDocumentFile(lower));
                             if (!matches) continue;
                             File f = childPath.toFile();
@@ -1880,9 +1930,7 @@ public class FileBrowserActivity extends AppCompatActivity {
             final String scopeKey = currentMode
                     + "|" + (currentDir != null ? currentDir.getAbsolutePath() : "")
                     + "|" + (activeMediaFolder != null ? activeMediaFolder.getAbsolutePath() : "");
-            final String refreshedMsg = (isDirectoryMode() || MODE_RECYCLE_BIN.equals(currentMode) || activeMediaFolder != null)
-                    ? "התיקייה רועננה"
-                    : "הקטגוריה רועננה";
+            final String refreshedMsg = getString(R.string.scan_completed);
             runOnUiThread(() -> {
                 if (loadGeneration.get() != myLoadGen) return;
                 boolean scopeChanged = !scopeKey.equals(lastLoadedScopeKey);
@@ -1892,7 +1940,23 @@ public class FileBrowserActivity extends AppCompatActivity {
                 allLoadedFiles.addAll(result);
                 filterCurrentList(etSearch.getText().toString());
                 if (scopeChanged && recyclerView != null) {
-                    recyclerView.scrollToPosition(0);
+                    ScrollState restored = scrollStateByScope.get(scopeKey);
+                    if (restored != null) {
+                        lastInteractedPath = restored.selectedPath;
+                        int targetPos = Math.max(0, Math.min(Math.max(0, displayedFiles.size() - 1), restored.firstPos));
+                        RecyclerView.LayoutManager lm = recyclerView.getLayoutManager();
+                        if (lm instanceof LinearLayoutManager && !displayedFiles.isEmpty()) {
+                            ((LinearLayoutManager) lm).scrollToPositionWithOffset(targetPos, restored.topOffset);
+                        } else if (!displayedFiles.isEmpty()) {
+                            recyclerView.scrollToPosition(targetPos);
+                        }
+                        if (adapter != null) {
+                            adapter.notifyDataSetChanged();
+                        }
+                    } else {
+                        lastInteractedPath = null;
+                        recyclerView.scrollToPosition(0);
+                    }
                 }
                 updateClipboardBar();
                 if (fromUserPullToRefresh) {
@@ -1983,7 +2047,7 @@ public class FileBrowserActivity extends AppCompatActivity {
                     out.add(f);
                 } else if (MODE_AUDIO.equals(currentMode) && MediaFormatHelper.isAudioFile(name)) {
                     out.add(f);
-                } else if (MODE_VIDEOS.equals(currentMode) && MediaFormatHelper.isVideoFile(name)) {
+                } else if (MODE_VIDEOS.equals(currentMode) && !BuildConfig.KOSHER && MediaFormatHelper.isVideoFile(f)) {
                     out.add(f);
                 } else if (MODE_DOCUMENTS.equals(currentMode) && MediaFormatHelper.isDocumentFile(name)) {
                     out.add(f);
@@ -2202,6 +2266,9 @@ public class FileBrowserActivity extends AppCompatActivity {
             scoreMap.put(f, score);
         }
         Collections.sort(list, (a, b) -> {
+            boolean aDir = a.isDirectory();
+            boolean bDir = b.isDirectory();
+            if (aDir != bDir) return aDir ? -1 : 1;
             int sa = scoreMap.getOrDefault(a, 3);
             int sb = scoreMap.getOrDefault(b, 3);
             if (sa != sb) return Integer.compare(sa, sb);
@@ -2211,6 +2278,25 @@ public class FileBrowserActivity extends AppCompatActivity {
             if (lenCmp != 0) return lenCmp;
             return StorageUtils.compareHebrewFirst(a.getName(), b.getName());
         });
+    }
+
+    private void saveCurrentScrollState(String clickedPath) {
+        if (recyclerView == null || lastLoadedScopeKey == null) return;
+        int firstPos = 0;
+        int topOffset = 0;
+        RecyclerView.LayoutManager lm = recyclerView.getLayoutManager();
+        if (lm instanceof LinearLayoutManager) {
+            firstPos = Math.max(0, ((LinearLayoutManager) lm).findFirstVisibleItemPosition());
+            View firstChild = lm.findViewByPosition(firstPos);
+            if (firstChild != null) {
+                topOffset = firstChild.getTop() - recyclerView.getPaddingTop();
+            }
+        }
+        String keepPath = clickedPath != null ? clickedPath : lastInteractedPath;
+        scrollStateByScope.put(lastLoadedScopeKey, new ScrollState(firstPos, topOffset, keepPath));
+        if (clickedPath != null) {
+            lastInteractedPath = clickedPath;
+        }
     }
 
     private void searchRecursiveFiles(File dir, String nq, boolean showHidden, List<File> out, Set<String> seen, int depth) {
@@ -2341,7 +2427,7 @@ public class FileBrowserActivity extends AppCompatActivity {
                 FileIndexDatabase.getInstance(this).upsertFile(nf);
                 FileScanCache.onFileAdded(this, nf);
                 loadFilesForCurrentMode();
-                Toast.makeText(this, "התיקייה נוצרה", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, R.string.folder_created_toast, Toast.LENGTH_SHORT).show();
                 dlg.dismiss();
             } else {
                 tvError.setText("שם לא חוקי");
@@ -2403,7 +2489,7 @@ public class FileBrowserActivity extends AppCompatActivity {
     private void multiCopy(boolean isMove) {
         List<File> sel = getSelectedFilesList();
         if (sel.isEmpty()) {
-            Toast.makeText(this, "בחר לפחות פריט אחד", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, R.string.select_at_least_one, Toast.LENGTH_SHORT).show();
             return;
         }
         clipboardFiles.clear();
@@ -2468,7 +2554,7 @@ public class FileBrowserActivity extends AppCompatActivity {
                     final int finalDone = done;
                     runOnUiThread(() -> {
                         loadFilesForCurrentMode(false);
-                        Toast.makeText(this, "טופלו " + finalDone + " פריטים", Toast.LENGTH_SHORT).show();
+                        Toast.makeText(this, getString(R.string.items_processed_count, finalDone), Toast.LENGTH_SHORT).show();
                     });
                 } catch (Throwable t) {
                     if (toTrash) FileScanCache.onTrashChanged(this);
@@ -2567,8 +2653,11 @@ public class FileBrowserActivity extends AppCompatActivity {
                     });
                 } else {
                     AppLogger.error(this, "FileOps", "Paste failed", e);
+                    String errMsg = (e instanceof StorageUtils.CopyVerificationException)
+                            ? getString(R.string.copy_verify_failed, String.valueOf(e.getMessage()))
+                            : ("שגיאה: " + e.getMessage());
                     runOnUiThread(() ->
-                            Toast.makeText(this, "שגיאה: " + e.getMessage(), Toast.LENGTH_LONG).show());
+                            Toast.makeText(this, errMsg, Toast.LENGTH_LONG).show());
                 }
             } finally {
                 progress.finish();
@@ -2955,6 +3044,7 @@ public class FileBrowserActivity extends AppCompatActivity {
             return;
         }
         if (file.isDirectory()) {
+            saveCurrentScrollState(file.getAbsolutePath());
             if (isGroupedMediaCategoryMode()) {
                 selectedCategoryFolder = file;
                 tvHeaderTitle.setText(ThemeHelper.formatBidiRtlText(file.getName()));
@@ -2975,16 +3065,51 @@ public class FileBrowserActivity extends AppCompatActivity {
             return;
         }
 
+        saveCurrentScrollState(file.getAbsolutePath());
+        if (adapter != null) {
+            adapter.notifyDataSetChanged();
+        }
         String clickedLower = file.getName().toLowerCase(Locale.ROOT);
-        if (MediaFormatHelper.isImageFile(clickedLower) || MediaFormatHelper.isVideoFile(clickedLower)) {
+        if (MediaFormatHelper.isMpegTsAmbiguousExtension(clickedLower)) {
+            MpegTsNormalizer.TsFormatInfo cachedTs = MpegTsNormalizer.getCachedTsLayoutIfPresent(file);
+            if (cachedTs == null) {
+                executor.execute(() -> {
+                    boolean isTsVideo = MediaFormatHelper.isVideoFile(file);
+                    runOnUiThread(() -> {
+                        if (!isFinishing() && !isDestroyed()) {
+                            dispatchClickedFileAfterClassification(file, clickedLower, isTsVideo);
+                        }
+                    });
+                });
+                return;
+            }
+            dispatchClickedFileAfterClassification(file, clickedLower, cachedTs.packetStride > 0);
+            return;
+        }
+        boolean isVideo = MediaFormatHelper.isVideoFile(clickedLower);
+        dispatchClickedFileAfterClassification(file, clickedLower, isVideo);
+    }
+
+    private void dispatchClickedFileAfterClassification(File file, String clickedLower, boolean isVideo) {
+        if (isVideo && BuildConfig.KOSHER) {
+            Toast.makeText(this, getString(R.string.kosher_video_blocked_msg), Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (MediaFormatHelper.isImageFile(clickedLower) || isVideo) {
             ArrayList<String> mediaPaths = new ArrayList<>();
             for (File item : displayedFiles) {
                 if (item != null && item.isFile()) {
                     String nLow = item.getName().toLowerCase(Locale.ROOT);
-                    if (MediaFormatHelper.isImageFile(nLow) || MediaFormatHelper.isVideoFile(nLow)) {
+                    boolean includeVid = !BuildConfig.KOSHER
+                            && MediaFormatHelper.isVideoFile(nLow)
+                            && !MediaFormatHelper.isMpegTsAmbiguousExtension(nLow);
+                    if (MediaFormatHelper.isImageFile(nLow) || includeVid) {
                         mediaPaths.add(item.getAbsolutePath());
                     }
                 }
+            }
+            if (isVideo && !mediaPaths.contains(file.getAbsolutePath())) {
+                mediaPaths.add(file.getAbsolutePath());
             }
             boolean scopedOnly = MODE_RECENT.equals(currentMode)
                     || (searchBarOpen && etSearch != null && !etSearch.getText().toString().trim().isEmpty());
@@ -3062,7 +3187,11 @@ public class FileBrowserActivity extends AppCompatActivity {
         final String lowerName = file.getName().toLowerCase(Locale.ROOT);
         final boolean isZip = MediaFormatHelper.isZipOrArchiveFile(lowerName);
         final boolean isAppPkg = !file.isDirectory() && MediaFormatHelper.isInstallableAppPackage(lowerName);
-        final boolean isVideo = !file.isDirectory() && MediaFormatHelper.isVideoFile(lowerName);
+        final boolean isVideo = !file.isDirectory()
+                && ((MediaFormatHelper.isMpegTsAmbiguousExtension(lowerName)
+                && MpegTsNormalizer.getCachedTsLayoutIfPresent(file) != null
+                && MpegTsNormalizer.getCachedTsLayoutIfPresent(file).packetStride > 0)
+                || (!MediaFormatHelper.isMpegTsAmbiguousExtension(lowerName) && MediaFormatHelper.isVideoFile(lowerName)));
 
         List<String> actions = new ArrayList<>();
         if (isAppPkg) {
@@ -3071,7 +3200,7 @@ public class FileBrowserActivity extends AppCompatActivity {
         } else if (!file.isDirectory()) {
             actions.add(isZip ? "פתיחה וניהול תוכן ארכיון" : "פתיחה");
             actions.add("פתיחה באמצעות...");
-            if (isVideo) {
+            if (isVideo && !BuildConfig.KOSHER) {
                 actions.add("עורך וידאו והפחתת משקל");
             }
         }
@@ -3565,6 +3694,7 @@ public class FileBrowserActivity extends AppCompatActivity {
     }
 
     private void navigateUpOrFinish() {
+        saveCurrentScrollState(null);
         if (isGroupedMediaCategoryMode() && selectedCategoryFolder != null) {
             selectedCategoryFolder = null;
             tvHeaderTitle.setText(baseCategoryTitle);
@@ -3607,9 +3737,14 @@ public class FileBrowserActivity extends AppCompatActivity {
             File f = displayedFiles.get(position);
             boolean isGrid = getItemViewType(position) == 1;
             boolean isSelected = multiSelectMode && selectedPaths.contains(f.getAbsolutePath());
+            boolean isLastInteracted = !multiSelectMode
+                    && lastInteractedPath != null
+                    && lastInteractedPath.equals(f.getAbsolutePath());
             h.rowCard.setCardBackgroundColor(isSelected
                     ? Color.argb(42, Color.red(accent), Color.green(accent), Color.blue(accent))
-                    : Color.TRANSPARENT);
+                    : (isLastInteracted
+                    ? Color.argb(18, Color.red(accent), Color.green(accent), Color.blue(accent))
+                    : Color.TRANSPARENT));
 
             h.tvName.setText(ThemeHelper.formatBidiRtlText(f.getName()));
             h.tvName.setTextSize(ThemeHelper.spScaled(FileBrowserActivity.this, isGrid ? 12f : 13.5f));

@@ -88,17 +88,19 @@ public class AboutDialogHelper {
         linksLp.topMargin = Math.round(4 * d);
         linksRow.setLayoutParams(linksLp);
 
-        int linkColor = dark
+        int linkColor = BuildConfig.KOSHER
+                ? textSecondary
+                : (dark
                 ? ColorUtils.blendARGB(accent, Color.parseColor("#60A5FA"), 0.35f)
-                : ColorUtils.blendARGB(accent, Color.parseColor("#1D4ED8"), 0.35f);
+                : ColorUtils.blendARGB(accent, Color.parseColor("#1D4ED8"), 0.35f));
 
         linksRow.addView(buildLinkText(activity, activity.getString(R.string.about_link_mitmachim), linkColor, d,
-                () -> openExternalUrl(activity, activity.getString(R.string.mitmachim_url))));
+                BuildConfig.KOSHER ? null : () -> openExternalUrl(activity, activity.getString(R.string.mitmachim_url))));
 
         linksRow.addView(buildDotSeparator(activity, textSecondary, d));
 
         linksRow.addView(buildLinkText(activity, activity.getString(R.string.about_link_ogenplay), linkColor, d,
-                () -> openExternalUrl(activity, activity.getString(R.string.ogenplay_url))));
+                BuildConfig.KOSHER ? null : () -> openExternalUrl(activity, activity.getString(R.string.ogenplay_url))));
 
         creditCard.addView(linksRow);
 
@@ -114,19 +116,21 @@ public class AboutDialogHelper {
         groupCard.setBackground(ThemeHelper.createGlassCardBackground(activity, theme, 18f, true, false));
         groupCard.setElevation(Math.round(2 * d));
 
-        addAboutCardRow(
-                groupCard, activity,
-                R.drawable.ic_downloads, Color.parseColor("#0D9488"),
-                activity.getString(R.string.about_check_updates),
-                activity.getString(R.string.about_check_updates_sub),
-                textPrimary, textSecondary, d, compact,
-                () -> UpdateChecker.checkForUpdates(activity, true)
-        );
+        if (!BuildConfig.KOSHER) {
+            addAboutCardRow(
+                    groupCard, activity, dark,
+                    R.drawable.ic_downloads, Color.parseColor("#0D9488"),
+                    activity.getString(R.string.about_check_updates),
+                    activity.getString(R.string.about_check_updates_sub),
+                    textPrimary, textSecondary, d, compact,
+                    () -> UpdateChecker.checkForUpdates(activity, true)
+            );
 
-        addInsetDivider(groupCard, divider, d, compact);
+            addInsetDivider(groupCard, divider, d, compact);
+        }
 
         addAboutCardRow(
-                groupCard, activity,
+                groupCard, activity, dark,
                 R.drawable.ic_documents, accent,
                 activity.getString(R.string.about_changelog),
                 activity.getString(R.string.about_changelog_sub),
@@ -137,7 +141,7 @@ public class AboutDialogHelper {
         addInsetDivider(groupCard, divider, d, compact);
 
         addAboutCardRow(
-                groupCard, activity,
+                groupCard, activity, dark,
                 R.drawable.ic_info, Color.parseColor("#2563EB"),
                 activity.getString(R.string.about_user_guide),
                 activity.getString(R.string.about_user_guide_sub),
@@ -151,7 +155,7 @@ public class AboutDialogHelper {
         addInsetDivider(groupCard, divider, d, compact);
 
         addAboutCardRow(
-                groupCard, activity,
+                groupCard, activity, dark,
                 R.drawable.ic_lock, Color.parseColor("#475569"),
                 activity.getString(R.string.about_license),
                 activity.getString(R.string.about_license_sub),
@@ -162,7 +166,7 @@ public class AboutDialogHelper {
         addInsetDivider(groupCard, divider, d, compact);
 
         addAboutCardRow(
-                groupCard, activity,
+                groupCard, activity, dark,
                 R.drawable.ic_bug_report, Color.parseColor("#EA580C"),
                 activity.getString(R.string.about_errors_report),
                 activity.getString(R.string.about_errors_report_sub),
@@ -225,30 +229,15 @@ public class AboutDialogHelper {
 
         int tileBoxDp = compactLand ? 62 : (compact ? 68 : 90);
         int tileBoxPx = ThemeHelper.dpScaled(activity, tileBoxDp);
-        int iconPadPx = Math.round(tileBoxPx * 0.13f);
-
-        FrameLayout logoTile = new FrameLayout(activity);
-        logoTile.setPadding(iconPadPx, iconPadPx, iconPadPx, iconPadPx);
-        GradientDrawable tileBg = new GradientDrawable();
-        tileBg.setCornerRadius(Math.round((compact ? 18f : 24f) * d));
-        tileBg.setColor(dark
-                ? ColorUtils.blendARGB(ThemeHelper.getCardColor(activity, theme), Color.WHITE, 0.08f)
-                : Color.WHITE);
-        tileBg.setStroke(Math.max(1, Math.round(1.2f * d)),
-                ColorUtils.setAlphaComponent(dark ? Color.WHITE : accent, dark ? 44 : 38));
-        logoTile.setBackground(tileBg);
-        logoTile.setElevation(Math.round(5 * d));
 
         ImageView ivLogo = new ImageView(activity);
         ivLogo.setImageResource(R.drawable.ic_app_logo);
         ivLogo.setContentDescription(activity.getString(R.string.app_name));
-        logoTile.addView(ivLogo, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         FrameLayout.LayoutParams logoLp = new FrameLayout.LayoutParams(
                 tileBoxPx, tileBoxPx, Gravity.CENTER_HORIZONTAL | Gravity.TOP);
         logoLp.topMargin = Math.round((compact ? 6 : 8) * d);
-        topArea.addView(logoTile, logoLp);
+        topArea.addView(ivLogo, logoLp);
 
         header.addView(topArea, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -277,9 +266,10 @@ public class AboutDialogHelper {
         subLp.topMargin = Math.round(4 * d);
         header.addView(tvSubtitle, subLp);
 
-        // תגית גרסה (pill) עם מספר הגרסה והמילה "רשמית"
+        // תגית גרסה (pill) עם מספר הגרסה והמילה "רשמית" או "כשרה"
         TextView tvVersionPill = new TextView(activity);
-        String versionLabel = BuildConfig.VERSION_NAME + "  •  " + activity.getString(R.string.about_badge_official);
+        String badgeWord = activity.getString(BuildConfig.KOSHER ? R.string.about_badge_kosher : R.string.about_badge_official);
+        String versionLabel = BuildConfig.VERSION_NAME + "  •  " + badgeWord;
         tvVersionPill.setText(ThemeHelper.formatBidiRtlText(versionLabel));
         tvVersionPill.setTextColor(accent);
         tvVersionPill.setTextSize(ThemeHelper.spScaled(activity, compact ? 12f : 12.8f));
@@ -314,6 +304,7 @@ public class AboutDialogHelper {
     private static void addAboutCardRow(
             LinearLayout parent,
             Activity activity,
+            boolean dark,
             int iconRes,
             int tileBaseColor,
             String title,
@@ -345,18 +336,18 @@ public class AboutDialogHelper {
         } catch (Throwable ignored) {
         }
 
-        // אריח אייקון מעוגל וצבעוני בצד ימין
-        int tileSz = ThemeHelper.dpScaled(activity, compact ? 36 : 42);
+        // אייקון וקטורי עדין ברקע שקוף רך שאינו דומה למתג
+        int tileSz = ThemeHelper.dpScaled(activity, compact ? 36 : 40);
         FrameLayout iconTile = new FrameLayout(activity);
         GradientDrawable tileBg = new GradientDrawable();
-        tileBg.setCornerRadius(Math.round((compact ? 10.5f : 12.5f) * d));
-        tileBg.setColor(tileBaseColor);
+        tileBg.setCornerRadius(999f);
+        tileBg.setColor(ColorUtils.setAlphaComponent(tileBaseColor, dark ? 34 : 20));
         iconTile.setBackground(tileBg);
 
         ImageView ivIcon = new ImageView(activity);
         ivIcon.setImageResource(iconRes);
-        ivIcon.setColorFilter(ThemeHelper.getOnAccentTextColor(tileBaseColor));
-        int icSz = ThemeHelper.dpScaled(activity, compact ? 18 : 21);
+        ivIcon.setColorFilter(tileBaseColor);
+        int icSz = ThemeHelper.dpScaled(activity, compact ? 18 : 20);
         iconTile.addView(ivIcon, new FrameLayout.LayoutParams(icSz, icSz, Gravity.CENTER));
         row.addView(iconTile, new LinearLayout.LayoutParams(tileSz, tileSz));
 
@@ -429,23 +420,29 @@ public class AboutDialogHelper {
         tv.setTextColor(color);
         tv.setTextSize(ThemeHelper.spScaled(activity, 13.5f));
         tv.setTypeface(Typeface.DEFAULT_BOLD);
-        tv.setClickable(true);
-        tv.setFocusable(true);
         tv.setGravity(Gravity.CENTER);
         tv.setPadding(Math.round(10 * d), Math.round(8 * d), Math.round(10 * d), Math.round(8 * d));
-        try {
-            TypedArray ta = activity.obtainStyledAttributes(new int[]{android.R.attr.selectableItemBackgroundBorderless});
-            Drawable ripple = ta.getDrawable(0);
-            ta.recycle();
-            if (ripple != null) tv.setBackground(ripple);
-        } catch (Throwable ignored) {
+        if (onClick != null) {
+            tv.setClickable(true);
+            tv.setFocusable(true);
+            try {
+                TypedArray ta = activity.obtainStyledAttributes(new int[]{android.R.attr.selectableItemBackgroundBorderless});
+                Drawable ripple = ta.getDrawable(0);
+                ta.recycle();
+                if (ripple != null) tv.setBackground(ripple);
+            } catch (Throwable ignored) {
+            }
+            tv.setOnClickListener(v -> onClick.run());
+        } else {
+            tv.setClickable(false);
+            tv.setFocusable(false);
         }
-        tv.setOnClickListener(v -> onClick.run());
         ThemeHelper.ensureMinTouchTarget(tv, 48);
         return tv;
     }
 
     private static void openExternalUrl(Activity activity, String url) {
+        if (BuildConfig.KOSHER) return;
         try {
             activity.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
         } catch (ActivityNotFoundException e) {
@@ -653,7 +650,7 @@ public class AboutDialogHelper {
         } catch (Throwable ignored) {
         }
         return "Personal / Non-Commercial Use License (PolyForm Noncommercial 1.0.0 aligned)\n"
-                + "Copyright (c) 2026 @אש התורה (ES2323ES) - File Manager Pro\n\n"
+                + "Copyright (c) 2026 @אש התורה - File Manager Pro\n\n"
                 + "Permission is granted for personal, private, non-commercial use only. "
                 + "Commercial use requires prior explicit written permission from the copyright holder.";
     }

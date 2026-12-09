@@ -25,6 +25,7 @@ import androidx.core.graphics.ColorUtils;
 import com.google.android.material.materialswitch.MaterialSwitch;
 
 import java.io.File;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
@@ -37,9 +38,41 @@ public final class AppearanceSettingsSectionHelper {
 
     public interface AppearanceCallbacks {
         void onFullRefreshNeeded();
+        void onThemeChanged(View anchorView);
+        void onAccentChanged();
+        void onGlassOpacityChanged();
+        void onFontChanged();
         void onBackdropUpdatedOnly();
         void onLaunchWallpaperPicker();
         void onLaunchCustomFontPicker();
+    }
+
+    private static final class ThemeCardRef {
+        final int themeId;
+        final LinearLayout card;
+        final GradientDrawable bg;
+        final TextView tvName;
+
+        ThemeCardRef(int themeId, LinearLayout card, GradientDrawable bg, TextView tvName) {
+            this.themeId = themeId;
+            this.card = card;
+            this.bg = bg;
+            this.tvName = tvName;
+        }
+    }
+
+    private static final class FontCardRef {
+        final String key;
+        final GradientDrawable bg;
+        final TextView tvTitle;
+        final ImageView ivCheck;
+
+        FontCardRef(String key, GradientDrawable bg, TextView tvTitle, ImageView ivCheck) {
+            this.key = key;
+            this.bg = bg;
+            this.tvTitle = tvTitle;
+            this.ivCheck = ivCheck;
+        }
     }
 
     private AppearanceSettingsSectionHelper() {
@@ -82,6 +115,12 @@ public final class AppearanceSettingsSectionHelper {
                 PrefsManager.THEME_TEAL,
                 PrefsManager.THEME_SYSTEM
         };
+        final List<ThemeCardRef> themeCardRefs = new ArrayList<>();
+        final List<GradientDrawable> swatchDrawables = new ArrayList<>();
+        final List<FontCardRef> fontCardRefs = new ArrayList<>();
+        final TextView tvWallTitle = new TextView(activity);
+        final int[] customRowColorTargets = new int[1]; // marker array if needed
+
         float screenWidthDp = activity.getResources().getDisplayMetrics().widthPixels
                 / Math.max(1f, activity.getResources().getDisplayMetrics().density);
         int themeCols = screenWidthDp >= 560f ? 4 : (screenWidthDp < 300f ? 2 : 3);
@@ -99,7 +138,7 @@ public final class AppearanceSettingsSectionHelper {
                     continue;
                 }
                 final int tId = themeIds[i];
-                View cardItem = createEqualThemeCard(
+                ThemeCardRef ref = createEqualThemeCard(
                         activity,
                         tId,
                         ThemeHelper.getThemeNameHe(tId),
@@ -107,13 +146,28 @@ public final class AppearanceSettingsSectionHelper {
                         accent,
                         divider,
                         dark,
-                        () -> {
+                        cardView -> {
                             PrefsManager.setThemeMode(activity, tId);
                             PrefsManager.setCustomAccentColor(activity, 0);
                             ThemeHelper.invalidateSystemPaletteCache();
-                            if (cb != null) cb.onFullRefreshNeeded();
+                            tvThemeSub.setText("ערכה פעילה: " + ThemeHelper.getThemeNameHe(tId));
+                            int newAccent = ThemeHelper.getAccentColor(activity, tId);
+                            for (ThemeCardRef tc : themeCardRefs) {
+                                boolean sel = tc.themeId == tId;
+                                int pBg = ThemeHelper.getBgColor(activity, tc.themeId);
+                                tc.bg.setColor(sel
+                                        ? ColorUtils.setAlphaComponent(newAccent, dark ? 52 : 28)
+                                        : ColorUtils.setAlphaComponent(pBg, 220));
+                                tc.bg.setStroke(dp(activity, sel ? 2 : 1),
+                                        sel ? newAccent : ColorUtils.setAlphaComponent(divider, 180));
+                                tc.tvName.setTextColor(sel
+                                        ? ThemeHelper.getPrimaryTextColor(activity, tId)
+                                        : ThemeHelper.getPrimaryTextColor(activity, tc.themeId));
+                            }
+                            if (cb != null) cb.onThemeChanged(cardView);
                         });
-                tRow.addView(cardItem);
+                themeCardRefs.add(ref);
+                tRow.addView(ref.card);
             }
             LinearLayout.LayoutParams trLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -132,7 +186,7 @@ public final class AppearanceSettingsSectionHelper {
         box.addView(tvAccentLabel);
 
         int currentCustomAccent = PrefsManager.getCustomAccentColor(activity);
-        int[] swatches = {
+        final int[] swatches = {
                 0,
                 Color.parseColor("#1D4ED8"),
                 Color.parseColor("#0284C7"),
@@ -150,6 +204,29 @@ public final class AppearanceSettingsSectionHelper {
                 Color.parseColor("#7C3AED"),
                 Color.parseColor("#4F46E5")
         };
+
+        // נחזיק הפניה לרשימת רכיבים בתוך הקטע כדי לעדכן צבע דגש במקום ללא בנייה מחדש
+        final SeekBar sbScale = new SeekBar(activity);
+        final SeekBar sbBlur = new SeekBar(activity);
+        final ImageButton[] resetScaleRef = new ImageButton[1];
+        final ImageButton[] resetBlurRef = new ImageButton[1];
+        final Button[] glassBtns = new Button[3];
+        final int[] glassLevels = {
+                PrefsManager.GLASS_OPACITY_SOFT,
+                PrefsManager.GLASS_OPACITY_BALANCED,
+                PrefsManager.GLASS_OPACITY_OPAQUE
+        };
+        final int[] glassLabels = {
+                R.string.setting_glass_opacity_soft,
+                R.string.setting_glass_opacity_balanced,
+                R.string.setting_glass_opacity_opaque
+        };
+        final MaterialSwitch[] reduceAnimSwitchRef = new MaterialSwitch[1];
+        final GradientDrawable[] customFontBgRef = new GradientDrawable[1];
+        final ImageView[] customFontIconRef = new ImageView[1];
+        final TextView[] customFontTitleRef = new TextView[1];
+        final ImageView[] customFontChevRef = new ImageView[1];
+
         int swatchCols = 8;
         int dotSizeDp = screenWidthDp < 330f ? 21 : (screenWidthDp < 360f ? 24 : 27);
         int dotMarginDp = screenWidthDp < 360f ? 3 : 4;
@@ -171,10 +248,71 @@ public final class AppearanceSettingsSectionHelper {
                 boolean sel = currentCustomAccent == swColor;
                 gd.setStroke(sel ? dp(activity, 3) : dp(activity, 1), sel ? textPrimary : divider);
                 dot.setBackground(gd);
+                swatchDrawables.add(gd);
                 dot.setOnClickListener(v -> {
                     PrefsManager.setCustomAccentColor(activity, swColor);
+                    int newAccent = ThemeHelper.getAccentColor(activity, theme);
+                    for (int idx = 0; idx < swatchDrawables.size(); idx++) {
+                        boolean isSel = swatches[idx] == swColor;
+                        swatchDrawables.get(idx).setStroke(
+                                isSel ? dp(activity, 3) : dp(activity, 1),
+                                isSel ? textPrimary : divider);
+                    }
+                    for (ThemeCardRef tc : themeCardRefs) {
+                        boolean isSel = tc.themeId == PrefsManager.getThemeMode(activity);
+                        if (isSel) {
+                            tc.bg.setColor(ColorUtils.setAlphaComponent(newAccent, dark ? 52 : 28));
+                            tc.bg.setStroke(dp(activity, 2), newAccent);
+                        }
+                    }
+                    String curFont = PrefsManager.getAppFontKey(activity);
+                    for (FontCardRef fc : fontCardRefs) {
+                        boolean isSel = fc.key.equals(curFont);
+                        fc.bg.setColor(isSel
+                                ? ColorUtils.setAlphaComponent(newAccent, dark ? 48 : 26)
+                                : ColorUtils.setAlphaComponent(textPrimary, dark ? 14 : 8));
+                        fc.bg.setStroke(dp(activity, isSel ? 2 : 1),
+                                isSel ? newAccent : ColorUtils.setAlphaComponent(divider, 160));
+                        fc.tvTitle.setTextColor(isSel ? newAccent : textPrimary);
+                        fc.ivCheck.setColorFilter(newAccent);
+                    }
+                    if (customFontIconRef[0] != null) customFontIconRef[0].setColorFilter(newAccent);
+                    boolean customAct = FontManager.KEY_CUSTOM.equals(curFont)
+                            && !PrefsManager.getCustomFontPath(activity).isEmpty()
+                            && new File(PrefsManager.getCustomFontPath(activity)).exists();
+                    if (customFontBgRef[0] != null) {
+                        customFontBgRef[0].setColor(customAct
+                                ? ColorUtils.setAlphaComponent(newAccent, dark ? 44 : 24)
+                                : ColorUtils.setAlphaComponent(newAccent, dark ? 22 : 12));
+                        customFontBgRef[0].setStroke(Math.max(1, dp(activity, customAct ? 2 : 1)),
+                                ColorUtils.setAlphaComponent(customAct ? newAccent : divider, customAct ? 220 : 140));
+                    }
+                    if (customFontTitleRef[0] != null) customFontTitleRef[0].setTextColor(customAct ? newAccent : textPrimary);
+                    if (customFontChevRef[0] != null) customFontChevRef[0].setColorFilter(customAct ? newAccent : textSecondary);
+                    ThemeHelper.applySeekBarTint(sbScale, newAccent);
+                    ThemeHelper.applySeekBarTint(sbBlur, newAccent);
+                    if (resetScaleRef[0] != null) {
+                        boolean defS = Math.abs(PrefsManager.getUiScale(activity) - 1.05f) < 0.015f;
+                        resetScaleRef[0].setColorFilter(defS ? textSecondary : newAccent);
+                    }
+                    if (resetBlurRef[0] != null) {
+                        boolean defB = PrefsManager.getWallpaperBlurRadius(activity) == PrefsManager.DEFAULT_WALLPAPER_BLUR;
+                        resetBlurRef[0].setColorFilter(defB ? textSecondary : newAccent);
+                    }
+                    if (reduceAnimSwitchRef[0] != null) {
+                        ThemeHelper.applyMaterialSwitchTint(activity, reduceAnimSwitchRef[0], theme);
+                    }
+                    int curG = PrefsManager.getGlassOpacityLevel(activity);
+                    for (int g = 0; g < glassBtns.length; g++) {
+                        if (glassBtns[g] == null) continue;
+                        Button styled = ThemedDialogHelper.createThemedButton(
+                                activity, activity.getString(glassLabels[g]), theme, curG == glassLevels[g], false);
+                        glassBtns[g].setBackground(styled.getBackground());
+                        glassBtns[g].setTextColor(styled.getTextColors());
+                    }
+                    tvWallTitle.setTextColor(newAccent);
                     Toast.makeText(activity, swColor == 0 ? "חזר לצבע ברירת המחדל של הערכה" : "צבע הדגש עודכן", Toast.LENGTH_SHORT).show();
-                    if (cb != null) cb.onFullRefreshNeeded();
+                    if (cb != null) cb.onAccentChanged();
                 });
                 swatchRow.addView(dot);
             }
@@ -221,14 +359,38 @@ public final class AppearanceSettingsSectionHelper {
                 }
                 final FontManager.FontOption opt = fontOptions.get(i);
                 boolean isSel = opt.key.equals(activeFontKey);
-                fRow.addView(createFontOptionCard(activity, opt, isSel, accent, textPrimary, textSecondary, divider, dark, () -> {
+                FontCardRef[] fRefHolder = new FontCardRef[1];
+                View card = createFontOptionCard(activity, opt, isSel, accent, textPrimary, textSecondary, divider, dark, fRefHolder, () -> {
                     PrefsManager.setAppFontKey(activity, opt.key);
                     FontManager.invalidateCache();
+                    int curAcc = ThemeHelper.getAccentColor(activity, theme);
+                    for (FontCardRef fc : fontCardRefs) {
+                        boolean selNow = fc.key.equals(opt.key);
+                        fc.bg.setColor(selNow
+                                ? ColorUtils.setAlphaComponent(curAcc, dark ? 48 : 26)
+                                : ColorUtils.setAlphaComponent(textPrimary, dark ? 14 : 8));
+                        fc.bg.setStroke(dp(activity, selNow ? 2 : 1),
+                                selNow ? curAcc : ColorUtils.setAlphaComponent(divider, 160));
+                        fc.tvTitle.setTextColor(selNow ? curAcc : textPrimary);
+                        fc.ivCheck.setVisibility(selNow ? View.VISIBLE : View.GONE);
+                        fc.ivCheck.setColorFilter(curAcc);
+                    }
+                    if (customFontBgRef[0] != null) {
+                        customFontBgRef[0].setColor(ColorUtils.setAlphaComponent(curAcc, dark ? 22 : 12));
+                        customFontBgRef[0].setStroke(Math.max(1, dp(activity, 1)), ColorUtils.setAlphaComponent(divider, 140));
+                    }
+                    if (customFontTitleRef[0] != null) customFontTitleRef[0].setTextColor(textPrimary);
+                    if (customFontChevRef[0] != null) {
+                        customFontChevRef[0].setImageResource(R.drawable.ic_chevron_left);
+                        customFontChevRef[0].setColorFilter(textSecondary);
+                    }
                     Toast.makeText(activity,
                             activity.getString(R.string.settings_font_applied, opt.shortNameHe),
                             Toast.LENGTH_SHORT).show();
-                    if (cb != null) cb.onFullRefreshNeeded();
-                }));
+                    if (cb != null) cb.onFontChanged();
+                });
+                if (fRefHolder[0] != null) fontCardRefs.add(fRefHolder[0]);
+                fRow.addView(card);
             }
             LinearLayout.LayoutParams frLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -252,6 +414,10 @@ public final class AppearanceSettingsSectionHelper {
                 textSecondary,
                 divider,
                 dark,
+                customFontBgRef,
+                customFontIconRef,
+                customFontTitleRef,
+                customFontChevRef,
                 () -> {
                     if (cb != null) cb.onLaunchCustomFontPicker();
                 }
@@ -277,11 +443,11 @@ public final class AppearanceSettingsSectionHelper {
         ThemeHelper.applySmartRtlText(tvScaleLabel);
         scaleHeaderRow.addView(tvScaleLabel, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        final SeekBar sbScale = new SeekBar(activity);
         boolean isScaleDefault = Math.abs(currentScale - 1.05f) < 0.015f;
         final ImageButton btnResetScale = ThemeHelper.createBorderlessSvgButton(
                 activity, R.drawable.ic_reset, isScaleDefault ? textSecondary : accent,
                 activity.getString(R.string.setting_display_size_reset), 32, 6, null);
+        resetScaleRef[0] = btnResetScale;
         btnResetScale.setAlpha(isScaleDefault ? 0.5f : 1.0f);
         btnResetScale.setOnClickListener(v -> {
             PrefsManager.setUiScale(activity, 1.05f);
@@ -304,7 +470,8 @@ public final class AppearanceSettingsSectionHelper {
                 float val = 0.85f + (progress / 100f);
                 tvScaleLabel.setText(String.format(Locale.US, "גודל תצוגה: %.0f%%", val * 100f));
                 boolean defNow = Math.abs(val - 1.05f) < 0.015f;
-                btnResetScale.setColorFilter(defNow ? textSecondary : accent);
+                int curAcc = ThemeHelper.getAccentColor(activity, theme);
+                btnResetScale.setColorFilter(defNow ? textSecondary : curAcc);
                 btnResetScale.setAlpha(defNow ? 0.5f : 1.0f);
             }
 
@@ -321,7 +488,7 @@ public final class AppearanceSettingsSectionHelper {
         });
         box.addView(sbScale);
 
-        addSwitchRow(activity, box, theme,
+        reduceAnimSwitchRef[0] = addSwitchRow(activity, box, theme,
                 "הפחתת אנימציות",
                 "קיצור וביטול של מעברים ואנימציות בממשק",
                 PrefsManager.isReduceAnimations(activity),
@@ -345,16 +512,6 @@ public final class AppearanceSettingsSectionHelper {
         glassRow.setBaselineAligned(false);
         glassRow.setWeightSum(3f);
         int curGlassLevel = PrefsManager.getGlassOpacityLevel(activity);
-        int[] glassLevels = {
-                PrefsManager.GLASS_OPACITY_SOFT,
-                PrefsManager.GLASS_OPACITY_BALANCED,
-                PrefsManager.GLASS_OPACITY_OPAQUE
-        };
-        int[] glassLabels = {
-                R.string.setting_glass_opacity_soft,
-                R.string.setting_glass_opacity_balanced,
-                R.string.setting_glass_opacity_opaque
-        };
         int equalMinH = dp(activity, 52);
         for (int i = 0; i < 3; i++) {
             final int gLvl = glassLevels[i];
@@ -371,9 +528,18 @@ public final class AppearanceSettingsSectionHelper {
                     0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
             if (i < 2) gLp.setMarginEnd(dp(activity, 6));
             btnLvl.setLayoutParams(gLp);
+            glassBtns[i] = btnLvl;
             btnLvl.setOnClickListener(v -> {
                 PrefsManager.setGlassOpacityLevel(activity, gLvl);
-                if (cb != null) cb.onFullRefreshNeeded();
+                for (int k = 0; k < glassBtns.length; k++) {
+                    Button b = glassBtns[k];
+                    if (b == null) continue;
+                    Button styled = ThemedDialogHelper.createThemedButton(
+                            activity, activity.getString(glassLabels[k]), theme, glassLevels[k] == gLvl, false);
+                    b.setBackground(styled.getBackground());
+                    b.setTextColor(styled.getTextColors());
+                }
+                if (cb != null) cb.onGlassOpacityChanged();
             });
             glassRow.addView(btnLvl);
         }
@@ -384,7 +550,6 @@ public final class AppearanceSettingsSectionHelper {
 
         // תמונת רקע וטשטוש
         addRowDivider(activity, box, divider, 4, 6);
-        TextView tvWallTitle = new TextView(activity);
         tvWallTitle.setText("תמונת רקע וטשטוש");
         tvWallTitle.setTextColor(accent);
         tvWallTitle.setTextSize(ThemeHelper.spScaled(activity, 12.5f));
@@ -440,10 +605,10 @@ public final class AppearanceSettingsSectionHelper {
         blurHeaderRow.addView(tvBlurLabel, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         boolean isBlurDefault = (curBlur == PrefsManager.DEFAULT_WALLPAPER_BLUR);
-        final SeekBar sbBlur = new SeekBar(activity);
         final ImageButton btnResetBlur = ThemeHelper.createBorderlessSvgButton(
                 activity, R.drawable.ic_reset, isBlurDefault ? textSecondary : accent,
                 "איפוס טשטוש", 32, 6, null);
+        resetBlurRef[0] = btnResetBlur;
         btnResetBlur.setAlpha(isBlurDefault ? 0.5f : 1.0f);
         btnResetBlur.setOnClickListener(v -> {
             PrefsManager.setWallpaperBlurRadius(activity, PrefsManager.DEFAULT_WALLPAPER_BLUR);
@@ -470,7 +635,8 @@ public final class AppearanceSettingsSectionHelper {
             public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
                 tvBlurLabel.setText("עוצמת טשטוש רקע: " + (progress == 0 ? "0%" : Math.round((progress / 28f) * 100f) + "%"));
                 boolean defNow = (progress == PrefsManager.DEFAULT_WALLPAPER_BLUR);
-                btnResetBlur.setColorFilter(defNow ? textSecondary : accent);
+                int curAcc = ThemeHelper.getAccentColor(activity, theme);
+                btnResetBlur.setColorFilter(defNow ? textSecondary : curAcc);
                 btnResetBlur.setAlpha(defNow ? 0.5f : 1.0f);
             }
 
@@ -513,6 +679,7 @@ public final class AppearanceSettingsSectionHelper {
             int textSecondary,
             int divider,
             boolean dark,
+            FontCardRef[] outRef,
             Runnable onClick
     ) {
         LinearLayout card = new LinearLayout(activity);
@@ -547,12 +714,11 @@ public final class AppearanceSettingsSectionHelper {
         tvTitle.setTextDirection(View.TEXT_DIRECTION_RTL);
         topRow.addView(tvTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        if (active) {
-            ImageView ivCheck = new ImageView(activity);
-            ivCheck.setImageResource(R.drawable.ic_check);
-            ivCheck.setColorFilter(accent);
-            topRow.addView(ivCheck, new LinearLayout.LayoutParams(dp(activity, 16), dp(activity, 16)));
-        }
+        ImageView ivCheck = new ImageView(activity);
+        ivCheck.setImageResource(R.drawable.ic_check);
+        ivCheck.setColorFilter(accent);
+        ivCheck.setVisibility(active ? View.VISIBLE : View.GONE);
+        topRow.addView(ivCheck, new LinearLayout.LayoutParams(dp(activity, 16), dp(activity, 16)));
         card.addView(topRow);
 
         TextView tvPreview = new TextView(activity);
@@ -572,6 +738,9 @@ public final class AppearanceSettingsSectionHelper {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(activity, 64), 1f);
         lp.setMargins(dp(activity, 4), 0, dp(activity, 4), 0);
         card.setLayoutParams(lp);
+        if (outRef != null && outRef.length > 0) {
+            outRef[0] = new FontCardRef(opt.key, cardBg, tvTitle, ivCheck);
+        }
         card.setOnClickListener(v -> onClick.run());
         return card;
     }
@@ -586,6 +755,10 @@ public final class AppearanceSettingsSectionHelper {
             int textSecondary,
             int divider,
             boolean dark,
+            GradientDrawable[] bgRef,
+            ImageView[] iconRef,
+            TextView[] titleRef,
+            ImageView[] chevRef,
             Runnable onClick
     ) {
         LinearLayout row = new LinearLayout(activity);
@@ -638,11 +811,20 @@ public final class AppearanceSettingsSectionHelper {
         chev.setColorFilter(active ? accent : textSecondary);
         row.addView(chev, new LinearLayout.LayoutParams(dp(activity, 18), dp(activity, 18)));
 
+        if (bgRef != null && bgRef.length > 0) bgRef[0] = bg;
+        if (iconRef != null && iconRef.length > 0) iconRef[0] = iv;
+        if (titleRef != null && titleRef.length > 0) titleRef[0] = tvT;
+        if (chevRef != null && chevRef.length > 0) chevRef[0] = chev;
+
         row.setOnClickListener(v -> onClick.run());
         return row;
     }
 
-    private static View createEqualThemeCard(
+    private interface ThemeCardClick {
+        void onClicked(View cardView);
+    }
+
+    private static ThemeCardRef createEqualThemeCard(
             Activity activity,
             int themeId,
             String label,
@@ -650,7 +832,7 @@ public final class AppearanceSettingsSectionHelper {
             int activeAccent,
             int divider,
             boolean dark,
-            Runnable onClick
+            ThemeCardClick onClick
     ) {
         LinearLayout card = new LinearLayout(activity);
         card.setOrientation(LinearLayout.VERTICAL);
@@ -709,8 +891,10 @@ public final class AppearanceSettingsSectionHelper {
         LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(0, dp(activity, 68), 1f);
         cardLp.setMargins(dp(activity, 4), 0, dp(activity, 4), 0);
         card.setLayoutParams(cardLp);
-        card.setOnClickListener(v -> onClick.run());
-        return card;
+        card.setOnClickListener(v -> {
+            if (onClick != null) onClick.onClicked(card);
+        });
+        return new ThemeCardRef(themeId, card, cardBg, tvName);
     }
 
     private interface SwitchCallback {
@@ -727,7 +911,7 @@ public final class AppearanceSettingsSectionHelper {
         parent.addView(line, lp);
     }
 
-    private static void addSwitchRow(
+    private static MaterialSwitch addSwitchRow(
             Activity activity,
             LinearLayout parent,
             int theme,
@@ -781,6 +965,7 @@ public final class AppearanceSettingsSectionHelper {
 
         row.setOnClickListener(v -> sw.toggle());
         parent.addView(row);
+        return sw;
     }
 
     private static void addActionListRow(

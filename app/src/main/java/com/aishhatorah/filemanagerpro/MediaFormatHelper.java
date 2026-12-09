@@ -1,5 +1,6 @@
 package com.aishhatorah.filemanagerpro;
 
+import java.io.File;
 import java.util.Locale;
 
 /**
@@ -113,11 +114,25 @@ public final class MediaFormatHelper {
         return endsWithAny(fileName, AUDIO_EXTS);
     }
 
+    public static boolean isMpegTsAmbiguousExtension(String fileName) {
+        return fileName != null && fileName.trim().toLowerCase(Locale.ROOT).endsWith(".ts");
+    }
+
     public static boolean isVideoFile(String fileName) {
         if (fileName == null) return false;
         String lower = fileName.toLowerCase(Locale.ROOT);
-        // קובץ .ts במדיה לרוב וידאו, אך בקוד TypeScript קטן נזהה אותו בקוד רק כשנדרש או נאפשר פתיחה בשניהם
         return endsWithAny(lower, VIDEO_EXTS);
+    }
+
+    public static boolean isVideoFile(File file) {
+        if (file == null) return false;
+        String name = file.getName();
+        if (!isVideoFile(name)) return false;
+        if (isMpegTsAmbiguousExtension(name)) {
+            if (!file.isFile()) return false;
+            return MpegTsNormalizer.detectTsLayoutCached(file).packetStride > 0;
+        }
+        return true;
     }
 
     public static boolean isInstallableAppPackage(String fileName) {

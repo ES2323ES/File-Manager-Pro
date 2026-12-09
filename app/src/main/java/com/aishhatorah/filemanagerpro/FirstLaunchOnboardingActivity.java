@@ -58,6 +58,9 @@ public class FirstLaunchOnboardingActivity extends AppCompatActivity {
     private static final String KEY_INTRO_SETTLED = "onboarding_intro_settled";
     private static final String KEY_LICENSE_EXPANDED = "onboarding_license_expanded";
     private static final String KEY_APPEARANCE_EXPANDED = "onboarding_appearance_expanded";
+    private static final String KEY_RUNTIME_PERMS_DONE = "onboarding_runtime_perms_done";
+    private static final String KEY_WAITING_RUNTIME_PERMS = "onboarding_waiting_runtime_perms";
+    private static final String KEY_WAITING_ALL_FILES = "onboarding_waiting_all_files";
 
     private static final int STAGE_INTRO = 0;
     private static final int STAGE_PERMISSIONS = 1;
@@ -66,6 +69,7 @@ public class FirstLaunchOnboardingActivity extends AppCompatActivity {
 
     private static final int REQ_PICK_WALLPAPER = 5102;
     private static final int REQ_PICK_FONT = 5103;
+    private static final int REQ_ONBOARDING_RUNTIME_PERMS = 5104;
 
     private final Handler uiHandler = new Handler(Looper.getMainLooper());
     private final ExecutorService bgExecutor = Executors.newSingleThreadExecutor();
@@ -75,6 +79,9 @@ public class FirstLaunchOnboardingActivity extends AppCompatActivity {
     private boolean licenseExpanded = false;
     private boolean appearanceExpanded = false; // מקופל בהתחלה כפי שהתבקש
     private boolean replayMode = false;
+    private boolean runtimePermsPromptCompleted = false;
+    private boolean waitingForRuntimePermsResult = false;
+    private boolean waitingForAllFilesSettings = false;
     private boolean permissionAdvanceScheduled = false;
     private boolean welcomeFinishScheduled = false;
 
@@ -121,6 +128,9 @@ public class FirstLaunchOnboardingActivity extends AppCompatActivity {
             introChoreographyDone = savedInstanceState.getBoolean(KEY_INTRO_SETTLED, false);
             licenseExpanded = savedInstanceState.getBoolean(KEY_LICENSE_EXPANDED, false);
             appearanceExpanded = savedInstanceState.getBoolean(KEY_APPEARANCE_EXPANDED, false);
+            runtimePermsPromptCompleted = savedInstanceState.getBoolean(KEY_RUNTIME_PERMS_DONE, false);
+            waitingForRuntimePermsResult = savedInstanceState.getBoolean(KEY_WAITING_RUNTIME_PERMS, false);
+            waitingForAllFilesSettings = savedInstanceState.getBoolean(KEY_WAITING_ALL_FILES, false);
         }
 
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
@@ -147,20 +157,50 @@ public class FirstLaunchOnboardingActivity extends AppCompatActivity {
         outState.putBoolean(KEY_INTRO_SETTLED, introChoreographyDone);
         outState.putBoolean(KEY_LICENSE_EXPANDED, licenseExpanded);
         outState.putBoolean(KEY_APPEARANCE_EXPANDED, appearanceExpanded);
+        outState.putBoolean(KEY_RUNTIME_PERMS_DONE, runtimePermsPromptCompleted);
+        outState.putBoolean(KEY_WAITING_RUNTIME_PERMS, waitingForRuntimePermsResult);
+        outState.putBoolean(KEY_WAITING_ALL_FILES, waitingForAllFilesSettings);
     }
 
     @Override
     protected void onResume() {
         super.onResume();
         FontManager.applyToActivity(this);
-        if (currentStage == STAGE_PERMISSIONS && StoragePermissionHelper.hasFullStorageAccess(this)) {
-            onPermissionsSatisfied();
+        if (currentStage == STAGE_PERMISSIONS) {
+            if (waitingForAllFilesSettings) {
+                waitingForAllFilesSettings = false;
+                if (StoragePermissionHelper.hasFullStorageAccess(this)) {
+                    onPermissionsSatisfied();
+                } else {
+                    renderCurrentStage(false);
+                }
+            } else if (!waitingForRuntimePermsResult
+                    && StoragePermissionHelper.hasFullStorageAccess(this)
+                    && (runtimePermsPromptCompleted
+                    || StoragePermissionHelper.getMissingOnboardingRuntimePermissions(this).isEmpty())) {
+                onPermissionsSatisfied();
+            }
         }
     }
 
     @Override
     public void onRequestPermissionsResult(int requestCode, @NonNull String[] permissions, @NonNull int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQ_ONBOARDING_RUNTIME_PERMS) {
+            waitingForRuntimePermsResult = false;
+            runtimePermsPromptCompleted = true;
+            if (currentStage == STAGE_PERMISSIONS) {
+                if (StoragePermissionHelper.hasFullStorageAccess(this)) {
+                    onPermissionsSatisfied();
+                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    waitingForAllFilesSettings = true;
+                    StoragePermissionHelper.requestStoragePermissionFromUserAction(this);
+                } else {
+                    renderCurrentStage(false);
+                }
+            }
+            return;
+        }
         if (currentStage == STAGE_PERMISSIONS && StoragePermissionHelper.hasFullStorageAccess(this)) {
             onPermissionsSatisfied();
         }
@@ -680,11 +720,13 @@ public class FirstLaunchOnboardingActivity extends AppCompatActivity {
         LinearLayout.LayoutParams mdLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         mdLp.setMarginEnd(dp(8));
         mainDevRow.addView(tvMainDev, mdLp);
-        mainDevRow.addView(buildLinkText(getString(R.string.about_link_mitmachim), linkColor,
-                () -> openUrlSafe(getString(R.string.mitmachim_url))));
+        if (!BuildConfig.KOSHER) {
+            mainDevRow.addView(buildLinkText(getString(R.string.about_link_mitmachim), linkColor,
+                    () -> openUrlSafe(getString(R.string.mitmachim_url))));
+        }
         card.addView(mainDevRow);
 
-        // שורה 2: תורמים: YSmauas + קישור לפרופיל GitHub
+        // שורה 2: תורמים: YSmauas + קישור לפרופיל GitHub (בגרסה רגילה בלבד)
         LinearLayout contribRow = new LinearLayout(this);
         contribRow.setOrientation(LinearLayout.HORIZONTAL);
         contribRow.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
@@ -702,8 +744,10 @@ public class FirstLaunchOnboardingActivity extends AppCompatActivity {
         LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         cLp.setMarginEnd(dp(8));
         contribRow.addView(tvContrib, cLp);
-        contribRow.addView(buildLinkText(getString(R.string.onboarding_contributor_github_link), linkColor,
-                () -> openUrlSafe(getString(R.string.contributor_github_url))));
+        if (!BuildConfig.KOSHER) {
+            contribRow.addView(buildLinkText(getString(R.string.onboarding_contributor_github_link), linkColor,
+                    () -> openUrlSafe(getString(R.string.contributor_github_url))));
+        }
         card.addView(contribRow);
 
         return card;
@@ -931,20 +975,16 @@ public class FirstLaunchOnboardingActivity extends AppCompatActivity {
         footer.addView(topSep, tsLp);
 
         boolean alreadyGranted = StoragePermissionHelper.hasFullStorageAccess(this);
-        String grantLabel = alreadyGranted
+        boolean hasPendingRuntime = !runtimePermsPromptCompleted
+                && !StoragePermissionHelper.getMissingOnboardingRuntimePermissions(this).isEmpty();
+        String grantLabel = (alreadyGranted && !hasPendingRuntime)
                 ? getString(R.string.onboarding_btn_next)
                 : (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
                 ? getString(R.string.perm_btn_grant_all_files)
                 : getString(R.string.perm_btn_grant_legacy));
         Button btnGrant = ThemedDialogHelper.createThemedButton(this, grantLabel, theme, true, false);
         btnGrant.setMinimumHeight(dp(50));
-        btnGrant.setOnClickListener(v -> {
-            if (StoragePermissionHelper.hasFullStorageAccess(this)) {
-                onPermissionsSatisfied();
-            } else {
-                StoragePermissionHelper.requestStoragePermissionFromUserAction(this);
-            }
-        });
+        btnGrant.setOnClickListener(v -> startOnboardingPermissionSequence());
         footer.addView(btnGrant, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -966,6 +1006,23 @@ public class FirstLaunchOnboardingActivity extends AppCompatActivity {
         col.addView(footer);
         host.addView(col, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+
+    private void startOnboardingPermissionSequence() {
+        if (!runtimePermsPromptCompleted
+                && StoragePermissionHelper.requestOnboardingRuntimePermissions(this, REQ_ONBOARDING_RUNTIME_PERMS)) {
+            waitingForRuntimePermsResult = true;
+            return;
+        }
+        runtimePermsPromptCompleted = true;
+        if (StoragePermissionHelper.hasFullStorageAccess(this)) {
+            onPermissionsSatisfied();
+        } else {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                waitingForAllFilesSettings = true;
+            }
+            StoragePermissionHelper.requestStoragePermissionFromUserAction(this);
+        }
     }
 
     // ==================== שלב 2: בחירת מראה וערכת נושא בכרטיס נפרד ומקופל ====================
@@ -1120,6 +1177,42 @@ public class FirstLaunchOnboardingActivity extends AppCompatActivity {
                     public void onFullRefreshNeeded() {
                         appearanceExpanded = true;
                         renderCurrentStage(false);
+                    }
+
+                    @Override
+                    public void onThemeChanged(View anchorView) {
+                        appearanceExpanded = true;
+                        renderCurrentStage(false);
+                    }
+
+                    @Override
+                    public void onAccentChanged() {
+                        int curTheme = PrefsManager.getThemeMode(FirstLaunchOnboardingActivity.this);
+                        int curAccent = ThemeHelper.getAccentColor(FirstLaunchOnboardingActivity.this, curTheme);
+                        int curTextSec = ThemeHelper.getSecondaryTextColor(FirstLaunchOnboardingActivity.this, curTheme);
+                        card.setBackground(ThemeHelper.createGlassCardBackground(
+                                FirstLaunchOnboardingActivity.this, curTheme, 18f, true, appearanceExpanded));
+                        ivIcon.setColorFilter(curAccent);
+                        badgeBg.setColor(ColorUtils.setAlphaComponent(curAccent, dark ? 42 : 24));
+                        badgeBg.setStroke(Math.max(1, dp(1)), ColorUtils.setAlphaComponent(curAccent, dark ? 64 : 38));
+                        ivChevron.setColorFilter(appearanceExpanded ? curAccent : curTextSec);
+                    }
+
+                    @Override
+                    public void onGlassOpacityChanged() {
+                        int curTheme = PrefsManager.getThemeMode(FirstLaunchOnboardingActivity.this);
+                        card.setBackground(ThemeHelper.createGlassCardBackground(
+                                FirstLaunchOnboardingActivity.this, curTheme, 18f, true, appearanceExpanded));
+                    }
+
+                    @Override
+                    public void onFontChanged() {
+                        FontManager.applyToActivity(FirstLaunchOnboardingActivity.this);
+                        int curTheme = PrefsManager.getThemeMode(FirstLaunchOnboardingActivity.this);
+                        String updatedSummary = "ערכה (" + ThemeHelper.getThemeNameHe(curTheme) + "), גופן ("
+                                + FontManager.getActiveFontDisplayName(FirstLaunchOnboardingActivity.this) + ")  •  "
+                                + getString(R.string.onboarding_theme_card_hint);
+                        tvCardSub.setText(ThemeHelper.formatBidiRtlText(updatedSummary));
                     }
 
                     @Override
@@ -1389,6 +1482,7 @@ public class FirstLaunchOnboardingActivity extends AppCompatActivity {
     }
 
     private void openUrlSafe(String url) {
+        if (BuildConfig.KOSHER) return;
         try {
             startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
         } catch (ActivityNotFoundException e) {

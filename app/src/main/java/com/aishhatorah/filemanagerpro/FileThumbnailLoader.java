@@ -81,7 +81,18 @@ public class FileThumbnailLoader {
         }
 
         final String nameLower = file.getName().toLowerCase(Locale.ROOT);
-        final int fallbackRes = resolveFallbackDrawable(nameLower);
+        final boolean isTsFile = MediaFormatHelper.isMpegTsAmbiguousExtension(nameLower);
+        MpegTsNormalizer.TsFormatInfo cachedTsInfo = isTsFile ? MpegTsNormalizer.getCachedTsLayoutIfPresent(file) : null;
+        final int fallbackRes;
+        if (isTsFile) {
+            if (cachedTsInfo != null && cachedTsInfo.packetStride > 0) {
+                fallbackRes = BuildConfig.KOSHER ? R.drawable.ic_video_blocked : R.drawable.ic_video;
+            } else {
+                fallbackRes = R.drawable.ic_code;
+            }
+        } else {
+            fallbackRes = resolveFallbackDrawable(nameLower);
+        }
         final String cacheKey = file.getAbsolutePath() + "@" + file.lastModified() + "@" + file.length();
 
         targetView.setTag(cacheKey);
@@ -90,6 +101,13 @@ public class FileThumbnailLoader {
         if (!PrefsManager.isShowThumbnails(context)) {
             targetView.setScaleType(ImageView.ScaleType.FIT_CENTER);
             targetView.setImageResource(fallbackRes);
+            applyFallbackTintIfNeeded(context, targetView, fallbackRes);
+            return;
+        }
+
+        if (BuildConfig.KOSHER && MediaFormatHelper.isVideoFile(nameLower) && !isTsFile) {
+            targetView.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            targetView.setImageResource(R.drawable.ic_video_blocked);
             return;
         }
 
@@ -102,12 +120,13 @@ public class FileThumbnailLoader {
 
         targetView.setScaleType(ImageView.ScaleType.FIT_CENTER);
         targetView.setImageResource(fallbackRes);
+        applyFallbackTintIfNeeded(context, targetView, fallbackRes);
 
         if (NO_EMBEDDED_ICON_KEYS.contains(cacheKey)) {
             return;
         }
 
-        if (!supportsRealIconExtraction(nameLower)) {
+        if (!supportsRealIconExtraction(nameLower, isTsFile)) {
             return;
         }
 
@@ -115,6 +134,26 @@ public class FileThumbnailLoader {
         THUMB_EXECUTOR.execute(() -> {
             if (!cacheKey.equals(targetView.getTag())) {
                 return;
+            }
+            if (isTsFile) {
+                boolean tsIsVideo = MediaFormatHelper.isVideoFile(file);
+                if (!tsIsVideo) {
+                    if (NO_EMBEDDED_ICON_KEYS.size() > 4000) {
+                        NO_EMBEDDED_ICON_KEYS.clear();
+                    }
+                    NO_EMBEDDED_ICON_KEYS.add(cacheKey);
+                    return;
+                }
+                if (BuildConfig.KOSHER) {
+                    MAIN_HANDLER.post(() -> {
+                        if (cacheKey.equals(targetView.getTag())) {
+                            targetView.clearColorFilter();
+                            targetView.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                            targetView.setImageResource(R.drawable.ic_video_blocked);
+                        }
+                    });
+                    return;
+                }
             }
             Bitmap extracted = extractRealFileBitmap(appCtx, file, nameLower, 224);
             if (extracted != null) {
@@ -131,12 +170,30 @@ public class FileThumbnailLoader {
                     }
                 });
             } else {
+                if (isTsFile) {
+                    MAIN_HANDLER.post(() -> {
+                        if (cacheKey.equals(targetView.getTag())) {
+                            targetView.clearColorFilter();
+                            targetView.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                            targetView.setImageResource(R.drawable.ic_video);
+                        }
+                    });
+                }
                 if (NO_EMBEDDED_ICON_KEYS.size() > 4000) {
                     NO_EMBEDDED_ICON_KEYS.clear();
                 }
                 NO_EMBEDDED_ICON_KEYS.add(cacheKey);
             }
         });
+    }
+
+    private static void applyFallbackTintIfNeeded(Context context, ImageView targetView, int fallbackRes) {
+        if (context == null || targetView == null) return;
+        if (fallbackRes == R.drawable.ic_code) {
+            boolean dark = ThemeHelper.isDarkSurface(context, PrefsManager.getThemeMode(context));
+            int codeTint = android.graphics.Color.parseColor(dark ? "#38BDF8" : "#0284C7");
+            targetView.setColorFilter(codeTint);
+        }
     }
 
     public static Bitmap extractAudioEmbeddedArt(File audioFile, int targetSizePx) {
@@ -202,7 +259,8 @@ public class FileThumbnailLoader {
                 return extractAudioEmbeddedArt(file, sizePx);
             }
 
-            if (MediaFormatHelper.isVideoFile(lower)) {
+            if (MediaFormatHelper.isVideoFile(file)) {
+                if (BuildConfig.KOSHER) return null;
                 MediaMetadataRetriever retriever = new MediaMetadataRetriever();
                 Closeable normalizedDs = null;
                 try {
@@ -342,7 +400,9 @@ public class FileThumbnailLoader {
     public static int resolveFallbackDrawable(String lower) {
         if (MediaFormatHelper.isImageFile(lower)) return R.drawable.ic_images;
         if (MediaFormatHelper.isAudioFile(lower)) return R.drawable.ic_audio;
-        if (MediaFormatHelper.isVideoFile(lower)) return R.drawable.ic_video;
+        if (MediaFormatHelper.isVideoFile(lower) && !MediaFormatHelper.isMpegTsAmbiguousExtension(lower)) {
+            return BuildConfig.KOSHER ? R.drawable.ic_video_blocked : R.drawable.ic_video;
+        }
         if (MediaFormatHelper.isInstallableAppPackage(lower)) return R.drawable.ic_apps;
         if (MediaFormatHelper.isContactFile(lower)) return R.drawable.ic_contacts;
         if (MediaFormatHelper.isFontFile(lower)) {
@@ -379,7 +439,10 @@ public class FileThumbnailLoader {
         return R.drawable.ic_file_generic;
     }
 
-    private static boolean supportsRealIconExtraction(String lower) {
+    private static boolean supportsRealIconExtraction(String lower, boolean isTsFile) {
+        if (BuildConfig.KOSHER && MediaFormatHelper.isVideoFile(lower) && !isTsFile) {
+            return false;
+        }
         return MediaFormatHelper.isImageFile(lower)
                 || MediaFormatHelper.isAudioFile(lower)
                 || MediaFormatHelper.isVideoFile(lower)

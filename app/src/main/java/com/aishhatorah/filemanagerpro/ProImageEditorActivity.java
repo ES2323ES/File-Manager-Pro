@@ -44,6 +44,9 @@ import androidx.core.view.WindowInsetsCompat;
 
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -1226,6 +1229,42 @@ public class ProImageEditorActivity extends AppCompatActivity {
         return combined;
     }
 
+    public static final class ExportSpec {
+        public final String fileName;
+        public final Bitmap.CompressFormat compressFormat;
+        public final int quality;
+
+        public ExportSpec(String fileName, Bitmap.CompressFormat compressFormat, int quality) {
+            this.fileName = fileName;
+            this.compressFormat = compressFormat;
+            this.quality = quality;
+        }
+    }
+
+    public static ExportSpec resolveExportSpec(String originalFileName) {
+        String cleanName = (originalFileName == null || originalFileName.trim().isEmpty())
+                ? "image.png"
+                : originalFileName.trim();
+        int dot = cleanName.lastIndexOf('.');
+        String baseName = dot > 0 ? cleanName.substring(0, dot) : cleanName;
+        String origExt = dot > 0 ? cleanName.substring(dot) : "";
+        String extLow = origExt.toLowerCase(Locale.ROOT);
+        if (".png".equals(extLow)) {
+            return new ExportSpec(cleanName, Bitmap.CompressFormat.PNG, 100);
+        }
+        if (".webp".equals(extLow)) {
+            @SuppressWarnings("deprecation")
+            Bitmap.CompressFormat webpFmt = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+                    ? Bitmap.CompressFormat.WEBP_LOSSY
+                    : Bitmap.CompressFormat.WEBP;
+            return new ExportSpec(cleanName, webpFmt, 94);
+        }
+        if (".jpg".equals(extLow) || ".jpeg".equals(extLow) || ".jpe".equals(extLow) || ".jfif".equals(extLow)) {
+            return new ExportSpec(cleanName, Bitmap.CompressFormat.JPEG, 94);
+        }
+        return new ExportSpec(baseName + ".png", Bitmap.CompressFormat.PNG, 100);
+    }
+
     private void saveEditedImage() {
         if (transformedBitmap == null) return;
         final Bitmap base = transformedBitmap;
@@ -1238,6 +1277,7 @@ public class ProImageEditorActivity extends AppCompatActivity {
         executor.execute(() -> {
             Bitmap outBitmap = null;
             File outFile = null;
+            File stagingFile = null;
             try (OperationProgressHelper.ThreadScope ignored = progress.bindWorkerThread()) {
                 progress.updatePercent(sourceFile.getName(), 20, "מעבד תמונה");
                 int w = Math.max(1, base.getWidth());
@@ -1262,20 +1302,55 @@ public class ProImageEditorActivity extends AppCompatActivity {
                 }
 
                 OperationProgressHelper.throwIfCancelled();
-                progress.updatePercent(sourceFile.getName(), 70, "שומר לקובץ");
+                progress.updatePercent(sourceFile.getName(), 60, "בוחר מיקום שמירה");
                 File outDir = sourceFile.getParentFile();
                 if (outDir == null || !outDir.canWrite()) {
                     outDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES);
                 }
                 if (!outDir.exists()) outDir.mkdirs();
 
-                String baseName = sourceFile.getName().replaceAll("\\.[^.]+$", "");
-                outFile = StorageUtils.uniqueDestinationFile(outDir, baseName + "_ערוך.jpg");
-                try (FileOutputStream fos = new FileOutputStream(outFile)) {
-                    outBitmap.compress(Bitmap.CompressFormat.JPEG, 94, fos);
+                ExportSpec spec = resolveExportSpec(sourceFile.getName());
+                File candidate = new File(outDir, spec.fileName);
+                boolean replaceExisting = false;
+                if (candidate.exists()) {
+                    FileConflictDialogHelper.Resolution decision = FileConflictDialogHelper.promptSync(
+                            this, candidate, false, false, null);
+                    if (decision == FileConflictDialogHelper.Resolution.CANCEL
+                            || decision == FileConflictDialogHelper.Resolution.SKIP) {
+                        throw new OperationProgressHelper.OperationCancelledException();
+                    } else if (decision == FileConflictDialogHelper.Resolution.RENAME) {
+                        outFile = StorageUtils.uniqueDestinationFile(outDir, spec.fileName);
+                    } else {
+                        replaceExisting = true;
+                        outFile = candidate;
+                    }
+                } else {
+                    outFile = candidate;
+                }
+
+                OperationProgressHelper.throwIfCancelled();
+                progress.updatePercent(outFile.getName(), 80, "שומר לקובץ");
+                stagingFile = new File(outDir, "." + outFile.getName() + ".tmp_edit_" + System.currentTimeMillis());
+                try (FileOutputStream fos = new FileOutputStream(stagingFile)) {
+                    if (!outBitmap.compress(spec.compressFormat, spec.quality, fos)) {
+                        throw new IOException("Bitmap compression failed for " + outFile.getName());
+                    }
+                    fos.flush();
                 }
                 outBitmap.recycle();
                 outBitmap = null;
+
+                OperationProgressHelper.throwIfCancelled();
+                if (replaceExisting && outFile.exists()) {
+                    Files.deleteIfExists(outFile.toPath());
+                }
+                if (!stagingFile.renameTo(outFile)) {
+                    Files.move(stagingFile.toPath(), outFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                }
+                stagingFile = null;
+
+                FileIndexDatabase.getInstance(this).upsertFile(outFile);
+                FileScanCache.onFileAdded(this, outFile);
 
                 OperationProgressHelper.throwIfCancelled();
                 progress.updatePercent(outFile.getName(), 100, "הושלם");
@@ -1288,7 +1363,9 @@ public class ProImageEditorActivity extends AppCompatActivity {
                 });
             } catch (Exception e) {
                 if (outBitmap != null && !outBitmap.isRecycled()) outBitmap.recycle();
-                if (outFile != null && outFile.exists()) outFile.delete();
+                if (stagingFile != null && stagingFile.exists()) {
+                    stagingFile.delete();
+                }
                 progress.finish();
                 final boolean cancelled = OperationProgressHelper.isCancellationException(e);
                 runOnUiThread(() -> Toast.makeText(this,

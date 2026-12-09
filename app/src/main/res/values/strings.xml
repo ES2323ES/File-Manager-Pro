@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">File Manager Pro</string>
-    <string name="app_version_display">0.3.8.6 רשמית</string>
+    <string name="app_version_display">0.3.9 רשמית</string>
     <string name="btn_about">אודות</string>
     <string name="btn_settings">הגדרות</string>
     <string name="btn_back">חזרה</string>
@@ -27,21 +27,17 @@
 
     <!-- קרדיטים וקישורים (שמורים כבקשת המשתמש) -->
     <string name="developer_credit">@אש התורה</string>
-    <string name="github_profile_label">פרופיל המפתח בגייטהאב</string>
     <string name="mitmachim_url">https://mitmachim.top/user/%D7%90%D7%A9-%D7%94%D7%AA%D7%95%D7%A8%D7%94</string>
     <string name="ogenplay_url">https://ogenplay.com/users/724ec656-a4a7-4d31-8ece-fa9938851704</string>
-    <string name="github_profile_url">https://github.com/ES2323ES</string>
     <string name="contributor_github_url">https://github.com/YSmauas</string>
-    <string name="github_repo_slug">ES2323ES/File-Manager-Pro</string>
-    <string name="github_repo_url">https://github.com/ES2323ES/File-Manager-Pro</string>
 
     <!-- אודות, רשיון ויומן שינויים -->
     <string name="about_subtitle">מנהל קבצים מתקדם ומהיר\nלאנדרואיד</string>
     <string name="about_badge_official">רשמית</string>
+    <string name="about_badge_kosher">כשרה</string>
     <string name="about_dev_prefix">פיתוח והנדסה: @אש התורה</string>
     <string name="about_link_mitmachim">במתמחים טופ</string>
     <string name="about_link_ogenplay">בעוגן פליי</string>
-    <string name="about_link_github">ב-GitHub</string>
     <string name="about_check_updates">בדיקת עדכונים</string>
     <string name="about_check_updates_sub">בדוק אם קיימת גירסה חדשה ועדכוני אבטחה</string>
     <string name="about_changelog">יומן שינויים ומה חדש</string>
@@ -61,7 +57,7 @@
     <string name="changelog_tag_features">תכונות חדשות</string>
     <string name="changelog_tag_fixes">תיקוני באגים</string>
     <string name="about_license_title">רשיון שימוש — שימוש אישי ולא מסחרי בלבד</string>
-    <string name="about_license_text">רשיון שימוש אישי ולא מסחרי (Personal Non-Commercial License — תואם PolyForm Noncommercial 1.0.0)\n\nזכויות יוצרים (c) 2026 @אש התורה (ES2323ES) — File Manager Pro\n\nניתנת בזאת רשות, ללא תשלום, לצורך שימוש אישי, פרטי ולא מסחרי בלבד — לבחון, להדר, להתקין ולהפעיל תוכנה זו ואת קובצי התיעוד הנלווים לה (להלן: \"התוכנה\"), בכפוף לתנאים המחייבים הבאים:\n\n1. שימוש לא מסחרי בלבד\nהנך רשאי להשתמש בתוכנה, להעתיק, לשנות או לפצל אותה אך ורק למטרות פרטיות, אישיות או חינוכיות שאינן מסחריות.\n\n2. איסור שימוש מסחרי ללא אישור בכתב\nכל שימוש מסחרי בתוכנה או בכל חלק ממנה — לרבות ומבלי לגרוע מכלליות האמור: מכירה, מתן רישיון בתשלום, הפצה כחלק מאפליקציה/שירות/חומרה בתשלום, הפקת רווח מפרסומות, התקנה או הטמעה בעסק, בארגון או במוסד מסחרי, או שילוב של קוד או משאבים מתוך התוכנה במוצר מסחרי — אסור בהחלט, אלא אם פנית וקיבלת מראש אישור מפורש ובכתב מאת בעל זכויות היוצרים (@אש התורה).\n\n3. שמירת קרדיט והודעת זכויות יוצרים\nיש לשמור במלואם את הודעת זכויות היוצרים, ציון היוצר (@אש התורה / ES2323ES) ונוסח רשיון זה בכל עותק, פיצול או חלק מהותי של התוכנה.\n\n4. העדר אחריות\nהתוכנה מסופקת כמות שהיא (AS IS), ללא כל אחריות מפורשת או משתמעת מכל סוג שהוא, לרבות אחריות לסחירות, התאמה למטרה מסוימת או אי-הפרת זכויות. המפתחים ובעלי הזכויות לא יישאו בכל חבות לנזק ישיר או עקיף הנובע מהשימוש בתוכנה.\n\n5. הנוסח המחייב\nבכל מקרה של סתירה, אי-בהירות או ספק בפרשנות תנאי רשיון זה, הנוסח המלא בשפה האנגלית המופיע בקובץ LICENSE שבמאגר המקור של הפרויקט הוא הנוסח הקובע והמחייב.</string>
+    <string name="about_license_text">רשיון שימוש אישי ולא מסחרי (Personal Non-Commercial License — תואם PolyForm Noncommercial 1.0.0)\n\nזכויות יוצרים (c) 2026 @אש התורה — File Manager Pro\n\nניתנת בזאת רשות, ללא תשלום, לצורך שימוש אישי, פרטי ולא מסחרי בלבד — לבחון, להדר, להתקין ולהפעיל תוכנה זו ואת קובצי התיעוד הנלווים לה (להלן: \"התוכנה\"), בכפוף לתנאים המחייבים הבאים:\n\n1. שימוש לא מסחרי בלבד\nהנך רשאי להשתמש בתוכנה, להעתיק, לשנות או לפצל אותה אך ורק למטרות פרטיות, אישיות או חינוכיות שאינן מסחריות.\n\n2. איסור שימוש מסחרי ללא אישור בכתב\nכל שימוש מסחרי בתוכנה או בכל חלק ממנה — לרבות ומבלי לגרוע מכלליות האמור: מכירה, מתן רישיון בתשלום, הפצה כחלק מאפליקציה/שירות/חומרה בתשלום, הפקת רווח מפרסומות, התקנה או הטמעה בעסק, בארגון או במוסד מסחרי, או שילוב של קוד או משאבים מתוך התוכנה במוצר מסחרי — אסור בהחלט, אלא אם פנית וקיבלת מראש אישור מפורש ובכתב מאת בעל זכויות היוצרים (@אש התורה).\n\n3. שמירת קרדיט והודעת זכויות יוצרים\nיש לשמור במלואם את הודעת זכויות היוצרים, ציון היוצר (@אש התורה) ונוסח רשיון זה בכל עותק, פיצול או חלק מהותי של התוכנה.\n\n4. העדר אחריות\nהתוכנה מסופקת כמות שהיא (AS IS), ללא כל אחריות מפורשת או משתמעת מכל סוג שהוא, לרבות אחריות לסחירות, התאמה למטרה מסוימת או אי-הפרת זכויות. המפתחים ובעלי הזכויות לא יישאו בכל חבות לנזק ישיר או עקיף הנובע מהשימוש בתוכנה.\n\n5. הנוסח המחייב\nבכל מקרה של סתירה, אי-בהירות או ספק בפרשנות תנאי רשיון זה, הנוסח המלא בשפה האנגלית המופיע בקובץ LICENSE שבמאגר המקור של הפרויקט הוא הנוסח הקובע והמחייב.</string>
 
     <!-- הגדרות ומיון -->
     <string name="settings_title">הגדרות</string>
@@ -121,7 +117,7 @@
     <string name="diagnostics_report_email">שלח באימייל</string>
     <string name="diagnostics_report_browser">פתיחה בדפדפן</string>
     <string name="diagnostics_report_copied_for_github">הדוח המלא הועתק ללוח, הדבק אותו בגוף הדיווח</string>
-    <string name="diagnostics_no_browser_copied">לא נמצא דפדפן במכשיר — הקישור והדוח הועתקו ללוח</string>
+    <string name="diagnostics_no_browser_copied">לא נמצא דפדפן במכשיר — הדוח הועתק ללוח</string>
     <string name="diagnostics_send_method_title">אופן שליחת הדיווח</string>
     <string name="diagnostics_send_method_subtitle">בחר פתיחת דיווח ב-GitHub בדפדפן חיצוני או שיתוף/העתקה ללא חשבון:</string>
 
@@ -222,6 +218,8 @@
     <string name="update_progress_status">הורדה: %1$d%%  (%2$s)</string>
     <string name="update_progress_verifying">מאמת תקינות קובץ וחתימת המפתח...</string>
     <string name="update_verify_failed">אימות קובץ העדכון נכשל (חתימה או סכום ביקורת לא תואמים). ההתקנה בוטלה מטעמי אבטחה.</string>
+    <string name="update_verify_missing_sums">חסר קובץ אימות (SHA256SUMS) בשחרור — ההתקנה בוטלה מטעמי אבטחה</string>
+    <string name="update_verify_missing_asset_hash">חתימת הקובץ (%1$s) לא נמצאה בקובץ האימות — ההתקנה בוטלה</string>
     <string name="update_download_failed">ההורדה נכשלה — בדוק חיבור אינטרנט ונסה שוב</string>
     <string name="update_download_cancelled">הורדת העדכון בוטלה</string>
     <string name="update_permission_required">נא לאשר התקנת עדכונים ישירה עבור File Manager Pro</string>
@@ -285,8 +283,6 @@
     <string name="onboarding_main_dev_label">פיתוח ראשי: @אש התורה</string>
     <string name="onboarding_contributors_label">תורמים: YSmauas</string>
     <string name="onboarding_contributor_github_link">פרופיל GitHub</string>
-    <string name="onboarding_credits_body">פיתוח מקורי ורעיון: @אש התורה\nתחזוקה ופיתוח קהילתי: קהילת קוד פתוח GitHub (ES2323ES/File-Manager-Pro)</string>
-    <string name="onboarding_credits_repo">מאגר GitHub של הפרויקט</string>
     <string name="onboarding_credits_forum">לפורום הפיתוח וההצעות (מתמחים טופ)</string>
     <string name="onboarding_license_bubble_title">רשיון שימוש ותנאים</string>
     <string name="onboarding_license_bubble_hint">הקש להצגה או הסתרה של תנאי השימוש</string>
@@ -300,4 +296,14 @@
     <string name="onboarding_welcome_sub">File Manager Pro מוכן לעבודה</string>
     <string name="settings_replay_onboarding">הצגת מסך הפתיחה וההדרכה מחדש</string>
     <string name="settings_replay_onboarding_sub">הצג שוב את מסכי ההכרות, ההרשאות ובחירת העיצוב</string>
+
+    <!-- תוספות אבטחה, מדיה וגירסה כשרה (0.3.9) -->
+    <string name="kosher_video_blocked_msg">ניגון וצפייה בסרטוני וידאו חסומים בגירסה הכשרה</string>
+    <string name="external_file_blocked_path">לא ניתן לפתוח קובץ ממיקום זה</string>
+    <string name="video_muted_audio_fallback">ערוץ השמע בקובץ זה אינו נתמך — הסרטון מנוגן ללא קול</string>
+    <string name="copy_verify_failed">העתקת הקובץ נכשלה באימות השלמות — היעד החלקי נמחק (%1$s)</string>
+    <string name="scan_completed">הסריקה הושלמה</string>
+    <string name="folder_created_toast">התיקייה נוצרה</string>
+    <string name="select_at_least_one">בחר לפחות פריט אחד</string>
+    <string name="items_processed_count">טופלו %1$d פריטים</string>
 </resources>

@@ -80,6 +80,11 @@ public class ProVideoEditorActivity extends AppCompatActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        if (BuildConfig.KOSHER) {
+            Toast.makeText(this, R.string.kosher_video_blocked_msg, Toast.LENGTH_SHORT).show();
+            finish();
+            return;
+        }
 
         String path = getIntent().getStringExtra(EXTRA_VIDEO_PATH);
         if (path == null) {

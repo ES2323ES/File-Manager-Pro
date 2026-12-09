@@ -3,6 +3,9 @@ name: Android CI Verification
 on:
   pull_request:
     branches: [ "main" ]
+    paths-ignore:
+      - '**.md'
+      - '.github/ISSUE_TEMPLATE/**'
   workflow_dispatch:
 
 permissions:
@@ -47,22 +50,44 @@ jobs:
       - name: Make Gradle Wrapper Executable
         run: chmod +x gradlew
 
-      - name: Run Debug & Release Unit Tests
-        run: ./gradlew testDebugUnitTest testReleaseUnitTest --no-daemon
+      - name: Run Debug & Release Unit Tests (Regular + Kosher)
+        run: ./gradlew testRegularDebugUnitTest testKosherDebugUnitTest testRegularReleaseUnitTest testKosherReleaseUnitTest --no-daemon
 
-      - name: Run Android Lint (Release)
-        run: ./gradlew lintRelease --no-daemon
+      - name: Run Android Lint (Regular + Kosher Release)
+        run: ./gradlew lintRegularRelease lintKosherRelease --no-daemon
 
-      - name: Build Signed Release APK
+      - name: Build Signed Release APKs & Enforce Kosher Manifest / 40MB Limit
         run: |
-          ./gradlew assembleRelease --no-daemon
-          APKS=$(find app/build/outputs/apk/release -name "*.apk" | sort)
-          if [ -z "$APKS" ]; then
-            echo "ERROR: Release APK not produced"
+          ./gradlew assembleRegularRelease assembleKosherRelease --no-daemon
+          KOSHER_MANIFEST=$(find app/build/intermediates -path "*kosherRelease*" -name "AndroidManifest.xml" | head -n 1)
+          if [ -z "$KOSHER_MANIFEST" ]; then
+            echo "ERROR: Kosher merged manifest not found"
             exit 1
           fi
+          for PERM in \
+            "android.permission.INTERNET" \
+            "android.permission.ACCESS_NETWORK_STATE" \
+            "android.permission.REQUEST_INSTALL_PACKAGES" \
+            "android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION"; do
+            if grep -q "$PERM" "$KOSHER_MANIFEST"; then
+              echo "ERROR: Forbidden permission $PERM present in kosher manifest: $KOSHER_MANIFEST"
+              exit 1
+            fi
+          done
+          echo "Kosher manifest permission check PASSED ($KOSHER_MANIFEST)"
+
+          APKS=$(find app/build/outputs/apk/regular/release app/build/outputs/apk/kosher/release -name "*.apk" | sort)
+          if [ -z "$APKS" ]; then
+            echo "ERROR: Release APKs not produced"
+            exit 1
+          fi
+          MAX_BYTES=41943040
           while IFS= read -r APK_PATH; do
             SIZE_BYTES=$(stat -c%s "$APK_PATH")
             SIZE_MB=$(awk "BEGIN {printf \"%.2f\", $SIZE_BYTES / 1048576}")
             echo "Release APK: $APK_PATH (${SIZE_BYTES} bytes, ${SIZE_MB} MB)"
+            if [ "$SIZE_BYTES" -ge "$MAX_BYTES" ]; then
+              echo "ERROR: APK exceeds 40 MB limit: $APK_PATH"
+              exit 1
+            fi
           done <<< "$APKS"

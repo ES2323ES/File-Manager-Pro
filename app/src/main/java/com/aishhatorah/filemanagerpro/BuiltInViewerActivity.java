@@ -234,10 +234,44 @@ public class BuiltInViewerActivity extends AppCompatActivity implements ViewerHo
             return;
         }
         String lower = file.getName().toLowerCase(Locale.ROOT);
+        if (!FileOpenWithHelper.ACTION_INTERNAL_VIDEO.equals(forceType)
+                && MediaFormatHelper.isMpegTsAmbiguousExtension(lower)) {
+            MpegTsNormalizer.TsFormatInfo cached = MpegTsNormalizer.getCachedTsLayoutIfPresent(file);
+            if (cached != null) {
+                openClassifiedTargetFile(file, cached.packetStride > 0);
+                return;
+            }
+            executor.execute(() -> {
+                boolean isTsVideo = MediaFormatHelper.isVideoFile(file);
+                uiHandler.post(() -> {
+                    if (!isFinishing() && !isDestroyed()) {
+                        openClassifiedTargetFile(file, isTsVideo);
+                    }
+                });
+            });
+            return;
+        }
+        boolean isVid = FileOpenWithHelper.ACTION_INTERNAL_VIDEO.equals(forceType)
+                || MediaFormatHelper.isVideoFile(file);
+        openClassifiedTargetFile(file, isVid);
+    }
+
+    private void openClassifiedTargetFile(File file, boolean isTsOrKnownVideo) {
+        if (file == null || !file.exists()) {
+            finish();
+            return;
+        }
+        String lower = file.getName().toLowerCase(Locale.ROOT);
+        if (BuildConfig.KOSHER && (isTsOrKnownVideo || FileOpenWithHelper.ACTION_INTERNAL_VIDEO.equals(forceType))) {
+            cleanupExternalCopiedCache();
+            Toast.makeText(this, getString(R.string.kosher_video_blocked_msg), Toast.LENGTH_SHORT).show();
+            finish();
+            return;
+        }
         if (FileOpenWithHelper.ACTION_INTERNAL_CODE.equals(forceType)
                 || (forceType == null && !MediaFormatHelper.isImageFile(lower)
                 && !MediaFormatHelper.isAudioFile(lower)
-                && !MediaFormatHelper.isVideoFile(lower)
+                && !isTsOrKnownVideo
                 && !MediaFormatHelper.isPdfFile(lower)
                 && !MediaFormatHelper.isFontFile(lower)
                 && !MediaFormatHelper.isContactFile(lower)
@@ -446,8 +480,14 @@ public class BuiltInViewerActivity extends AppCompatActivity implements ViewerHo
         } else {
             isImageMode = MediaFormatHelper.isImageFile(lower);
             isAudioMode = !isImageMode && MediaFormatHelper.isAudioFile(lower);
-            isVideoMode = !isImageMode && !isAudioMode && MediaFormatHelper.isVideoFile(lower);
+            isVideoMode = !BuildConfig.KOSHER && !isImageMode && !isAudioMode && MediaFormatHelper.isVideoFile(targetFile);
             isPdfMode = !isImageMode && !isAudioMode && !isVideoMode && MediaFormatHelper.isPdfFile(lower);
+        }
+
+        if (BuildConfig.KOSHER && isVideoMode) {
+            Toast.makeText(this, getString(R.string.kosher_video_blocked_msg), Toast.LENGTH_SHORT).show();
+            finish();
+            return;
         }
 
         if (isImageMode) {

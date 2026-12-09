@@ -71,6 +71,7 @@ public class UpdateChecker {
     private static final Pattern TAG_NUM_PATTERN = Pattern.compile("^v(\\d+)$", Pattern.CASE_INSENSITIVE);
 
     public static void checkForUpdates(Activity activity, boolean manualTrigger) {
+        if (BuildConfig.KOSHER) return;
         if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
         final String repoSlug = PrefsManager.getGithubRepo(activity);
         if (manualTrigger) {
@@ -80,6 +81,9 @@ public class UpdateChecker {
         EXECUTOR.execute(() -> {
             try {
                 String apiUrl = "https://api.github.com/repos/" + repoSlug + "/releases/latest";
+                if (!GitHubTrustHelper.isAllowedInitialRepoUrl(apiUrl)) {
+                    throw new SecurityException("Blocked non-repository update URL");
+                }
                 HttpURLConnection conn = GitHubTrustHelper.openRedirectAwareConnection(activity, apiUrl, "application/vnd.github+json");
 
                 int status = conn.getResponseCode();
@@ -218,6 +222,9 @@ public class UpdateChecker {
         for (String ref : candidateRefs) {
             try {
                 String rawUrl = "https://raw.githubusercontent.com/" + repoSlug + "/" + ref + "/CHANGELOG.md";
+                if (!GitHubTrustHelper.isAllowedInitialRepoUrl(rawUrl)) {
+                    continue;
+                }
                 HttpURLConnection rawConn = GitHubTrustHelper.openRedirectAwareConnection(activity, rawUrl, "text/plain");
                 if (rawConn.getResponseCode() == 200) {
                     String md = readResponseBody(rawConn);
@@ -300,15 +307,37 @@ public class UpdateChecker {
     }
 
     public static int compareSemver(String v1, String v2) {
-        String[] p1 = v1.split("\\.");
-        String[] p2 = v2.split("\\.");
+        int[] p1 = normalizeVersionParts(v1);
+        int[] p2 = normalizeVersionParts(v2);
         int len = Math.max(p1.length, p2.length);
         for (int i = 0; i < len; i++) {
-            int n1 = i < p1.length ? parseSafe(p1[i]) : 0;
-            int n2 = i < p2.length ? parseSafe(p2[i]) : 0;
+            int n1 = i < p1.length ? p1[i] : 0;
+            int n2 = i < p2.length ? p2[i] : 0;
             if (n1 != n2) return Integer.compare(n1, n2);
         }
         return 0;
+    }
+
+    private static int[] normalizeVersionParts(String rawVersion) {
+        if (rawVersion == null || rawVersion.trim().isEmpty()) {
+            return new int[]{0};
+        }
+        String clean = rawVersion.trim();
+        if (clean.startsWith("v") || clean.startsWith("V")) {
+            clean = clean.substring(1);
+        }
+        String[] split = clean.split("\\.");
+        int[] raw = new int[split.length];
+        for (int i = 0; i < split.length; i++) {
+            raw[i] = parseSafe(split[i]);
+        }
+        if (raw.length == 4 && raw[0] == 0 && raw[1] == 3 && raw[2] >= 7 && raw[2] <= 9 && raw[3] >= 0 && raw[3] < 10) {
+            return new int[]{raw[0], raw[1], raw[2] * 10 + raw[3]};
+        }
+        if (raw.length == 3 && raw[0] == 0 && raw[1] == 3 && raw[2] >= 0 && raw[2] <= 9) {
+            return new int[]{raw[0], raw[1], raw[2] * 10};
+        }
+        return raw;
     }
 
     private static int parseSafe(String s) {
@@ -774,24 +803,28 @@ public class UpdateChecker {
                     }
                 });
 
-                if (sha256SumsUrl != null && !sha256SumsUrl.isEmpty()) {
-                    if (!GitHubTrustHelper.isAllowedGitHubHttpsUrl(sha256SumsUrl)) {
-                        throw new SecurityException("Blocked non-GitHub SHA256SUMS URL");
-                    }
-                    HttpURLConnection sumConn = GitHubTrustHelper.openRedirectAwareConnection(activity, sha256SumsUrl, "text/plain");
-                    if (sumConn.getResponseCode() != 200) {
-                        sumConn.disconnect();
-                        throw new SecurityException("Failed fetching SHA256SUMS");
-                    }
-                    String sumsBody = readResponseBody(sumConn);
-                    String expectedHash = ApkSecurityVerifier.parseExpectedSha256(sumsBody, apkAssetName);
-                    if (expectedHash == null || !ApkSecurityVerifier.verifyFileSha256(apkFile, expectedHash)) {
-                        throw new SecurityException("APK SHA-256 verification failed");
-                    }
+                if (sha256SumsUrl == null || sha256SumsUrl.trim().isEmpty()) {
+                    throw new SecurityException(activity.getString(R.string.update_verify_missing_sums));
+                }
+                if (!GitHubTrustHelper.isAllowedGitHubHttpsUrl(sha256SumsUrl)) {
+                    throw new SecurityException("Blocked non-GitHub SHA256SUMS URL");
+                }
+                HttpURLConnection sumConn = GitHubTrustHelper.openRedirectAwareConnection(activity, sha256SumsUrl, "text/plain");
+                if (sumConn.getResponseCode() != 200) {
+                    sumConn.disconnect();
+                    throw new SecurityException(activity.getString(R.string.update_verify_missing_sums));
+                }
+                String sumsBody = readResponseBody(sumConn);
+                String expectedHash = ApkSecurityVerifier.parseExpectedSha256(sumsBody, apkAssetName);
+                if (expectedHash == null || expectedHash.trim().isEmpty()) {
+                    throw new SecurityException(activity.getString(R.string.update_verify_missing_asset_hash, apkAssetName));
+                }
+                if (!ApkSecurityVerifier.verifyFileSha256(apkFile, expectedHash)) {
+                    throw new SecurityException(activity.getString(R.string.update_verify_failed));
                 }
 
                 if (!ApkSecurityVerifier.verifyApkMatchesCurrentAppSignature(activity, apkFile)) {
-                    throw new SecurityException("APK signing certificate mismatch");
+                    throw new SecurityException(activity.getString(R.string.update_verify_failed));
                 }
 
                 final File readyApk = apkFile;
@@ -805,13 +838,22 @@ public class UpdateChecker {
                 deleteQuietlyLogged(activity, apkFile);
                 if (cancelled.get()) return;
                 final boolean securityError = e instanceof SecurityException;
+                final String userErrMsg;
+                if (securityError) {
+                    String m = e.getMessage();
+                    userErrMsg = (m != null && !m.startsWith("Blocked ") && !m.startsWith("APK "))
+                            ? m
+                            : activity.getString(R.string.update_verify_failed);
+                } else {
+                    userErrMsg = activity.getString(R.string.update_download_failed);
+                }
                 AppLogger.error(activity, "Updater", securityError ? "Update verification failed" : "Download failed", e);
                 MAIN.post(() -> {
                     if (!activity.isFinishing() && !activity.isDestroyed()) {
                         progressDialog.dismiss();
                         Toast.makeText(
                                 activity,
-                                activity.getString(securityError ? R.string.update_verify_failed : R.string.update_download_failed),
+                                userErrMsg,
                                 Toast.LENGTH_LONG
                         ).show();
                     }
@@ -918,14 +960,15 @@ public class UpdateChecker {
         if (preferArm32Only) {
             String arm32Versioned = "File-Manager-Pro-v" + remoteVer + "-armeabi-v7a.apk";
             for (String name : assetNames) {
-                if (name != null && arm32Versioned.equalsIgnoreCase(name)) {
+                if (name == null || name.toLowerCase(Locale.ROOT).contains("kosher")) continue;
+                if (arm32Versioned.equalsIgnoreCase(name)) {
                     return name;
                 }
             }
             for (String name : assetNames) {
                 if (name == null) continue;
                 String lower = name.toLowerCase(Locale.ROOT);
-                if (lower.endsWith(".apk") && lower.contains("armeabi-v7a")) {
+                if (!lower.contains("kosher") && lower.endsWith(".apk") && lower.contains("armeabi-v7a")) {
                     return name;
                 }
             }
@@ -934,21 +977,24 @@ public class UpdateChecker {
         String arm64Versioned = "File-Manager-Pro-v" + remoteVer + "-arm64-v8a.apk";
         String versionedName = "File-Manager-Pro-v" + remoteVer + ".apk";
         for (String name : assetNames) {
-            if (name != null && (versionedName.equalsIgnoreCase(name)
+            if (name == null || name.toLowerCase(Locale.ROOT).contains("kosher")) continue;
+            if (versionedName.equalsIgnoreCase(name)
                     || arm64Versioned.equalsIgnoreCase(name)
-                    || "File-Manager-Pro.apk".equalsIgnoreCase(name))) {
+                    || "File-Manager-Pro.apk".equalsIgnoreCase(name)) {
                 return name;
             }
         }
         for (String name : assetNames) {
             if (name == null) continue;
             String lower = name.toLowerCase(Locale.ROOT);
-            if (lower.endsWith(".apk") && !lower.contains("armeabi-v7a")) {
+            if (!lower.contains("kosher") && lower.endsWith(".apk") && !lower.contains("armeabi-v7a")) {
                 return name;
             }
         }
         for (String name : assetNames) {
-            if (name != null && name.toLowerCase(Locale.ROOT).endsWith(".apk")) {
+            if (name == null) continue;
+            String lower = name.toLowerCase(Locale.ROOT);
+            if (!lower.contains("kosher") && lower.endsWith(".apk")) {
                 return name;
             }
         }

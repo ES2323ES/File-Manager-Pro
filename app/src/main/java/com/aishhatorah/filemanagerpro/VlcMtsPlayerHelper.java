@@ -14,12 +14,23 @@ import org.videolan.libvlc.interfaces.IVLCVout;
 
 import java.io.File;
 import java.util.ArrayList;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * מעטפת מנוע LibVLC ייעודית להשמעת קובצי MTS / M2TS / TS בצורה חלקה,
  * עם מנגנון זיהוי פריימים אמיתי, גיבוי אוטומטי מפענוח חומרה לתוכנה ודילוג מהיר.
  */
 public final class VlcMtsPlayerHelper {
+
+    private static final ExecutorService VLC_RELEASE_EXECUTOR = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "vlc-native-release");
+        t.setDaemon(true);
+        return t;
+    });
+    private static final AtomicInteger PENDING_RELEASE_TASKS = new AtomicInteger(0);
 
     public interface Callback {
         void onPrepared(int durationMs);
@@ -42,7 +53,8 @@ public final class VlcMtsPlayerHelper {
     private int attachedHeight = 0;
     private boolean voutAttached = false;
 
-    private boolean released = false;
+    private volatile boolean released = false;
+    private final AtomicBoolean releaseRequested = new AtomicBoolean(false);
     private boolean prepared = false;
     private boolean hasVout = false;
     private boolean realFrameRendered = false;
@@ -62,6 +74,7 @@ public final class VlcMtsPlayerHelper {
     private float playbackSpeed = 1.0f;
     private int cachedDurationMs = 0;
     private int lastTimeMs = 0;
+    private boolean videoTrackProbed = false;
 
     private int preProbedW = 0;
     private int preProbedH = 0;
@@ -112,7 +125,7 @@ public final class VlcMtsPlayerHelper {
             });
         };
         ArrayList<String> options = new ArrayList<>();
-        options.add("--file-caching=500");
+        options.add("--file-caching=1500");
         options.add("--android-display-chroma=RV32");
         options.add("--deinterlace=-1");
         options.add("--deinterlace-mode=yadif");
@@ -292,11 +305,15 @@ public final class VlcMtsPlayerHelper {
     }
 
     private void probeVideoTrackIfNeeded() {
-        if (released || mediaPlayer == null) return;
-        if (knownVideoW > 0 && knownVideoH > 0 && Math.abs(knownSar - 1.0f) >= 0.005f) return;
+        if (released || mediaPlayer == null || videoTrackProbed) return;
+        if (knownVideoW > 0 && knownVideoH > 0 && Math.abs(knownSar - 1.0f) >= 0.005f) {
+            videoTrackProbed = true;
+            return;
+        }
         try {
             IMedia.VideoTrack vtrack = mediaPlayer.getCurrentVideoTrack();
             if (vtrack != null && vtrack.width > 0 && vtrack.height > 0) {
+                videoTrackProbed = true;
                 boolean rotatedSwap = vtrack.orientation == IMedia.VideoTrack.Orientation.LeftBottom
                         || vtrack.orientation == IMedia.VideoTrack.Orientation.RightTop;
                 int w = rotatedSwap ? vtrack.height : vtrack.width;
@@ -317,10 +334,24 @@ public final class VlcMtsPlayerHelper {
         this.looping = looping;
     }
 
+    public boolean isEndReached() {
+        return endReached;
+    }
+
+    public boolean isReleased() {
+        return released;
+    }
+
+    public static boolean hasPendingReleaseTasks() {
+        return PENDING_RELEASE_TASKS.get() > 0;
+    }
+
     public void notifyExternalFrameRendered() {
         if (released) return;
         realFrameRendered = true;
-        probeVideoTrackIfNeeded();
+        if (!videoTrackProbed) {
+            probeVideoTrackIfNeeded();
+        }
         mainHandler.removeCallbacks(noFrameWatchdogRunnable);
         markFirstFrameRendered();
         if (pendingPausedFirstFrame) {
@@ -369,6 +400,7 @@ public final class VlcMtsPlayerHelper {
         this.usingNoDirectRender = hwDecoder && disableDirectRender;
         this.prepared = false;
         this.hasVout = false;
+        this.videoTrackProbed = false;
         this.realFrameRendered = false;
         this.firstFrameNotified = false;
         this.pendingPausedFirstFrame = !autoPlay;
@@ -401,7 +433,16 @@ public final class VlcMtsPlayerHelper {
         }
 
         this.pendingLoadAfterAttach = false;
-        if (!voutAttached) {
+        boolean viewsCurrentlyAttached = false;
+        if (voutAttached) {
+            try {
+                IVLCVout vout = mediaPlayer.getVLCVout();
+                viewsCurrentlyAttached = vout != null && vout.areViewsAttached();
+            } catch (Throwable ignored) {
+            }
+        }
+        if (!viewsCurrentlyAttached) {
+            voutAttached = false;
             attachSurfaceTexture(attachedSurfaceTexture, attachedSurface, attachedWidth, attachedHeight);
         } else {
             applyMatchedWindowSize(true);
@@ -414,7 +455,7 @@ public final class VlcMtsPlayerHelper {
         } else if (this.usingNoDirectRender) {
             media.addOption(":no-mediacodec-dr");
         }
-        media.addOption(":file-caching=500");
+        media.addOption(":file-caching=1500");
         media.addOption(":android-display-chroma=RV32");
         media.addOption(":deinterlace=" + (streamInterlaced ? "1" : "-1"));
         media.addOption(":deinterlace-mode=yadif");
@@ -437,7 +478,7 @@ public final class VlcMtsPlayerHelper {
     private void scheduleNoFrameWatchdog() {
         mainHandler.removeCallbacks(noFrameWatchdogRunnable);
         if (!released && !realFrameRendered && !pendingPausedFirstFrame && !pausedAtInitialFrame) {
-            long delayMs = usingNoDirectRender ? 1250L : 1850L;
+            long delayMs = usingNoDirectRender ? 2800L : 3600L;
             mainHandler.postDelayed(noFrameWatchdogRunnable, delayMs);
         }
     }
@@ -559,40 +600,56 @@ public final class VlcMtsPlayerHelper {
     }
 
     public void release() {
-        if (released) return;
+        if (!releaseRequested.compareAndSet(false, true)) return;
         released = true;
         mainHandler.removeCallbacksAndMessages(null);
-        MediaPlayer mp = mediaPlayer;
-        LibVLC vlc = libVLC;
+        final MediaPlayer mp = mediaPlayer;
+        final LibVLC vlc = libVLC;
+        final boolean wasVoutAttached = voutAttached;
         mediaPlayer = null;
         libVLC = null;
+        voutAttached = false;
+        attachedSurface = null;
+        attachedSurfaceTexture = null;
+        lastAppliedWinW = 0;
+        lastAppliedWinH = 0;
+
         if (mp != null) {
             try {
                 mp.setEventListener(null);
             } catch (Throwable ignored) {
             }
-            if (voutAttached) {
+            if (wasVoutAttached) {
                 try {
                     mp.getVLCVout().detachViews();
                 } catch (Throwable ignored) {
                 }
-                voutAttached = false;
-            }
-            try {
-                mp.stop();
-            } catch (Throwable ignored) {
-            }
-            try {
-                mp.release();
-            } catch (Throwable ignored) {
             }
         }
-        if (vlc != null) {
+        if (mp == null && vlc == null) return;
+        PENDING_RELEASE_TASKS.incrementAndGet();
+        VLC_RELEASE_EXECUTOR.execute(() -> {
             try {
-                vlc.release();
-            } catch (Throwable ignored) {
+                if (mp != null) {
+                    try {
+                        mp.stop();
+                    } catch (Throwable ignored) {
+                    }
+                    try {
+                        mp.release();
+                    } catch (Throwable ignored) {
+                    }
+                }
+                if (vlc != null) {
+                    try {
+                        vlc.release();
+                    } catch (Throwable ignored) {
+                    }
+                }
+            } finally {
+                PENDING_RELEASE_TASKS.decrementAndGet();
             }
-        }
+        });
     }
 
     private void applyVolumeInternal() {

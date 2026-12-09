@@ -68,6 +68,7 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import androidx.media3.extractor.ExtractorsFactory;
 
 import com.aishhatorah.filemanagerpro.AudioPlayerManager;
+import com.aishhatorah.filemanagerpro.BuildConfig;
 import com.aishhatorah.filemanagerpro.FileConflictDialogHelper;
 import com.aishhatorah.filemanagerpro.FileOpenWithHelper;
 import com.aishhatorah.filemanagerpro.GifToolsHelper;
@@ -135,8 +136,11 @@ public class VideoViewerController {
     private boolean exoAudioDisabledRetry = false;
     private boolean exoForcedTsRetry = false;
     private boolean exoRemuxFallbackAttempted = false;
+    private boolean vlcErrorFallbackAttempted = false;
     private boolean isRemuxingMtsPlayback = false;
     private int mtsRemuxGeneration = 0;
+    private int activePlayerGeneration = 0;
+    private boolean legacyVideoCompleted = false;
     private int lastObservedVideoPosMs = 0;
     private int unexpectedPosResetCount = 0;
     private long firstPosResetObservedMs = 0L;
@@ -196,6 +200,11 @@ public class VideoViewerController {
     }
 
     public void render(int theme, LinearLayout topBar) {
+        if (BuildConfig.KOSHER) {
+            Toast.makeText(activity, R.string.kosher_video_blocked_msg, Toast.LENGTH_LONG).show();
+            activity.finish();
+            return;
+        }
         ViewerUiHelper.applyMediaTransparentSystemBars(activity);
         File targetFile = host.getTargetFile();
         if (targetFile == null) return;
@@ -1245,7 +1254,9 @@ public class VideoViewerController {
                 || hasRenderedVideoSurfaceFrame
                 || hasDims
                 || !hasBitmapPreview) {
-            videoTextureView.setAlpha(1f);
+            if (videoTextureView.getAlpha() != 1f) {
+                videoTextureView.setAlpha(1f);
+            }
         }
     }
 
@@ -1381,6 +1392,8 @@ public class VideoViewerController {
         exoAudioDisabledRetry = false;
         exoForcedTsRetry = false;
         exoRemuxFallbackAttempted = false;
+        vlcErrorFallbackAttempted = false;
+        legacyVideoCompleted = false;
         isRemuxingMtsPlayback = false;
         mtsRemuxGeneration++;
         speedModifiedFromDefault = false;
@@ -1490,34 +1503,31 @@ public class VideoViewerController {
         });
     }
 
-    private boolean isAudioOrCodecError(PlaybackException error) {
-        if (error == null) return false;
-        int code = error.errorCode;
-        if (code == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED
+    public static boolean isAudioOrCodecErrorCode(int code) {
+        return code == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED
+                || code == PlaybackException.ERROR_CODE_DECODER_QUERY_FAILED
                 || code == PlaybackException.ERROR_CODE_DECODING_FAILED
+                || code == PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES
                 || code == PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED
                 || code == PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED
-                || code == PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED) {
-            return true;
-        }
-        String msg = error.getMessage();
-        if (msg != null) {
-            String low = msg.toLowerCase(Locale.ROOT);
-            if (low.contains("audio") || low.contains("ac3") || low.contains("eac3")
-                    || low.contains("mpeg-l2") || low.contains("dts") || low.contains("decoder")) {
-                return true;
-            }
-        }
-        return false;
+                || code == PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED
+                || (code >= 4001 && code <= 4999)
+                || (code >= 5001 && code <= 5999);
+    }
+
+    private boolean isAudioOrCodecError(PlaybackException error) {
+        return error != null && isAudioOrCodecErrorCode(error.errorCode);
     }
 
     private void startVideoVlcPlayer(File nextFile, Runnable onReadyUi) {
         releasePlayer();
+        final int gen = activePlayerGeneration;
         try {
             vlcPlayer = new VlcMtsPlayerHelper(activity, new VlcMtsPlayerHelper.Callback() {
                 @Override
                 public void onPrepared(int durationMs) {
-                    if (vlcPlayer == null || activity.isFinishing() || activity.isDestroyed()) return;
+                    if (gen != activePlayerGeneration || vlcPlayer == null
+                            || activity.isFinishing() || activity.isDestroyed()) return;
                     videoPrepared = true;
                     if (durationMs > 0) {
                         knownVideoDurationMs = durationMs;
@@ -1533,7 +1543,7 @@ public class VideoViewerController {
 
                 @Override
                 public void onVideoSizeChanged(int width, int height, float pixelRatio) {
-                    if (vlcPlayer == null || width <= 0 || height <= 0) return;
+                    if (gen != activePlayerGeneration || vlcPlayer == null || width <= 0 || height <= 0) return;
                     currentVideoRotationDegrees = 0;
                     currentVideoWidth = width;
                     currentVideoHeight = height;
@@ -1544,14 +1554,14 @@ public class VideoViewerController {
 
                 @Override
                 public void onFirstFrameRendered() {
-                    if (vlcPlayer == null) return;
+                    if (gen != activePlayerGeneration || vlcPlayer == null) return;
                     videoPrepared = true;
                     revealVideoSurfaceIfReady();
                 }
 
                 @Override
                 public void onPlayingChanged(boolean isPlaying) {
-                    if (vlcPlayer == null) return;
+                    if (gen != activePlayerGeneration || vlcPlayer == null) return;
                     if (isPlaying) {
                         revealVideoSurfaceIfReady();
                     }
@@ -1561,23 +1571,31 @@ public class VideoViewerController {
 
                 @Override
                 public void onEndReached() {
-                    if (vlcPlayer == null || activity.isFinishing() || activity.isDestroyed()) return;
+                    if (gen != activePlayerGeneration || vlcPlayer == null
+                            || activity.isFinishing() || activity.isDestroyed()) return;
                     if (videoRepeatMode == AudioPlayerManager.REPEAT_ONE) {
                         vlcPlayer.restartFromBeginning();
                     } else if (videoRepeatMode == AudioPlayerManager.REPEAT_FOLDER && !videoPlaylist.isEmpty()) {
                         advanceVideoPlaylist(1, onReadyUi);
                     } else if (videoAutoNext && (videoShuffleMode || currentVideoIdx + 1 < videoPlaylist.size())) {
                         advanceVideoPlaylist(1, onReadyUi);
-                    } else if (activeVideoSyncRunnable != null) {
-                        activeVideoSyncRunnable.run();
-                    } else if (onReadyUi != null) {
-                        onReadyUi.run();
+                    } else {
+                        if (!host.isInPipMode() && !host.isVideoLocked()) {
+                            host.setMediaControlsHidden(false);
+                            host.applyMediaImmersiveAndLayoutState();
+                        }
+                        if (activeVideoSyncRunnable != null) {
+                            activeVideoSyncRunnable.run();
+                        } else if (onReadyUi != null) {
+                            onReadyUi.run();
+                        }
                     }
                 }
 
                 @Override
                 public void onError() {
-                    if (vlcPlayer == null || activity.isFinishing() || activity.isDestroyed()) return;
+                    if (gen != activePlayerGeneration || vlcPlayer == null
+                            || activity.isFinishing() || activity.isDestroyed()) return;
                     if (!exoRemuxFallbackAttempted) {
                         startRemuxedMtsPlayback(nextFile, onReadyUi);
                     } else {
@@ -1618,6 +1636,7 @@ public class VideoViewerController {
     @OptIn(markerClass = UnstableApi.class)
     private void startVideoExoPlayer(File nextFile, Runnable onReadyUi, boolean disableAudioTrack, boolean forceTsExtractor) {
         releasePlayer();
+        final int gen = activePlayerGeneration;
         try {
             boolean isMpegTs = forceTsExtractor
                     || MpegTsNormalizer.isLikelyMpegTsName(nextFile.getName())
@@ -1639,7 +1658,7 @@ public class VideoViewerController {
                     .setEnableDecoderFallback(true);
 
             DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
-                    .setBufferDurationsMs(15_000, 45_000, 250, 500)
+                    .setBufferDurationsMs(15_000, 45_000, 250, 1_500)
                     .setPrioritizeTimeOverSizeThresholds(true)
                     .build();
 
@@ -1671,6 +1690,7 @@ public class VideoViewerController {
             exoPlayer.addListener(new Player.Listener() {
                 @Override
                 public void onVideoSizeChanged(@NonNull VideoSize videoSize) {
+                    if (gen != activePlayerGeneration || exoPlayer == null) return;
                     if (videoSize.width > 0 && videoSize.height > 0) {
                         int rot = ((videoSize.unappliedRotationDegrees % 360) + 360) % 360;
                         currentVideoRotationDegrees = rot;
@@ -1690,6 +1710,7 @@ public class VideoViewerController {
 
                 @Override
                 public void onIsPlayingChanged(boolean isPlaying) {
+                    if (gen != activePlayerGeneration || exoPlayer == null) return;
                     if (isPlaying) {
                         revealVideoSurfaceIfReady();
                     }
@@ -1699,13 +1720,14 @@ public class VideoViewerController {
 
                 @Override
                 public void onRenderedFirstFrame() {
+                    if (gen != activePlayerGeneration || exoPlayer == null) return;
                     hasRenderedVideoSurfaceFrame = true;
                     revealVideoSurfaceIfReady();
                 }
 
                 @Override
                 public void onPlaybackStateChanged(int playbackState) {
-                    if (exoPlayer == null) return;
+                    if (gen != activePlayerGeneration || exoPlayer == null) return;
                     if (playbackState == Player.STATE_BUFFERING) {
                         if (isMpegTs && !exoRemuxFallbackAttempted && !isRemuxingMtsPlayback && !awaitingInitialVideoPlay) {
                             host.getUiHandler().removeCallbacks(mtsBufferingWatchdog);
@@ -1744,27 +1766,44 @@ public class VideoViewerController {
                             advanceVideoPlaylist(1, onReadyUi);
                         } else if (videoAutoNext && (videoShuffleMode || currentVideoIdx + 1 < videoPlaylist.size())) {
                             advanceVideoPlaylist(1, onReadyUi);
-                        } else if (activeVideoSyncRunnable != null) {
-                            activeVideoSyncRunnable.run();
-                        } else if (onReadyUi != null) {
-                            onReadyUi.run();
+                        } else {
+                            if (!host.isInPipMode() && !host.isVideoLocked()) {
+                                host.setMediaControlsHidden(false);
+                                host.applyMediaImmersiveAndLayoutState();
+                            }
+                            if (activeVideoSyncRunnable != null) {
+                                activeVideoSyncRunnable.run();
+                            } else if (onReadyUi != null) {
+                                onReadyUi.run();
+                            }
                         }
                     }
                 }
 
                 @Override
                 public void onPlayerError(@NonNull PlaybackException error) {
-                    if (!exoForcedTsRetry && !isMpegTs && MpegTsNormalizer.detectTsLayoutCached(nextFile).packetStride > 0) {
+                    if (gen != activePlayerGeneration || exoPlayer == null) return;
+                    boolean detectedTs = isMpegTs || MpegTsNormalizer.detectTsLayoutCached(nextFile).packetStride > 0;
+                    if (!exoForcedTsRetry && !isMpegTs && detectedTs) {
                         exoForcedTsRetry = true;
+                        vlcErrorFallbackAttempted = true;
                         startVideoVlcPlayer(nextFile, onReadyUi);
                         return;
                     }
-                    if (!exoAudioDisabledRetry && isAudioOrCodecError(error)) {
-                        exoAudioDisabledRetry = true;
-                        startVideoExoPlayer(nextFile, onReadyUi, true, isMpegTs);
-                        return;
+                    if (isAudioOrCodecError(error)) {
+                        if (detectedTs && !vlcErrorFallbackAttempted) {
+                            vlcErrorFallbackAttempted = true;
+                            startVideoVlcPlayer(nextFile, onReadyUi);
+                            return;
+                        }
+                        if (!exoAudioDisabledRetry) {
+                            exoAudioDisabledRetry = true;
+                            Toast.makeText(activity, R.string.video_muted_audio_fallback, Toast.LENGTH_LONG).show();
+                            startVideoExoPlayer(nextFile, onReadyUi, true, isMpegTs);
+                            return;
+                        }
                     }
-                    if (isMpegTs && !exoRemuxFallbackAttempted) {
+                    if (detectedTs && !exoRemuxFallbackAttempted) {
                         startRemuxedMtsPlayback(nextFile, onReadyUi);
                         return;
                     }
@@ -1837,14 +1876,19 @@ public class VideoViewerController {
         });
     }
 
-    @OptIn(markerClass = UnstableApi.class)
     private void startPlayableMp4InExo(File mp4File, Runnable onReadyUi, File originalMtsFile) {
+        startPlayableMp4InExo(mp4File, onReadyUi, originalMtsFile, false);
+    }
+
+    @OptIn(markerClass = UnstableApi.class)
+    private void startPlayableMp4InExo(File mp4File, Runnable onReadyUi, File originalMtsFile, boolean disableAudioTrack) {
         releasePlayer();
+        final int gen = activePlayerGeneration;
         try {
             DefaultRenderersFactory renderersFactory = new DefaultRenderersFactory(activity)
                     .setEnableDecoderFallback(true);
             DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
-                    .setBufferDurationsMs(15_000, 45_000, 250, 500)
+                    .setBufferDurationsMs(15_000, 45_000, 250, 1_500)
                     .setPrioritizeTimeOverSizeThresholds(true)
                     .build();
             exoPlayer = new ExoPlayer.Builder(activity, renderersFactory)
@@ -1852,6 +1896,13 @@ public class VideoViewerController {
                     .build();
             exoPlayer.setSeekParameters(SeekParameters.CLOSEST_SYNC);
             exoPlayer.setVideoScalingMode(C.VIDEO_SCALING_MODE_SCALE_TO_FIT);
+            if (disableAudioTrack) {
+                exoPlayer.setTrackSelectionParameters(
+                        exoPlayer.getTrackSelectionParameters()
+                                .buildUpon()
+                                .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)
+                                .build());
+            }
             androidx.media3.common.AudioAttributes media3AudioAttrs = new androidx.media3.common.AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)
                     .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
@@ -1862,6 +1913,7 @@ public class VideoViewerController {
             exoPlayer.addListener(new Player.Listener() {
                 @Override
                 public void onVideoSizeChanged(@NonNull VideoSize videoSize) {
+                    if (gen != activePlayerGeneration || exoPlayer == null) return;
                     if (videoSize.width > 0 && videoSize.height > 0) {
                         int rot = ((videoSize.unappliedRotationDegrees % 360) + 360) % 360;
                         currentVideoRotationDegrees = rot;
@@ -1880,6 +1932,7 @@ public class VideoViewerController {
 
                 @Override
                 public void onIsPlayingChanged(boolean isPlaying) {
+                    if (gen != activePlayerGeneration || exoPlayer == null) return;
                     if (isPlaying) {
                         revealVideoSurfaceIfReady();
                     }
@@ -1889,13 +1942,14 @@ public class VideoViewerController {
 
                 @Override
                 public void onRenderedFirstFrame() {
+                    if (gen != activePlayerGeneration || exoPlayer == null) return;
                     hasRenderedVideoSurfaceFrame = true;
                     revealVideoSurfaceIfReady();
                 }
 
                 @Override
                 public void onPlaybackStateChanged(int playbackState) {
-                    if (exoPlayer == null) return;
+                    if (gen != activePlayerGeneration || exoPlayer == null) return;
                     if (playbackState == Player.STATE_READY) {
                         videoPrepared = true;
                         revealVideoSurfaceIfReady();
@@ -1917,16 +1971,29 @@ public class VideoViewerController {
                             advanceVideoPlaylist(1, onReadyUi);
                         } else if (videoAutoNext && (videoShuffleMode || currentVideoIdx + 1 < videoPlaylist.size())) {
                             advanceVideoPlaylist(1, onReadyUi);
-                        } else if (activeVideoSyncRunnable != null) {
-                            activeVideoSyncRunnable.run();
-                        } else if (onReadyUi != null) {
-                            onReadyUi.run();
+                        } else {
+                            if (!host.isInPipMode() && !host.isVideoLocked()) {
+                                host.setMediaControlsHidden(false);
+                                host.applyMediaImmersiveAndLayoutState();
+                            }
+                            if (activeVideoSyncRunnable != null) {
+                                activeVideoSyncRunnable.run();
+                            } else if (onReadyUi != null) {
+                                onReadyUi.run();
+                            }
                         }
                     }
                 }
 
                 @Override
                 public void onPlayerError(@NonNull PlaybackException error) {
+                    if (gen != activePlayerGeneration || exoPlayer == null) return;
+                    if (!exoAudioDisabledRetry && !disableAudioTrack && isAudioOrCodecError(error)) {
+                        exoAudioDisabledRetry = true;
+                        Toast.makeText(activity, R.string.video_muted_audio_fallback, Toast.LENGTH_LONG).show();
+                        startPlayableMp4InExo(mp4File, onReadyUi, originalMtsFile, true);
+                        return;
+                    }
                     videoPrepared = false;
                     if (videoFallbackBar != null) videoFallbackBar.setVisibility(View.VISIBLE);
                     if (activeVideoSyncRunnable != null) activeVideoSyncRunnable.run();
@@ -1950,6 +2017,7 @@ public class VideoViewerController {
 
     private void startLegacyMediaPlayerFallback(File nextFile, boolean useFileDescriptor, Runnable onReadyUi) {
         releasePlayer();
+        final int gen = activePlayerGeneration;
         videoUsedFdFallback = useFileDescriptor;
         try {
             videoPlayer = new MediaPlayer();
@@ -1964,6 +2032,7 @@ public class VideoViewerController {
             float vol = isEffectiveVideoMuted() ? 0f : 1f;
             videoPlayer.setVolume(vol, vol);
             videoPlayer.setOnVideoSizeChangedListener((mp, width, height) -> {
+                if (gen != activePlayerGeneration || videoPlayer == null) return;
                 if (width > 0 && height > 0) {
                     currentVideoWidth = width;
                     currentVideoHeight = height;
@@ -1973,7 +2042,9 @@ public class VideoViewerController {
                 }
             });
             videoPlayer.setOnPreparedListener(mp -> {
+                if (gen != activePlayerGeneration || videoPlayer == null) return;
                 videoPrepared = true;
+                legacyVideoCompleted = false;
                 int rawDur = 0;
                 try { rawDur = mp.getDuration(); } catch (Exception ignored) {}
                 if (rawDur > 0) knownVideoDurationMs = rawDur;
@@ -2005,6 +2076,7 @@ public class VideoViewerController {
                 else if (onReadyUi != null) onReadyUi.run();
             });
             videoPlayer.setOnErrorListener((mp, what, extra) -> {
+                if (gen != activePlayerGeneration || videoPlayer == null) return true;
                 if (!videoUsedFdFallback) {
                     startLegacyMediaPlayerFallback(nextFile, true, onReadyUi);
                     return true;
@@ -2018,17 +2090,26 @@ public class VideoViewerController {
                 return true;
             });
             videoPlayer.setOnCompletionListener(mp -> {
+                if (gen != activePlayerGeneration || videoPlayer == null) return;
                 if (videoRepeatMode == AudioPlayerManager.REPEAT_ONE) {
+                    legacyVideoCompleted = false;
                     try { mp.seekTo(0); } catch (Exception ignored) {}
                     applyVideoSpeedInternal(true);
                 } else if (videoRepeatMode == AudioPlayerManager.REPEAT_FOLDER && !videoPlaylist.isEmpty()) {
                     advanceVideoPlaylist(1, onReadyUi);
                 } else if (videoAutoNext && (videoShuffleMode || currentVideoIdx + 1 < videoPlaylist.size())) {
                     advanceVideoPlaylist(1, onReadyUi);
-                } else if (activeVideoSyncRunnable != null) {
-                    activeVideoSyncRunnable.run();
-                } else if (onReadyUi != null) {
-                    onReadyUi.run();
+                } else {
+                    legacyVideoCompleted = true;
+                    if (!host.isInPipMode() && !host.isVideoLocked()) {
+                        host.setMediaControlsHidden(false);
+                        host.applyMediaImmersiveAndLayoutState();
+                    }
+                    if (activeVideoSyncRunnable != null) {
+                        activeVideoSyncRunnable.run();
+                    } else if (onReadyUi != null) {
+                        onReadyUi.run();
+                    }
                 }
             });
             videoPlayer.prepareAsync();
@@ -2630,6 +2711,7 @@ public class VideoViewerController {
 
     private void seekVideoToMs(int targetMs) {
         int clamped = Math.max(0, targetMs);
+        legacyVideoCompleted = false;
         unexpectedPosResetCount = 0;
         firstPosResetObservedMs = 0L;
         lastObservedVideoPosMs = clamped;
@@ -2680,8 +2762,15 @@ public class VideoViewerController {
         if (vlcPlayer != null) {
             if (!shouldPlay && vlcPlayer.isPlaying()) {
                 vlcPlayer.pause();
-            } else if (shouldPlay && !vlcPlayer.isPlaying()) {
-                vlcPlayer.play();
+            } else if (shouldPlay) {
+                if (vlcPlayer.isEndReached()) {
+                    pendingSeekTargetMs = -1;
+                    holdSeekUiUntilMs = 0L;
+                    lastObservedVideoPosMs = 0;
+                    vlcPlayer.restartFromBeginning();
+                } else if (!vlcPlayer.isPlaying()) {
+                    vlcPlayer.play();
+                }
             }
             if (speedModifiedFromDefault || Math.abs(videoSpeed - 1.0f) >= 0.02f) {
                 vlcPlayer.setPlaybackSpeed(videoSpeed);
@@ -2692,8 +2781,16 @@ public class VideoViewerController {
             try {
                 if (!shouldPlay && exoPlayer.isPlaying()) {
                     exoPlayer.pause();
-                } else if (shouldPlay && !exoPlayer.isPlaying()) {
-                    exoPlayer.play();
+                } else if (shouldPlay) {
+                    if (exoPlayer.getPlaybackState() == Player.STATE_ENDED) {
+                        pendingSeekTargetMs = -1;
+                        holdSeekUiUntilMs = 0L;
+                        lastObservedVideoPosMs = 0;
+                        exoPlayer.seekTo(0L);
+                    }
+                    if (!exoPlayer.isPlaying()) {
+                        exoPlayer.play();
+                    }
                 }
                 if (speedModifiedFromDefault || Math.abs(videoSpeed - 1.0f) >= 0.02f) {
                     exoPlayer.setPlaybackSpeed(videoSpeed);
@@ -2709,8 +2806,20 @@ public class VideoViewerController {
         try {
             if (!shouldPlay && videoPlayer.isPlaying()) {
                 videoPlayer.pause();
-            } else if (shouldPlay && !videoPlayer.isPlaying()) {
-                videoPlayer.start();
+            } else if (shouldPlay) {
+                if (legacyVideoCompleted) {
+                    legacyVideoCompleted = false;
+                    pendingSeekTargetMs = -1;
+                    holdSeekUiUntilMs = 0L;
+                    lastObservedVideoPosMs = 0;
+                    try {
+                        videoPlayer.seekTo(0);
+                    } catch (Exception ignored) {
+                    }
+                }
+                if (!videoPlayer.isPlaying()) {
+                    videoPlayer.start();
+                }
             }
 
             boolean needSpeedParam = Math.abs(videoSpeed - 1.0f) >= 0.02f || speedModifiedFromDefault;
@@ -2802,7 +2911,9 @@ public class VideoViewerController {
     }
 
     public void releasePlayer() {
+        activePlayerGeneration++;
         videoPrepared = false;
+        legacyVideoCompleted = false;
         hasRenderedVideoSurfaceFrame = false;
         currentVideoWidth = 0;
         currentVideoHeight = 0;
@@ -2810,6 +2921,7 @@ public class VideoViewerController {
         currentVideoRotationDegrees = 0;
         lastObservedVideoPosMs = 0;
         unexpectedPosResetCount = 0;
+        host.getUiHandler().removeCallbacks(mtsBufferingWatchdog);
         if (rewindPulseRunnable != null) host.getUiHandler().removeCallbacks(rewindPulseRunnable);
         if (vlcPlayer != null) {
             try { vlcPlayer.release(); } catch (Exception ignored) {}

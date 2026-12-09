@@ -52,6 +52,59 @@ public final class StoragePermissionHelper {
         return StorageUtils.hasAllStoragePermissions(context);
     }
 
+    public static List<String> getMissingOnboardingRuntimePermissions(Context context) {
+        List<String> perms = new ArrayList<>();
+        if (context == null) return perms;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_IMAGES)
+                    != PackageManager.PERMISSION_GRANTED) {
+                perms.add(Manifest.permission.READ_MEDIA_IMAGES);
+            }
+            if (!BuildConfig.KOSHER
+                    && ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_VIDEO)
+                    != PackageManager.PERMISSION_GRANTED) {
+                perms.add(Manifest.permission.READ_MEDIA_VIDEO);
+            }
+            if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_AUDIO)
+                    != PackageManager.PERMISSION_GRANTED) {
+                perms.add(Manifest.permission.READ_MEDIA_AUDIO);
+            }
+            if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS)
+                    != PackageManager.PERMISSION_GRANTED) {
+                perms.add(Manifest.permission.POST_NOTIFICATIONS);
+            }
+        } else {
+            if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_EXTERNAL_STORAGE)
+                    != PackageManager.PERMISSION_GRANTED) {
+                perms.add(Manifest.permission.READ_EXTERNAL_STORAGE);
+            }
+            if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.Q
+                    && ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                    != PackageManager.PERMISSION_GRANTED) {
+                perms.add(Manifest.permission.WRITE_EXTERNAL_STORAGE);
+            }
+        }
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS)
+                != PackageManager.PERMISSION_GRANTED) {
+            perms.add(Manifest.permission.READ_CONTACTS);
+        }
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_CONTACTS)
+                != PackageManager.PERMISSION_GRANTED) {
+            perms.add(Manifest.permission.WRITE_CONTACTS);
+        }
+        return perms;
+    }
+
+    public static boolean requestOnboardingRuntimePermissions(Activity activity, int reqCode) {
+        if (activity == null || activity.isFinishing() || activity.isDestroyed()) return false;
+        List<String> perms = getMissingOnboardingRuntimePermissions(activity);
+        if (perms.isEmpty()) {
+            return false;
+        }
+        ActivityCompat.requestPermissions(activity, perms.toArray(new String[0]), reqCode);
+        return true;
+    }
+
     public static void requestAuxiliaryMediaAndNotifications(Activity activity, int reqCode) {
         if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
         List<String> perms = new ArrayList<>();
@@ -60,7 +113,8 @@ public final class StoragePermissionHelper {
                     != PackageManager.PERMISSION_GRANTED) {
                 perms.add(Manifest.permission.READ_MEDIA_IMAGES);
             }
-            if (ContextCompat.checkSelfPermission(activity, Manifest.permission.READ_MEDIA_VIDEO)
+            if (!BuildConfig.KOSHER
+                    && ContextCompat.checkSelfPermission(activity, Manifest.permission.READ_MEDIA_VIDEO)
                     != PackageManager.PERMISSION_GRANTED) {
                 perms.add(Manifest.permission.READ_MEDIA_VIDEO);
             }

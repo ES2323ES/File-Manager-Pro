@@ -1,9 +1,12 @@
 package com.aishhatorah.filemanagerpro;
 
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
 import android.content.Intent;
 import android.content.res.TypedArray;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
@@ -17,7 +20,9 @@ import android.transition.AutoTransition;
 import android.transition.TransitionManager;
 import android.view.Gravity;
 import android.view.View;
+import android.view.ViewAnimationUtils;
 import android.view.ViewGroup;
+import android.widget.FrameLayout;
 import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -65,10 +70,50 @@ public class SettingsActivity extends AppCompatActivity {
     private static final String SEC_STORAGE = "storage";
     private static final String SEC_UPDATES = "updates";
 
+    private FrameLayout rootFrameContainer;
     private NestedScrollView activeScroll;
     private LinearLayout rootLayout;
     private LinearLayout bodyLayout;
+    private LinearLayout settingsTopBar;
+    private ImageButton settingsBtnBack;
+    private TextView appearanceSummaryTv;
     private int savedScrollY = 0;
+
+    private final List<View> groupHeaderDots = new ArrayList<>();
+    private final List<TextView> groupHeaderTitles = new ArrayList<>();
+    private final List<AccordionRef> accordionRefs = new ArrayList<>();
+    private final List<MaterialSwitch> trackedSwitches = new ArrayList<>();
+    private final List<ImageView> trackedAccentIcons = new ArrayList<>();
+
+    private int snapTheme = -1;
+    private int snapCustomAccent = 0;
+    private float snapUiScale = 1.0f;
+    private String snapWallpaper = "";
+    private int snapWallpaperBlur = 0;
+    private boolean snapShowHidden = false;
+    private String snapFontKey = "";
+    private int snapGlassOpacity = -1;
+    private boolean snapGrid = false;
+    private int snapDefaultsCount = -1;
+    private int snapTrashCount = -1;
+
+    private static final class AccordionRef {
+        final String key;
+        final LinearLayout card;
+        final GradientDrawable badgeBg;
+        final ImageView ivIcon;
+        final ImageView ivChevron;
+        final TextView tvSub;
+
+        AccordionRef(String key, LinearLayout card, GradientDrawable badgeBg, ImageView ivIcon, ImageView ivChevron, TextView tvSub) {
+            this.key = key;
+            this.card = card;
+            this.badgeBg = badgeBg;
+            this.ivIcon = ivIcon;
+            this.ivChevron = ivChevron;
+            this.tvSub = tvSub;
+        }
+    }
 
     private final Set<String> expandedSections = new HashSet<>();
     private boolean nestedGesturesExpanded = false;
@@ -78,6 +123,8 @@ public class SettingsActivity extends AppCompatActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        rootFrameContainer = new FrameLayout(this);
+        setContentView(rootFrameContainer);
         renderSettingsUi();
     }
 
@@ -85,7 +132,37 @@ public class SettingsActivity extends AppCompatActivity {
     protected void onResume() {
         super.onResume();
         ThemeHelper.invalidateSystemPaletteCache();
-        renderSettingsUi();
+        if (hasSettingsSnapshotChanged()) {
+            renderSettingsUi();
+        }
+    }
+
+    private void captureSettingsSnapshot() {
+        snapTheme = PrefsManager.getThemeMode(this);
+        snapCustomAccent = PrefsManager.getCustomAccentColor(this);
+        snapUiScale = PrefsManager.getUiScale(this);
+        snapWallpaper = PrefsManager.getHomeWallpaperPath(this);
+        snapWallpaperBlur = PrefsManager.getWallpaperBlurRadius(this);
+        snapShowHidden = PrefsManager.isShowHidden(this);
+        snapFontKey = FontManager.getActiveFontDisplayName(this);
+        snapGlassOpacity = PrefsManager.getGlassOpacityLevel(this);
+        snapGrid = PrefsManager.isGridLayout(this);
+        snapDefaultsCount = PrefsManager.getAllDefaultOpenActions(this).size();
+        snapTrashCount = RecycleBinManager.getTrashItemCount(this);
+    }
+
+    private boolean hasSettingsSnapshotChanged() {
+        return PrefsManager.getThemeMode(this) != snapTheme
+                || PrefsManager.getCustomAccentColor(this) != snapCustomAccent
+                || Math.abs(PrefsManager.getUiScale(this) - snapUiScale) > 0.005f
+                || !TextUtils.equals(PrefsManager.getHomeWallpaperPath(this), snapWallpaper)
+                || PrefsManager.getWallpaperBlurRadius(this) != snapWallpaperBlur
+                || PrefsManager.isShowHidden(this) != snapShowHidden
+                || !TextUtils.equals(FontManager.getActiveFontDisplayName(this), snapFontKey)
+                || PrefsManager.getGlassOpacityLevel(this) != snapGlassOpacity
+                || PrefsManager.isGridLayout(this) != snapGrid
+                || PrefsManager.getAllDefaultOpenActions(this).size() != snapDefaultsCount
+                || RecycleBinManager.getTrashItemCount(this) != snapTrashCount;
     }
 
     @Override
@@ -221,6 +298,15 @@ public class SettingsActivity extends AppCompatActivity {
     }
 
     private void renderSettingsUi() {
+        groupHeaderDots.clear();
+        groupHeaderTitles.clear();
+        accordionRefs.clear();
+        trackedSwitches.clear();
+        trackedAccentIcons.clear();
+        settingsTopBar = null;
+        settingsBtnBack = null;
+        appearanceSummaryTv = null;
+
         if (activeScroll != null) {
             savedScrollY = activeScroll.getScrollY();
         }
@@ -244,6 +330,7 @@ public class SettingsActivity extends AppCompatActivity {
         boolean compactLand = ThemeHelper.isCompactLandscape(this);
         boolean smallScr = ThemeHelper.isSmallScreen(this);
         LinearLayout topBar = new LinearLayout(this);
+        settingsTopBar = topBar;
         topBar.setOrientation(LinearLayout.HORIZONTAL);
         topBar.setGravity(Gravity.CENTER_VERTICAL);
         topBar.setPadding(dp(10), dp(compactLand ? 5 : 8), dp(14), dp(compactLand ? 6 : 10));
@@ -254,6 +341,7 @@ public class SettingsActivity extends AppCompatActivity {
                     finish();
                     ThemeHelper.overrideCloseTransition(this);
                 });
+        settingsBtnBack = btnBack;
         topBar.addView(btnBack);
 
         TextView tvTitle = new TextView(this);
@@ -295,6 +383,9 @@ public class SettingsActivity extends AppCompatActivity {
                 R.drawable.ic_wallpaper,
                 theme, textPrimary, textSecondary, accent, divider, dark
         );
+        if (!accordionRefs.isEmpty()) {
+            appearanceSummaryTv = accordionRefs.get(accordionRefs.size() - 1).tvSub;
+        }
         populateAppearanceSection(appearanceBox, root, theme, textPrimary, textSecondary, accent, divider, dark, dangerColor);
 
         LinearLayout homeOrderBox = createAccordionSection(
@@ -409,12 +500,14 @@ public class SettingsActivity extends AppCompatActivity {
             body.addView(permsCard);
         }
 
-        // 8. עדכונים ואבחון
+        // 8. עדכונים ואבחון / אבחון ואיפוס
         LinearLayout updatesBox = createAccordionSection(
                 body,
                 SEC_UPDATES,
-                "עדכונים ואבחון",
-                "עדכוני גרסה, יומן תקלות ואיפוס כל ההגדרות",
+                BuildConfig.KOSHER ? "אבחון ואיפוס" : "עדכונים ואבחון",
+                BuildConfig.KOSHER
+                        ? "מסך פתיחה, יומן תקלות ואיפוס כל ההגדרות"
+                        : "עדכוני גרסה, יומן תקלות ואיפוס כל ההגדרות",
                 R.drawable.ic_info,
                 theme, textPrimary, textSecondary, accent, divider, dark
         );
@@ -424,8 +517,15 @@ public class SettingsActivity extends AppCompatActivity {
         root.addView(scroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        setContentView(root);
+        if (rootFrameContainer != null) {
+            rootFrameContainer.removeAllViews();
+            rootFrameContainer.addView(root, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        } else {
+            setContentView(root);
+        }
         FontManager.applyToActivity(this);
+        captureSettingsSnapshot();
         final int targetScroll = savedScrollY;
         if (targetScroll > 0) {
             scroll.post(() -> scroll.scrollTo(0, targetScroll));
@@ -452,6 +552,7 @@ public class SettingsActivity extends AppCompatActivity {
         LinearLayout.LayoutParams dLp = new LinearLayout.LayoutParams(dp(6), dp(6));
         dLp.setMarginEnd(dp(8));
         row.addView(dot, dLp);
+        groupHeaderDots.add(dot);
 
         TextView tv = new TextView(this);
         tv.setText(ThemeHelper.formatBidiRtlText(title));
@@ -460,6 +561,7 @@ public class SettingsActivity extends AppCompatActivity {
         tv.setTypeface(Typeface.DEFAULT_BOLD);
         ThemeHelper.applySmartRtlText(tv);
         row.addView(tv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        groupHeaderTitles.add(tv);
         body.addView(row);
     }
 
@@ -564,6 +666,7 @@ public class SettingsActivity extends AppCompatActivity {
         contentWrapper.addView(innerBox);
 
         card.addView(contentWrapper);
+        accordionRefs.add(new AccordionRef(sectionKey, card, badgeBg, ivIcon, ivChevron, tvSub));
 
         header.setOnClickListener(v -> {
             beginSmoothTransition();
@@ -575,10 +678,13 @@ public class SettingsActivity extends AppCompatActivity {
                 expandedSections.add(sectionKey);
                 nowExpanded = true;
             }
+            int curTheme = PrefsManager.getThemeMode(this);
+            int curAccent = ThemeHelper.getAccentColor(this, curTheme);
+            boolean curDark = ThemeHelper.isDarkSurface(this, curTheme);
             contentWrapper.setVisibility(nowExpanded ? View.VISIBLE : View.GONE);
-            card.setBackground(ThemeHelper.createGlassCardBackground(this, theme, 18f, true, nowExpanded));
-            card.setElevation(dp(dark ? (nowExpanded ? 3 : 1) : (nowExpanded ? 4 : 2)));
-            ivChevron.setColorFilter(nowExpanded ? accent : textSecondary);
+            card.setBackground(ThemeHelper.createGlassCardBackground(this, curTheme, 18f, true, nowExpanded));
+            card.setElevation(dp(curDark ? (nowExpanded ? 3 : 1) : (nowExpanded ? 4 : 2)));
+            ivChevron.setColorFilter(nowExpanded ? curAccent : ThemeHelper.getSecondaryTextColor(this, curTheme));
             if (!PrefsManager.isReduceAnimations(this)) {
                 ivChevron.animate().rotation(nowExpanded ? -90f : 0f).setDuration(200L).start();
             } else {
@@ -588,6 +694,139 @@ public class SettingsActivity extends AppCompatActivity {
 
         parent.addView(card);
         return innerBox;
+    }
+
+    private void applyThemeWithCircularReveal(View anchorView) {
+        if (PrefsManager.isReduceAnimations(this)
+                || rootFrameContainer == null
+                || rootLayout == null
+                || rootLayout.getWidth() <= 0
+                || rootLayout.getHeight() <= 0
+                || anchorView == null
+                || !anchorView.isAttachedToWindow()) {
+            renderSettingsUi();
+            return;
+        }
+        try {
+            int w = rootLayout.getWidth();
+            int h = rootLayout.getHeight();
+            Bitmap oldBmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+            Canvas c = new Canvas(oldBmp);
+            rootLayout.draw(c);
+
+            int[] anchorLoc = new int[2];
+            anchorView.getLocationInWindow(anchorLoc);
+            int[] containerLoc = new int[2];
+            rootFrameContainer.getLocationInWindow(containerLoc);
+            final int cx = Math.max(0, Math.min(w, anchorLoc[0] - containerLoc[0] + (anchorView.getWidth() / 2)));
+            final int cy = Math.max(0, Math.min(h, anchorLoc[1] - containerLoc[1] + (anchorView.getHeight() / 2)));
+
+            renderSettingsUi();
+
+            final LinearLayout newRoot = rootLayout;
+            if (newRoot == null) {
+                oldBmp.recycle();
+                return;
+            }
+            final ImageView overlay = new ImageView(this);
+            overlay.setScaleType(ImageView.ScaleType.FIT_XY);
+            overlay.setImageBitmap(oldBmp);
+            rootFrameContainer.addView(overlay, 0, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+            newRoot.setVisibility(View.INVISIBLE);
+            newRoot.post(() -> {
+                if (isFinishing() || isDestroyed() || !newRoot.isAttachedToWindow()) {
+                    rootFrameContainer.removeView(overlay);
+                    oldBmp.recycle();
+                    return;
+                }
+                try {
+                    double maxR = Math.hypot(
+                            Math.max(cx, Math.max(0, newRoot.getWidth() - cx)),
+                            Math.max(cy, Math.max(0, newRoot.getHeight() - cy)));
+                    newRoot.setVisibility(View.VISIBLE);
+                    Animator reveal = ViewAnimationUtils.createCircularReveal(newRoot, cx, cy, 0f, (float) maxR);
+                    reveal.setDuration(340L);
+                    reveal.addListener(new AnimatorListenerAdapter() {
+                        @Override
+                        public void onAnimationEnd(Animator animation) {
+                            rootFrameContainer.removeView(overlay);
+                            if (!oldBmp.isRecycled()) oldBmp.recycle();
+                        }
+
+                        @Override
+                        public void onAnimationCancel(Animator animation) {
+                            rootFrameContainer.removeView(overlay);
+                            if (!oldBmp.isRecycled()) oldBmp.recycle();
+                        }
+                    });
+                    reveal.start();
+                } catch (Throwable ignored) {
+                    newRoot.setVisibility(View.VISIBLE);
+                    rootFrameContainer.removeView(overlay);
+                    if (!oldBmp.isRecycled()) oldBmp.recycle();
+                }
+            });
+        } catch (Throwable ignored) {
+            renderSettingsUi();
+        }
+    }
+
+    private void applyAccentChangeInPlace() {
+        int curTheme = PrefsManager.getThemeMode(this);
+        int newAccent = ThemeHelper.getAccentColor(this, curTheme);
+        boolean curDark = ThemeHelper.isDarkSurface(this, curTheme);
+        if (settingsBtnBack != null) {
+            settingsBtnBack.setColorFilter(newAccent);
+        }
+        for (View dot : groupHeaderDots) {
+            if (dot.getBackground() instanceof GradientDrawable) {
+                ((GradientDrawable) dot.getBackground()).setColor(newAccent);
+            }
+        }
+        for (TextView tv : groupHeaderTitles) {
+            tv.setTextColor(newAccent);
+        }
+        for (AccordionRef ref : accordionRefs) {
+            ref.badgeBg.setColor(ColorUtils.setAlphaComponent(newAccent, curDark ? 42 : 24));
+            ref.badgeBg.setStroke(Math.max(1, dp(1)), ColorUtils.setAlphaComponent(newAccent, curDark ? 64 : 38));
+            ref.ivIcon.setColorFilter(newAccent);
+            if (expandedSections.contains(ref.key)) {
+                ref.ivChevron.setColorFilter(newAccent);
+            }
+        }
+        for (MaterialSwitch sw : trackedSwitches) {
+            ThemeHelper.applyMaterialSwitchTint(this, sw, curTheme);
+        }
+        for (ImageView iv : trackedAccentIcons) {
+            iv.setColorFilter(newAccent);
+        }
+        captureSettingsSnapshot();
+    }
+
+    private void applyGlassOpacityInPlace() {
+        int curTheme = PrefsManager.getThemeMode(this);
+        if (settingsTopBar != null) {
+            ThemeHelper.applyCurvedHeaderStyle(this, settingsTopBar, curTheme);
+        }
+        for (AccordionRef ref : accordionRefs) {
+            ref.card.setBackground(ThemeHelper.createGlassCardBackground(
+                    this, curTheme, 18f, true, expandedSections.contains(ref.key)));
+        }
+        captureSettingsSnapshot();
+    }
+
+    private void applyFontChangeInPlace() {
+        FontManager.applyToActivity(this);
+        int curTheme = PrefsManager.getThemeMode(this);
+        if (appearanceSummaryTv != null) {
+            appearanceSummaryTv.setText(ThemeHelper.formatBidiRtlText(
+                    "ערכה (" + ThemeHelper.getThemeNameHe(curTheme)
+                            + "), גופן (" + FontManager.getActiveFontDisplayName(this)
+                            + "), צבע דגש ורקע"));
+        }
+        captureSettingsSnapshot();
     }
 
     private void populateAppearanceSection(
@@ -619,7 +858,28 @@ public class SettingsActivity extends AppCompatActivity {
                     }
 
                     @Override
+                    public void onThemeChanged(View anchorView) {
+                        applyThemeWithCircularReveal(anchorView);
+                    }
+
+                    @Override
+                    public void onAccentChanged() {
+                        applyAccentChangeInPlace();
+                    }
+
+                    @Override
+                    public void onGlassOpacityChanged() {
+                        applyGlassOpacityInPlace();
+                    }
+
+                    @Override
+                    public void onFontChanged() {
+                        applyFontChangeInPlace();
+                    }
+
+                    @Override
                     public void onBackdropUpdatedOnly() {
+                        captureSettingsSnapshot();
                     }
 
                     @Override
@@ -644,12 +904,14 @@ public class SettingsActivity extends AppCompatActivity {
             int divider,
             boolean dark
     ) {
-        addSwitchRow(box,
-                "נגן וידאו מובנה",
-                "",
-                PrefsManager.isUseInternalVideoPlayer(this),
-                textPrimary, textSecondary,
-                checked -> PrefsManager.setUseInternalVideoPlayer(this, checked));
+        if (!BuildConfig.KOSHER) {
+            addSwitchRow(box,
+                    "נגן וידאו מובנה",
+                    "",
+                    PrefsManager.isUseInternalVideoPlayer(this),
+                    textPrimary, textSecondary,
+                    checked -> PrefsManager.setUseInternalVideoPlayer(this, checked));
+        }
 
         addSwitchRow(box,
                 "מציג תמונות מובנה",
@@ -722,26 +984,30 @@ public class SettingsActivity extends AppCompatActivity {
                     PrefsManager.setGestureImageSwipeNav(this, c);
                     refreshGestureCount.run();
                 });
-        addSwitchRow(gestureSubBox, "הגדלה בצביטה (תמונות ווידאו)", "",
+        addSwitchRow(gestureSubBox,
+                BuildConfig.KOSHER ? "הגדלה בצביטה (תמונות)" : "הגדלה בצביטה (תמונות ווידאו)",
+                "",
                 PrefsManager.isGesturePinchZoom(this), textPrimary, textSecondary, c -> {
                     PrefsManager.setGesturePinchZoom(this, c);
                     refreshGestureCount.run();
                 });
-        addSwitchRow(gestureSubBox, "הרצה וקפיצה בהחלקה בווידאו", "",
-                PrefsManager.isGestureVideoSeekSwipe(this), textPrimary, textSecondary, c -> {
-                    PrefsManager.setGestureVideoSeekSwipe(this, c);
-                    refreshGestureCount.run();
-                });
-        addSwitchRow(gestureSubBox, "עוצמת שמע ובהירות בהחלקה", "",
-                PrefsManager.isGestureVideoVolumeBrightness(this), textPrimary, textSecondary, c -> {
-                    PrefsManager.setGestureVideoVolumeBrightness(this, c);
-                    refreshGestureCount.run();
-                });
-        addSwitchRow(gestureSubBox, "האצה ל-2x בלחיצה ארוכה", "",
-                PrefsManager.isGestureVideoHold2x(this), textPrimary, textSecondary, c -> {
-                    PrefsManager.setGestureVideoHold2x(this, c);
-                    refreshGestureCount.run();
-                });
+        if (!BuildConfig.KOSHER) {
+            addSwitchRow(gestureSubBox, "הרצה וקפיצה בהחלקה בווידאו", "",
+                    PrefsManager.isGestureVideoSeekSwipe(this), textPrimary, textSecondary, c -> {
+                        PrefsManager.setGestureVideoSeekSwipe(this, c);
+                        refreshGestureCount.run();
+                    });
+            addSwitchRow(gestureSubBox, "עוצמת שמע ובהירות בהחלקה", "",
+                    PrefsManager.isGestureVideoVolumeBrightness(this), textPrimary, textSecondary, c -> {
+                        PrefsManager.setGestureVideoVolumeBrightness(this, c);
+                        refreshGestureCount.run();
+                    });
+            addSwitchRow(gestureSubBox, "האצה ל-2x בלחיצה ארוכה", "",
+                    PrefsManager.isGestureVideoHold2x(this), textPrimary, textSecondary, c -> {
+                        PrefsManager.setGestureVideoHold2x(this, c);
+                        refreshGestureCount.run();
+                    });
+        }
         addSwitchRow(gestureSubBox, "דפדוף בהחלקה ב-PDF", "",
                 PrefsManager.isGesturePdfSwipe(this), textPrimary, textSecondary, c -> {
                     PrefsManager.setGesturePdfSwipe(this, c);
@@ -754,7 +1020,10 @@ public class SettingsActivity extends AppCompatActivity {
             beginSmoothTransition();
             nestedGesturesExpanded = !nestedGesturesExpanded;
             gestureSubBox.setVisibility(nestedGesturesExpanded ? View.VISIBLE : View.GONE);
-            ivGestureChevron.setColorFilter(nestedGesturesExpanded ? accent : textSecondary);
+            int curTheme = PrefsManager.getThemeMode(this);
+            int curAccent = ThemeHelper.getAccentColor(this, curTheme);
+            ivGestureChevron.setColorFilter(nestedGesturesExpanded
+                    ? curAccent : ThemeHelper.getSecondaryTextColor(this, curTheme));
             if (!PrefsManager.isReduceAnimations(this)) {
                 ivGestureChevron.animate().rotation(nestedGesturesExpanded ? -90f : 0f).setDuration(190L).start();
             } else {
@@ -775,11 +1044,14 @@ public class SettingsActivity extends AppCompatActivity {
         if (PrefsManager.isGestureImageTapNav(this)) active++;
         if (PrefsManager.isGestureImageSwipeNav(this)) active++;
         if (PrefsManager.isGesturePinchZoom(this)) active++;
-        if (PrefsManager.isGestureVideoSeekSwipe(this)) active++;
-        if (PrefsManager.isGestureVideoVolumeBrightness(this)) active++;
-        if (PrefsManager.isGestureVideoHold2x(this)) active++;
+        if (!BuildConfig.KOSHER) {
+            if (PrefsManager.isGestureVideoSeekSwipe(this)) active++;
+            if (PrefsManager.isGestureVideoVolumeBrightness(this)) active++;
+            if (PrefsManager.isGestureVideoHold2x(this)) active++;
+        }
         if (PrefsManager.isGesturePdfSwipe(this)) active++;
-        return active + " מתוך 7 מחוות פעילות";
+        int total = BuildConfig.KOSHER ? 4 : 7;
+        return active + " מתוך " + total + " מחוות פעילות";
     }
 
     private void populateHomeLayoutSection(
@@ -1222,30 +1494,32 @@ public class SettingsActivity extends AppCompatActivity {
             int divider,
             int dangerColor
     ) {
-        addSwitchRow(box,
-                "בדיקת עדכונים אוטומטית",
-                "",
-                PrefsManager.isAutoCheckUpdates(this),
-                textPrimary, textSecondary,
-                checked -> PrefsManager.setAutoCheckUpdates(this, checked));
+        if (!BuildConfig.KOSHER) {
+            addSwitchRow(box,
+                    "בדיקת עדכונים אוטומטית",
+                    "",
+                    PrefsManager.isAutoCheckUpdates(this),
+                    textPrimary, textSecondary,
+                    checked -> PrefsManager.setAutoCheckUpdates(this, checked));
 
-        addRowDivider(box, divider, 2, 2);
-        addSwitchRow(box,
-                getString(R.string.settings_strict_github_certs),
-                getString(R.string.settings_strict_github_certs_sub),
-                PrefsManager.isStrictGitHubSystemCertsOnly(this),
-                textPrimary, textSecondary,
-                checked -> PrefsManager.setStrictGitHubSystemCertsOnly(this, checked));
+            addRowDivider(box, divider, 2, 2);
+            addSwitchRow(box,
+                    getString(R.string.settings_strict_github_certs),
+                    getString(R.string.settings_strict_github_certs_sub),
+                    PrefsManager.isStrictGitHubSystemCertsOnly(this),
+                    textPrimary, textSecondary,
+                    checked -> PrefsManager.setStrictGitHubSystemCertsOnly(this, checked));
 
-        addRowDivider(box, divider, 2, 2);
-        addActionListRow(box,
-                "בדיקת עדכון כעת",
-                "גרסה מותקנת: " + BuildConfig.VERSION_NAME,
-                R.drawable.ic_info,
-                accent, textPrimary, textSecondary, divider, true,
-                v -> UpdateChecker.checkForUpdates(this, true));
+            addRowDivider(box, divider, 2, 2);
+            addActionListRow(box,
+                    "בדיקת עדכון כעת",
+                    "גרסה מותקנת: " + BuildConfig.VERSION_NAME,
+                    R.drawable.ic_info,
+                    accent, textPrimary, textSecondary, divider, true,
+                    v -> UpdateChecker.checkForUpdates(this, true));
 
-        addRowDivider(box, divider, 2, 2);
+            addRowDivider(box, divider, 2, 2);
+        }
         addActionListRow(box,
                 getString(R.string.settings_replay_onboarding),
                 getString(R.string.settings_replay_onboarding_sub),
@@ -1294,6 +1568,10 @@ public class SettingsActivity extends AppCompatActivity {
         ImageView ivLeading = new ImageView(this);
         ivLeading.setImageResource(iconRes);
         ivLeading.setColorFilter(iconTint);
+        int curAccent = ThemeHelper.getAccentColor(this, PrefsManager.getThemeMode(this));
+        if (iconTint == curAccent) {
+            trackedAccentIcons.add(ivLeading);
+        }
         LinearLayout.LayoutParams leadLp = new LinearLayout.LayoutParams(dp(20), dp(20));
         leadLp.setMarginEnd(dp(12));
         row.addView(ivLeading, leadLp);
@@ -1530,6 +1808,7 @@ public class SettingsActivity extends AppCompatActivity {
         MaterialSwitch sw = ThemeHelper.createThemedSwitch(this, theme);
         sw.setChecked(initial);
         sw.setOnCheckedChangeListener((buttonView, isChecked) -> cb.onChanged(isChecked));
+        trackedSwitches.add(sw);
         row.addView(sw);
 
         row.setOnClickListener(v -> sw.toggle());

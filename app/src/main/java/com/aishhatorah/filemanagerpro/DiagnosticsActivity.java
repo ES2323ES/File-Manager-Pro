@@ -381,7 +381,7 @@ public class DiagnosticsActivity extends AppCompatActivity {
                 .create();
 
         TextView tvTitle = new TextView(this);
-        tvTitle.setText("דיווח ל-GitHub");
+        tvTitle.setText(BuildConfig.KOSHER ? "ייצוא ושיתוף דיווח" : "שליחת דיווח תקלה");
         tvTitle.setTextColor(textPrimary);
         tvTitle.setTextSize(ThemeHelper.spScaled(this, 16.5f));
         tvTitle.setTypeface(Typeface.DEFAULT_BOLD);
@@ -520,24 +520,28 @@ public class DiagnosticsActivity extends AppCompatActivity {
                     + AppLogger.buildDeviceSummary(this)
                     + (safeLog.length() > 0 ? "\n\n### Redacted Recent Logs\n```\n" + safeLog + "```" : "");
 
-            ThemedDialogHelper.showThemedMenu(
+            if (BuildConfig.KOSHER) {
+                dialog.dismiss();
+                openAccountlessShareDialog(fullTitle, issueBody);
+                return;
+            }
+
+            ThemedDialogHelper.showCustomDialog(
                     this,
-                    btnSend,
                     getString(R.string.diagnostics_send_method_title),
                     getString(R.string.diagnostics_send_method_subtitle),
-                    java.util.Arrays.asList(
-                            getString(R.string.diagnostics_report_inapp),
-                            getString(R.string.diagnostics_report_accountless)
-                    ),
-                    choice -> {
-                        if (choice == 0) {
-                            dialog.dismiss();
-                            openExternalGitHubIssue(fullTitle, issueBody);
-                        } else {
-                            dialog.dismiss();
-                            openAccountlessShareDialog(fullTitle, issueBody);
-                        }
-                    }
+                    null,
+                    getString(R.string.diagnostics_report_inapp),
+                    () -> {
+                        dialog.dismiss();
+                        openExternalGitHubIssue(fullTitle, issueBody);
+                    },
+                    getString(R.string.diagnostics_report_accountless),
+                    () -> {
+                        dialog.dismiss();
+                        openAccountlessShareDialog(fullTitle, issueBody);
+                    },
+                    false
             );
         });
         btnRow.addView(btnSend);
@@ -549,6 +553,10 @@ public class DiagnosticsActivity extends AppCompatActivity {
     }
 
     private void openExternalGitHubIssue(String fullTitle, String issueBody) {
+        if (BuildConfig.KOSHER) {
+            openAccountlessShareDialog(fullTitle, issueBody);
+            return;
+        }
         String sanitizedFullBody = AppLogger.sanitizeForExport(issueBody == null ? "" : issueBody);
         String basePrefix;
         try {
@@ -598,7 +606,7 @@ public class DiagnosticsActivity extends AppCompatActivity {
                 Toast.makeText(this, R.string.diagnostics_report_copied_for_github, Toast.LENGTH_LONG).show();
             }
         } catch (ActivityNotFoundException noBrowser) {
-            copyReportToClipboard(finalUrl + "\n\n# " + fullTitle + "\n\n" + sanitizedFullBody);
+            copyReportToClipboard("# " + fullTitle + "\n\n" + sanitizedFullBody);
             Toast.makeText(this, R.string.diagnostics_no_browser_copied, Toast.LENGTH_LONG).show();
         }
     }

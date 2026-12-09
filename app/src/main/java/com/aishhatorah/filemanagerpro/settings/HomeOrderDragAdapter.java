@@ -19,6 +19,7 @@ import androidx.recyclerview.widget.ItemTouchHelper;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
+import com.aishhatorah.filemanagerpro.BuildConfig;
 import com.aishhatorah.filemanagerpro.PrefsManager;
 import com.aishhatorah.filemanagerpro.R;
 import com.aishhatorah.filemanagerpro.ThemeHelper;
@@ -107,10 +108,19 @@ public class HomeOrderDragAdapter extends RecyclerView.Adapter<HomeOrderDragAdap
         helper.attachToRecyclerView(rv);
     }
 
+    private static boolean isKosherHiddenKey(String key) {
+        return BuildConfig.KOSHER
+                && ("videos".equals(key) || "video_cutter".equals(key) || "downloads".equals(key));
+    }
+
     public void reloadFromPrefs() {
         rows.clear();
         List<String> saved = PrefsManager.getHomeCategoryOrder(context);
-        rows.addAll(saved);
+        for (String key : saved) {
+            if (!isKosherHiddenKey(key)) {
+                rows.add(key);
+            }
+        }
         int limit = PrefsManager.getHomeVisibleLimit(context);
         int divIdx = (limit >= 0 && limit <= rows.size()) ? limit : rows.size();
         rows.add(divIdx, KEY_DIVIDER);
@@ -128,18 +138,26 @@ public class HomeOrderDragAdapter extends RecyclerView.Adapter<HomeOrderDragAdap
 
     public void persistOrder() {
         int divIdx = rows.indexOf(KEY_DIVIDER);
-        List<String> cleanOrder = new ArrayList<>(rows.size());
+        List<String> cleanOrder = new ArrayList<>(rows.size() + 3);
         for (String r : rows) {
             if (!KEY_DIVIDER.equals(r)) {
                 cleanOrder.add(r);
             }
         }
-        int limit = (divIdx >= 0 && divIdx < cleanOrder.size()) ? divIdx : -1;
+        int visibleCount = cleanOrder.size();
+        if (BuildConfig.KOSHER) {
+            for (String existing : PrefsManager.getHomeCategoryOrder(context)) {
+                if (isKosherHiddenKey(existing) && !cleanOrder.contains(existing)) {
+                    cleanOrder.add(existing);
+                }
+            }
+        }
+        int limit = (divIdx >= 0 && divIdx < visibleCount) ? divIdx : -1;
         PrefsManager.setHomeCategoryOrder(context, cleanOrder);
         PrefsManager.setHomeVisibleLimit(context, limit);
         if (listener != null) {
-            int vis = limit >= 0 ? limit : cleanOrder.size();
-            listener.onOrderPersisted(vis, cleanOrder.size());
+            int vis = limit >= 0 ? limit : visibleCount;
+            listener.onOrderPersisted(vis, visibleCount);
         }
     }
 

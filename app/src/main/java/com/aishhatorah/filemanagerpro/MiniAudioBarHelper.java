@@ -568,7 +568,7 @@ public class MiniAudioBarHelper {
             snapshot.activeTextPrimary = activeTextPrimary;
             snapshot.activeTextSecondary = activeTextSecondary;
             snapshot.playIconTint = playIconTint;
-            snapshot.title = mgr.getCurrentFile().getName();
+            snapshot.title = ThemeHelper.formatBidiRtlText(mgr.getCurrentDisplayTitle());
             snapshot.playing = mgr.isPlaying();
             snapshot.art = art;
 

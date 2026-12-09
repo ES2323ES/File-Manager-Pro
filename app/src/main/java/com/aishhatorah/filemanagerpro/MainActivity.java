@@ -135,7 +135,7 @@ public class MainActivity extends AppCompatActivity {
                 this, StoragePermissionHelper.REQ_AUX_MEDIA_PERMS);
         checkPostUpdateConfirmation();
 
-        if (PrefsManager.isAutoCheckUpdates(this)) {
+        if (!BuildConfig.KOSHER && PrefsManager.isAutoCheckUpdates(this)) {
             UpdateChecker.checkForUpdates(this, false);
         }
 
@@ -328,6 +328,11 @@ public class MainActivity extends AppCompatActivity {
         }
         String lastPath = PrefsManager.getLastVisitedPath(this);
         String lastMode = PrefsManager.getLastVisitedMode(this);
+        if (BuildConfig.KOSHER && (FileBrowserActivity.MODE_VIDEOS.equals(lastMode)
+                || FileBrowserActivity.MODE_DOWNLOADS.equals(lastMode))) {
+            cardQuickAccess.setVisibility(View.GONE);
+            return;
+        }
         if (lastPath.isEmpty()) {
             cardQuickAccess.setVisibility(View.GONE);
             return;
@@ -381,7 +386,7 @@ public class MainActivity extends AppCompatActivity {
                 applyUpdatedCategorySizesUi(fresh);
                 if (notifyWhenScanFinished) {
                     swipeRefreshHome.setRefreshing(false);
-                    Toast.makeText(this, "כל הקבצים רועננו בהצלחה", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(this, getString(R.string.scan_completed), Toast.LENGTH_SHORT).show();
                 }
             });
         });
@@ -677,8 +682,15 @@ public class MainActivity extends AppCompatActivity {
         List<StorageUtils.StorageStat> otgVolumes = StorageUtils.getConnectedUsbOtgVolumes(this);
         boolean hasRemovable = sd.available || !otgVolumes.isEmpty();
 
+        int availableCategoryCount = 0;
         List<HomeCategory> ordered = new ArrayList<>();
         for (String key : PrefsManager.getHomeCategoryOrder(this)) {
+            if (BuildConfig.KOSHER && ("videos".equals(key)
+                    || "video_cutter".equals(key)
+                    || "downloads".equals(key))) {
+                continue;
+            }
+            availableCategoryCount++;
             if ("sd_card".equals(key)) {
                 if (sd.available) {
                     ordered.add(mapIdToHomeCategory(key));
@@ -707,7 +719,7 @@ public class MainActivity extends AppCompatActivity {
         if (visibleLimit > 0 && visibleLimit < ordered.size() && !forceShowAllCategories) {
             ordered = new ArrayList<>(ordered.subList(0, visibleLimit));
             btnShowAllCategories.setVisibility(View.VISIBLE);
-            btnShowAllCategories.setText("הצג את כל הקטגוריות (" + PrefsManager.getHomeCategoryOrder(this).size() + ")");
+            btnShowAllCategories.setText("הצג את כל הקטגוריות (" + availableCategoryCount + ")");
             btnShowAllCategories.setTextColor(accent);
         } else if (visibleLimit > 0 && forceShowAllCategories) {
             btnShowAllCategories.setVisibility(View.VISIBLE);

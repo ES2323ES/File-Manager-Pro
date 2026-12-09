@@ -40,6 +40,13 @@ public class StorageUtils {
 
     private static final String ALERT_CHANNEL_ID = "storage_capacity_alert_96";
     public static final double CRITICAL_THRESHOLD_PERCENT = 96.0;
+    public static final long SHA256_VERIFY_MAX_BYTES = 256L * 1024L * 1024L;
+
+    public static class CopyVerificationException extends IOException {
+        public CopyVerificationException(String message) {
+            super(message);
+        }
+    }
 
     public static class StorageStat {
         public final File root;
@@ -332,7 +339,7 @@ public class StorageUtils {
             snapshot.audio.add(f);
             snapshot.summary.audioBytes += len;
             snapshot.summary.audioCount++;
-        } else if (MediaFormatHelper.isVideoFile(lowerName)) {
+        } else if (MediaFormatHelper.isVideoFile(f)) {
             snapshot.videos.add(f);
             snapshot.summary.videosBytes += len;
             snapshot.summary.videosCount++;
@@ -464,7 +471,9 @@ public class StorageUtils {
                 int mediaType = colType >= 0 ? c.getInt(colType) : MediaStore.Files.FileColumns.MEDIA_TYPE_NONE;
                 boolean isImg = mediaType == MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE || MediaFormatHelper.isImageFile(lower);
                 boolean isAud = !isImg && (mediaType == MediaStore.Files.FileColumns.MEDIA_TYPE_AUDIO || MediaFormatHelper.isAudioFile(lower));
-                boolean isVid = !isImg && !isAud && (mediaType == MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO || MediaFormatHelper.isVideoFile(lower));
+                boolean isVid = !isImg && !isAud
+                        && (mediaType == MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO
+                        || MediaFormatHelper.isVideoFile(new File(path)));
                 boolean isDoc = !isImg && !isAud && !isVid && MediaFormatHelper.isDocumentFile(lower);
                 boolean isApp = !isImg && !isAud && !isVid && !isDoc && MediaFormatHelper.isInstallableAppPackage(lower);
 
@@ -609,7 +618,7 @@ public class StorageUtils {
                         if (FileBrowserActivity.MODE_AUDIO.equals(mode) && !MediaFormatHelper.isAudioFile(lower)) {
                             continue;
                         }
-                        if (FileBrowserActivity.MODE_VIDEOS.equals(mode) && !MediaFormatHelper.isVideoFile(lower)) {
+                        if (FileBrowserActivity.MODE_VIDEOS.equals(mode) && !MediaFormatHelper.isVideoFile(new File(path))) {
                             continue;
                         }
                         if (FileBrowserActivity.MODE_RECENT.equals(mode) && freshFiles.size() >= 2500) {
@@ -1231,6 +1240,19 @@ public class StorageUtils {
                     }
                 }
             }
+            boolean verified = false;
+            try {
+                OperationProgressHelper.throwIfCancelled();
+                verifyCopiedFileOrThrow(src, target);
+                verified = true;
+            } finally {
+                if (!verified) {
+                    try {
+                        Files.deleteIfExists(target.toPath());
+                    } catch (IOException ignored) {
+                    }
+                }
+            }
             if (completedCounter != null) {
                 completedCounter[0]++;
             }
@@ -1239,6 +1261,28 @@ public class StorageUtils {
                 cb.onProgress(src.getName(), totalBytes, totalBytes, doneAfter, totalFiles);
             }
             return true;
+        }
+    }
+
+    public static void verifyCopiedFileOrThrow(File src, File dst) throws IOException {
+        OperationProgressHelper.throwIfCancelled();
+        if (src == null || !src.isFile() || dst == null || !dst.isFile()) {
+            throw new CopyVerificationException("Copy destination missing");
+        }
+        long srcLen = Math.max(0L, src.length());
+        long dstLen = Math.max(0L, dst.length());
+        if (srcLen != dstLen) {
+            throw new CopyVerificationException("Copy size mismatch: " + srcLen + " != " + dstLen);
+        }
+        if (srcLen <= SHA256_VERIFY_MAX_BYTES) {
+            OperationProgressHelper.throwIfCancelled();
+            String srcSha = ApkSecurityVerifier.computeSha256Hex(src);
+            OperationProgressHelper.throwIfCancelled();
+            String dstSha = ApkSecurityVerifier.computeSha256Hex(dst);
+            OperationProgressHelper.throwIfCancelled();
+            if (!srcSha.equalsIgnoreCase(dstSha)) {
+                throw new CopyVerificationException("Copy SHA-256 checksum mismatch");
+            }
         }
     }
 

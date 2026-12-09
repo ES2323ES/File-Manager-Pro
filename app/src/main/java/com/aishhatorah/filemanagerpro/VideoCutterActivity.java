@@ -25,6 +25,7 @@ import android.os.ParcelFileDescriptor;
 import android.os.StatFs;
 import android.provider.OpenableColumns;
 import android.text.InputType;
+import android.text.TextUtils;
 import android.util.SparseIntArray;
 import android.view.Gravity;
 import android.view.Surface;
@@ -36,6 +37,7 @@ import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.ImageButton;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
@@ -131,7 +133,7 @@ public class VideoCutterActivity extends AppCompatActivity {
     private Button btnStartChip;
     private Button btnEndChip;
     private TextView tvClipDuration;
-    private Button btnPlaySelection;
+    private ImageButton btnPlaySelection;
 
     private Button btnModeFast;
     private Button btnModePrecise;
@@ -193,6 +195,11 @@ public class VideoCutterActivity extends AppCompatActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        if (BuildConfig.KOSHER) {
+            Toast.makeText(this, R.string.kosher_video_blocked_msg, Toast.LENGTH_SHORT).show();
+            finish();
+            return;
+        }
 
         int theme = PrefsManager.getThemeMode(this);
         ThemeHelper.applyWindowStatusBar(this, theme);
@@ -500,13 +507,15 @@ public class VideoCutterActivity extends AppCompatActivity {
         chipsRow.setGravity(Gravity.CENTER_VERTICAL);
         chipsRow.setPadding(0, Math.round(10 * d), 0, Math.round(4 * d));
 
-        btnStartChip = createCompactChipButton(theme, v -> showEditTimeDialog(true));
-        btnEndChip = createCompactChipButton(theme, v -> showEditTimeDialog(false));
+        btnStartChip = createCompactChipButton(theme, smallScr, v -> showEditTimeDialog(true));
+        btnEndChip = createCompactChipButton(theme, smallScr, v -> showEditTimeDialog(false));
         tvClipDuration = new TextView(this);
         tvClipDuration.setTextColor(accent);
-        tvClipDuration.setTextSize(ThemeHelper.spScaled(this, 12f));
+        tvClipDuration.setTextSize(ThemeHelper.spScaled(this, smallScr ? 10.8f : 11.8f));
         tvClipDuration.setTypeface(Typeface.DEFAULT_BOLD);
         tvClipDuration.setGravity(Gravity.CENTER);
+        tvClipDuration.setSingleLine(true);
+        tvClipDuration.setEllipsize(TextUtils.TruncateAt.END);
 
         chipsRow.addView(btnStartChip, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         chipsRow.addView(tvClipDuration, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.9f));
@@ -553,14 +562,20 @@ public class VideoCutterActivity extends AppCompatActivity {
         nudgeRow.setGravity(Gravity.CENTER_VERTICAL);
         nudgeRow.setPadding(0, Math.round(6 * d), 0, 0);
 
-        Button btnStartMinus = createNudgeButton(getString(R.string.cutter_nudge_minus), theme, v -> nudgeRange(true, -100L));
-        Button btnStartPlus = createNudgeButton(getString(R.string.cutter_nudge_plus), theme, v -> nudgeRange(true, 100L));
-        btnPlaySelection = ThemedDialogHelper.createThemedButton(this, getString(R.string.cutter_play_selection), theme, false, false);
-        btnPlaySelection.setTextSize(ThemeHelper.spScaled(this, 11.5f));
+        ImageButton btnStartMinus = createNudgeButton(R.drawable.ic_chevron_right, getString(R.string.cutter_nudge_minus), theme, v -> nudgeRange(true, -100L));
+        ImageButton btnStartPlus = createNudgeButton(R.drawable.ic_chevron_left, getString(R.string.cutter_nudge_plus), theme, v -> nudgeRange(true, 100L));
+        btnPlaySelection = new ImageButton(this);
+        btnPlaySelection.setImageResource(R.drawable.ic_play);
+        btnPlaySelection.setColorFilter(accent);
+        btnPlaySelection.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        btnPlaySelection.setContentDescription(getString(R.string.cutter_play_selection));
+        btnPlaySelection.setBackground(ThemeHelper.createGlassCardBackground(this, theme, 14f, false, false));
         btnPlaySelection.setMinimumHeight(ThemeHelper.dpScaled(this, 48));
+        btnPlaySelection.setPadding(ThemeHelper.dpScaled(this, 12), ThemeHelper.dpScaled(this, 12),
+                ThemeHelper.dpScaled(this, 12), ThemeHelper.dpScaled(this, 12));
         btnPlaySelection.setOnClickListener(v -> togglePlayPause(true));
-        Button btnEndMinus = createNudgeButton(getString(R.string.cutter_nudge_minus), theme, v -> nudgeRange(false, -100L));
-        Button btnEndPlus = createNudgeButton(getString(R.string.cutter_nudge_plus), theme, v -> nudgeRange(false, 100L));
+        ImageButton btnEndMinus = createNudgeButton(R.drawable.ic_chevron_right, getString(R.string.cutter_nudge_minus), theme, v -> nudgeRange(false, -100L));
+        ImageButton btnEndPlus = createNudgeButton(R.drawable.ic_chevron_left, getString(R.string.cutter_nudge_plus), theme, v -> nudgeRange(false, 100L));
 
         int gap = Math.round(4 * d);
         LinearLayout.LayoutParams np1 = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -570,7 +585,7 @@ public class VideoCutterActivity extends AppCompatActivity {
         np2.setMarginEnd(gap);
         nudgeRow.addView(btnStartPlus, np2);
 
-        LinearLayout.LayoutParams pSelLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        LinearLayout.LayoutParams pSelLp = new LinearLayout.LayoutParams(0, ThemeHelper.dpScaled(this, 48), 1f);
         pSelLp.setMarginEnd(gap);
         nudgeRow.addView(btnPlaySelection, pSelLp);
 
@@ -711,23 +726,31 @@ public class VideoCutterActivity extends AppCompatActivity {
         return bar;
     }
 
-    private Button createCompactChipButton(int theme, View.OnClickListener l) {
+    private Button createCompactChipButton(int theme, boolean smallScr, View.OnClickListener l) {
         Button b = ThemedDialogHelper.createThemedButton(this, "00:00.0", theme, false, false);
-        b.setTextSize(ThemeHelper.spScaled(this, 12f));
+        b.setTextSize(ThemeHelper.spScaled(this, smallScr ? 10.8f : 11.8f));
+        b.setSingleLine(true);
+        b.setEllipsize(TextUtils.TruncateAt.END);
         b.setMinimumHeight(ThemeHelper.dpScaled(this, 48));
-        b.setPadding(ThemeHelper.dpScaled(this, 8), ThemeHelper.dpScaled(this, 6),
-                ThemeHelper.dpScaled(this, 8), ThemeHelper.dpScaled(this, 6));
+        int hPad = ThemeHelper.dpScaled(this, smallScr ? 5 : 8);
+        b.setPadding(hPad, ThemeHelper.dpScaled(this, 6), hPad, ThemeHelper.dpScaled(this, 6));
         b.setOnClickListener(l);
         return b;
     }
 
-    private Button createNudgeButton(String label, int theme, View.OnClickListener l) {
-        Button b = ThemedDialogHelper.createThemedButton(this, label, theme, false, false);
-        b.setTextSize(ThemeHelper.spScaled(this, 11f));
-        b.setMinimumHeight(ThemeHelper.dpScaled(this, 48));
-        b.setMinimumWidth(ThemeHelper.dpScaled(this, 48));
-        b.setPadding(ThemeHelper.dpScaled(this, 8), ThemeHelper.dpScaled(this, 4),
-                ThemeHelper.dpScaled(this, 8), ThemeHelper.dpScaled(this, 4));
+    private ImageButton createNudgeButton(int iconRes, String contentDesc, int theme, View.OnClickListener l) {
+        ImageButton b = new ImageButton(this);
+        b.setImageResource(iconRes);
+        b.setColorFilter(ThemeHelper.getPrimaryTextColor(this, theme));
+        b.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        b.setContentDescription(contentDesc);
+        b.setBackground(ThemeHelper.createGlassCardBackground(this, theme, 12f, false, false));
+        int size = ThemeHelper.dpScaled(this, 48);
+        int pad = ThemeHelper.dpScaled(this, 12);
+        b.setMinimumHeight(size);
+        b.setMinimumWidth(size);
+        b.setLayoutParams(new ViewGroup.LayoutParams(size, size));
+        b.setPadding(pad, pad, pad, pad);
         b.setOnClickListener(l);
         return b;
     }
@@ -918,7 +941,9 @@ public class VideoCutterActivity extends AppCompatActivity {
             btnPreviewToggle.setImageResource(isPlaying ? R.drawable.ic_pause : R.drawable.ic_play);
         }
         if (btnPlaySelection != null) {
-            btnPlaySelection.setText(getString(isPlaying && playingSelection
+            boolean selPlaying = isPlaying && playingSelection;
+            btnPlaySelection.setImageResource(selPlaying ? R.drawable.ic_pause : R.drawable.ic_play);
+            btnPlaySelection.setContentDescription(getString(selPlaying
                     ? R.string.cutter_stop_selection
                     : R.string.cutter_play_selection));
         }
@@ -1003,8 +1028,9 @@ public class VideoCutterActivity extends AppCompatActivity {
         boolean ready = selectedVideoUri != null && durationMs > 0L;
         if (rangeTrimView != null) rangeTrimView.setEnabled(ready);
         if (btnPlaySelection != null) {
-            btnPlaySelection.setEnabled(ready && previewPlayer != null);
-            btnPlaySelection.setAlpha((ready && previewPlayer != null) ? 1.0f : 0.55f);
+            boolean hasPreview = previewPlayer != null || vlcPreviewPlayer != null;
+            btnPlaySelection.setEnabled(ready && hasPreview);
+            btnPlaySelection.setAlpha((ready && hasPreview) ? 1.0f : 0.55f);
         }
         if (btnCutSave != null) {
             btnCutSave.setEnabled(ready);

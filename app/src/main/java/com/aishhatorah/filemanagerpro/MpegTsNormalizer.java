@@ -82,6 +82,14 @@ public final class MpegTsNormalizer {
         }
     }
 
+    public static TsFormatInfo getCachedTsLayoutIfPresent(File file) {
+        if (file == null) return null;
+        String key = file.getAbsolutePath() + "|" + file.length() + "|" + file.lastModified();
+        synchronized (FORMAT_CACHE) {
+            return FORMAT_CACHE.get(key);
+        }
+    }
+
     public static TsFormatInfo detectTsLayoutCached(File file) {
         if (file == null || !file.isFile()) {
             return new TsFormatInfo(0, 0, 0L);

@@ -36,9 +36,7 @@ public final class GitHubTrustHelper {
                 || "api.github.com".equals(lower)
                 || "objects.githubusercontent.com".equals(lower)
                 || "raw.githubusercontent.com".equals(lower)
-                || "release-assets.githubusercontent.com".equals(lower)
-                || lower.endsWith(".github.com")
-                || lower.endsWith(".githubusercontent.com");
+                || "release-assets.githubusercontent.com".equals(lower);
     }
 
     public static boolean isAllowedGitHubHttpsUrl(String urlStr) {
@@ -47,6 +45,27 @@ public final class GitHubTrustHelper {
             URL url = new URL(urlStr);
             if (!"https".equalsIgnoreCase(url.getProtocol())) return false;
             return isAllowedGitHubHost(url.getHost());
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    public static boolean isAllowedInitialRepoUrl(String urlStr) {
+        if (urlStr == null) return false;
+        try {
+            URL url = new URL(urlStr);
+            if (!"https".equalsIgnoreCase(url.getProtocol())) return false;
+            String host = url.getHost() == null ? "" : url.getHost().trim().toLowerCase(Locale.ROOT);
+            String path = url.getPath();
+            if (path == null || path.contains("..")) return false;
+            String repoSlug = PrefsManager.FIXED_GITHUB_REPO;
+            if ("api.github.com".equals(host)) {
+                return path.startsWith("/repos/" + repoSlug + "/");
+            }
+            if ("github.com".equals(host) || "raw.githubusercontent.com".equals(host)) {
+                return path.startsWith("/" + repoSlug + "/");
+            }
+            return false;
         } catch (Exception e) {
             return false;
         }

@@ -62,7 +62,11 @@ public final class FileOpenWithHelper {
         }
 
         // סעיף 6: בחירת מנוע פנימי vs מערכת לוידאו / תמונות / אודיו
-        if (MediaFormatHelper.isVideoFile(name)) {
+        if (MediaFormatHelper.isVideoFile(file)) {
+            if (BuildConfig.KOSHER) {
+                Toast.makeText(activity, activity.getString(R.string.kosher_video_blocked_msg), Toast.LENGTH_SHORT).show();
+                return true;
+            }
             executeOpenAction(activity, file,
                     PrefsManager.isUseInternalVideoPlayer(activity) ? ACTION_INTERNAL_VIDEO : ACTION_SYSTEM_APP,
                     mediaList, scopedOnly);
@@ -135,7 +139,13 @@ public final class FileOpenWithHelper {
             return;
         }
 
-        if (MediaFormatHelper.isVideoFile(name) || mime.startsWith("video/")) {
+        if (MediaFormatHelper.isVideoFile(file)
+                || (mime.startsWith("video/") && !MediaFormatHelper.isMpegTsAmbiguousExtension(name))) {
+            if (BuildConfig.KOSHER) {
+                Toast.makeText(activity, activity.getString(R.string.kosher_video_blocked_msg), Toast.LENGTH_SHORT).show();
+                if (onClosedDialogOnly != null) onClosedDialogOnly.run();
+                return;
+            }
             executeOpenAction(activity, file, ACTION_INTERNAL_VIDEO);
             if (onClosedDialogOnly != null) onClosedDialogOnly.run();
             return;
@@ -219,7 +229,17 @@ public final class FileOpenWithHelper {
         int theme = PrefsManager.getThemeMode(activity);
         int textPrimary = ThemeHelper.getPrimaryTextColor(activity, theme);
 
-        String[] labels = new String[]{
+        String[] labels = BuildConfig.KOSHER
+                ? new String[]{
+                "מסמך / טקסט / קוד",
+                "תמונה",
+                "שמע (אודיו)",
+                "ארכיון דחוס",
+                "גופן (תצוגה מקדימה)",
+                "אנשי קשר (גיבוי VCF)",
+                "אפליקציית מערכת חיצונית"
+        }
+                : new String[]{
                 "מסמך / טקסט / קוד",
                 "תמונה",
                 "שמע (אודיו)",
@@ -229,7 +249,17 @@ public final class FileOpenWithHelper {
                 "אנשי קשר (גיבוי VCF)",
                 "אפליקציית מערכת חיצונית"
         };
-        String[] actions = new String[]{
+        String[] actions = BuildConfig.KOSHER
+                ? new String[]{
+                ACTION_INTERNAL_CODE,
+                ACTION_INTERNAL_IMAGE,
+                ACTION_INTERNAL_AUDIO,
+                ACTION_INTERNAL_ARCHIVE,
+                ACTION_INTERNAL_FONT,
+                ACTION_INTERNAL_CONTACTS,
+                ACTION_SYSTEM_APP
+        }
+                : new String[]{
                 ACTION_INTERNAL_CODE,
                 ACTION_INTERNAL_IMAGE,
                 ACTION_INTERNAL_AUDIO,
@@ -295,6 +325,11 @@ public final class FileOpenWithHelper {
             boolean scopedOnly
     ) {
         try {
+            if (BuildConfig.KOSHER && (ACTION_INTERNAL_VIDEO.equals(action)
+                    || (ACTION_SYSTEM_APP.equals(action) && MediaFormatHelper.isVideoFile(file)))) {
+                Toast.makeText(activity, activity.getString(R.string.kosher_video_blocked_msg), Toast.LENGTH_SHORT).show();
+                return;
+            }
             if (ACTION_INTERNAL_CODE.equals(action)) {
                 Intent i = new Intent(activity, CodeEditorActivity.class);
                 i.putExtra(CodeEditorActivity.EXTRA_FILE_PATH, file.getAbsolutePath());
@@ -336,7 +371,7 @@ public final class FileOpenWithHelper {
 
     public static String guessMimeType(String fileName) {
         String lower = fileName == null ? "" : fileName.toLowerCase(Locale.ROOT);
-        if (MediaFormatHelper.isVideoFile(lower)) return "video/*";
+        if (MediaFormatHelper.isVideoFile(lower) && !MediaFormatHelper.isMpegTsAmbiguousExtension(lower)) return "video/*";
         if (MediaFormatHelper.isImageFile(lower)) return "image/*";
         if (MediaFormatHelper.isAudioFile(lower)) return "audio/*";
         if (MediaFormatHelper.isPdfFile(lower)) return "application/pdf";

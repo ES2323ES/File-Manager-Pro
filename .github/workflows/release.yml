@@ -3,10 +3,13 @@ name: Build Signed APK & Publish Release
 on:
   push:
     branches: [ "main" ]
+    paths-ignore:
+      - '**.md'
+      - '.github/ISSUE_TEMPLATE/**'
   workflow_dispatch:
     inputs:
       release_slot:
-        description: 'Release tag label (e.g. V24, leave empty for auto-increment V1..V24)'
+        description: 'Release tag label (e.g. V26, leave empty for auto-increment V1..V26)'
         required: false
         default: ''
 
@@ -64,53 +67,97 @@ jobs:
           echo "version=$VER" >> "$GITHUB_OUTPUT"
           echo "code=$CODE" >> "$GITHUB_OUTPUT"
 
-      - name: Run Unit Tests & Lint
-        run: ./gradlew testDebugUnitTest testReleaseUnitTest lintRelease --no-daemon
+      - name: Run Unit Tests & Lint (Regular + Kosher)
+        run: ./gradlew testRegularDebugUnitTest testKosherDebugUnitTest testRegularReleaseUnitTest testKosherReleaseUnitTest lintRegularRelease lintKosherRelease --no-daemon
 
-      - name: Build Signed Release APK
-        run: ./gradlew assembleRelease --no-daemon
+      - name: Build Signed Release APKs (Regular + Kosher)
+        run: ./gradlew assembleRegularRelease assembleKosherRelease --no-daemon
 
-      - name: Prepare Release Artifacts (APK, Source Zip & SHA256SUMS)
+      - name: Verify Kosher Merged Manifest Stripped Network & Self-Update Permissions
+        run: |
+          KOSHER_MANIFEST=$(find app/build/intermediates -path "*kosherRelease*" -name "AndroidManifest.xml" | head -n 1)
+          if [ -z "$KOSHER_MANIFEST" ]; then
+            echo "ERROR: Kosher merged manifest not found"
+            exit 1
+          fi
+          for PERM in \
+            "android.permission.INTERNET" \
+            "android.permission.ACCESS_NETWORK_STATE" \
+            "android.permission.REQUEST_INSTALL_PACKAGES" \
+            "android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION"; do
+            if grep -q "$PERM" "$KOSHER_MANIFEST"; then
+              echo "ERROR: Forbidden permission $PERM present in kosher manifest: $KOSHER_MANIFEST"
+              exit 1
+            fi
+          done
+          echo "Kosher manifest permission verification PASSED ($KOSHER_MANIFEST)"
+
+      - name: Prepare Release Artifacts (Regular + Kosher APKs, Source Zip & SHA256SUMS)
         id: artifacts
         env:
           VERSION_NAME: ${{ steps.app_ver.outputs.version }}
         run: |
           mkdir -p dist-artifacts
-          APK_ARM64=$(find app/build/outputs/apk/release -name "*arm64-v8a*.apk" | head -n 1)
-          APK_ARM32=$(find app/build/outputs/apk/release -name "*armeabi-v7a*.apk" | head -n 1)
-          if [ -z "$APK_ARM64" ] || [ -z "$APK_ARM32" ]; then
-            echo "ERROR: Expected ABI split APKs not found in app/build/outputs/apk/release"
-            ls -la app/build/outputs/apk/release || true
+          APK_ARM64=$(find app/build/outputs/apk/regular/release -name "*arm64-v8a*.apk" | head -n 1)
+          APK_ARM32=$(find app/build/outputs/apk/regular/release -name "*armeabi-v7a*.apk" | head -n 1)
+          KOSHER_ARM64=$(find app/build/outputs/apk/kosher/release -name "*arm64-v8a*.apk" | head -n 1)
+          KOSHER_ARM32=$(find app/build/outputs/apk/kosher/release -name "*armeabi-v7a*.apk" | head -n 1)
+          if [ -z "$APK_ARM64" ] || [ -z "$APK_ARM32" ] || [ -z "$KOSHER_ARM64" ] || [ -z "$KOSHER_ARM32" ]; then
+            echo "ERROR: Expected Regular/Kosher ABI split APKs not found"
+            ls -la app/build/outputs/apk/regular/release || true
+            ls -la app/build/outputs/apk/kosher/release || true
             exit 1
           fi
+
+          MAX_BYTES=41943040
+          for APK_PATH in "$APK_ARM64" "$APK_ARM32" "$KOSHER_ARM64" "$KOSHER_ARM32"; do
+            BYTES=$(stat -c%s "$APK_PATH")
+            if [ "$BYTES" -ge "$MAX_BYTES" ]; then
+              echo "ERROR: APK exceeds 40 MB limit ($BYTES bytes): $APK_PATH"
+              exit 1
+            fi
+          done
+
           SIZE_BYTES=$(stat -c%s "$APK_ARM64")
           SIZE_MB=$(awk "BEGIN {printf \"%.2f\", $SIZE_BYTES / 1048576}")
           ARM32_SIZE_BYTES=$(stat -c%s "$APK_ARM32")
           ARM32_SIZE_MB=$(awk "BEGIN {printf \"%.2f\", $ARM32_SIZE_BYTES / 1048576}")
+          KOSHER64_SIZE_BYTES=$(stat -c%s "$KOSHER_ARM64")
+          KOSHER64_SIZE_MB=$(awk "BEGIN {printf \"%.2f\", $KOSHER64_SIZE_BYTES / 1048576}")
+          KOSHER32_SIZE_BYTES=$(stat -c%s "$KOSHER_ARM32")
+          KOSHER32_SIZE_MB=$(awk "BEGIN {printf \"%.2f\", $KOSHER32_SIZE_BYTES / 1048576}")
 
           VERSIONED_APK="File-Manager-Pro-v${VERSION_NAME}.apk"
           CANONICAL_APK="File-Manager-Pro.apk"
           ARM32_APK="File-Manager-Pro-v${VERSION_NAME}-armeabi-v7a.apk"
+          KOSHER_VERSIONED_APK="File-Manager-Pro-v${VERSION_NAME}-kosher.apk"
+          KOSHER_ARM32_APK="File-Manager-Pro-v${VERSION_NAME}-kosher-armeabi-v7a.apk"
           SOURCE_ZIP="File-Manager-Pro-v${VERSION_NAME}-Source.zip"
 
           cp "$APK_ARM64" "dist-artifacts/${VERSIONED_APK}"
           cp "$APK_ARM64" "dist-artifacts/${CANONICAL_APK}"
           cp "$APK_ARM32" "dist-artifacts/${ARM32_APK}"
+          cp "$KOSHER_ARM64" "dist-artifacts/${KOSHER_VERSIONED_APK}"
+          cp "$KOSHER_ARM32" "dist-artifacts/${KOSHER_ARM32_APK}"
           git archive --format=zip --prefix="File-Manager-Pro-v${VERSION_NAME}/" -o "dist-artifacts/${SOURCE_ZIP}" HEAD
 
-          (cd dist-artifacts && sha256sum "${CANONICAL_APK}" "${VERSIONED_APK}" "${ARM32_APK}" > SHA256SUMS)
+          (cd dist-artifacts && sha256sum "${CANONICAL_APK}" "${VERSIONED_APK}" "${ARM32_APK}" "${KOSHER_VERSIONED_APK}" "${KOSHER_ARM32_APK}" > SHA256SUMS)
           APK_SHA=$(sha256sum "dist-artifacts/${VERSIONED_APK}" | awk '{print $1}')
           ARM32_SHA=$(sha256sum "dist-artifacts/${ARM32_APK}" | awk '{print $1}')
+          KOSHER64_SHA=$(sha256sum "dist-artifacts/${KOSHER_VERSIONED_APK}" | awk '{print $1}')
+          KOSHER32_SHA=$(sha256sum "dist-artifacts/${KOSHER_ARM32_APK}" | awk '{print $1}')
 
           echo "size_mb=${SIZE_MB}" >> "$GITHUB_OUTPUT"
           echo "arm32_size_mb=${ARM32_SIZE_MB}" >> "$GITHUB_OUTPUT"
+          echo "kosher64_size_mb=${KOSHER64_SIZE_MB}" >> "$GITHUB_OUTPUT"
+          echo "kosher32_size_mb=${KOSHER32_SIZE_MB}" >> "$GITHUB_OUTPUT"
           echo "apk_sha=${APK_SHA}" >> "$GITHUB_OUTPUT"
           echo "arm32_sha=${ARM32_SHA}" >> "$GITHUB_OUTPUT"
-          echo "arm64-v8a APK size: ${SIZE_MB} MB (${SIZE_BYTES} bytes)"
-          echo "armeabi-v7a APK size: ${ARM32_SIZE_MB} MB (${ARM32_SIZE_BYTES} bytes)"
+          echo "kosher64_sha=${KOSHER64_SHA}" >> "$GITHUB_OUTPUT"
+          echo "kosher32_sha=${KOSHER32_SHA}" >> "$GITHUB_OUTPUT"
           cat dist-artifacts/SHA256SUMS
 
-      - name: Calculate Next Auto-Increment Release Tag (V1..V25...)
+      - name: Calculate Next Auto-Increment Release Tag (V1..V26...)
         id: calc_tag
         env:
           MANUAL_TAG: ${{ github.event.inputs.release_slot }}
@@ -137,8 +184,12 @@ jobs:
           TAG: ${{ steps.calc_tag.outputs.tag }}
           SIZE_MB: ${{ steps.artifacts.outputs.size_mb }}
           ARM32_SIZE_MB: ${{ steps.artifacts.outputs.arm32_size_mb }}
+          KOSHER64_SIZE_MB: ${{ steps.artifacts.outputs.kosher64_size_mb }}
+          KOSHER32_SIZE_MB: ${{ steps.artifacts.outputs.kosher32_size_mb }}
           APK_SHA: ${{ steps.artifacts.outputs.apk_sha }}
           ARM32_SHA: ${{ steps.artifacts.outputs.arm32_sha }}
+          KOSHER64_SHA: ${{ steps.artifacts.outputs.kosher64_sha }}
+          KOSHER32_SHA: ${{ steps.artifacts.outputs.kosher32_sha }}
           REPO: ${{ github.repository }}
         run: |
           python3 scripts/changelog_tool.py --release-notes "$VERSION_NAME" > release-notes.md
@@ -148,13 +199,20 @@ jobs:
             echo ""
             echo "### פרטי גרסה והורדה ישירה"
             echo "- גרסה: \`${VERSION_NAME}\` (VersionCode: ${VERSION_CODE}, תגית: \`${TAG}\`)"
-            echo "- קובץ ראשי \`arm64-v8a\` (למכשירי אנדרואיד 64-ביט, כולל LibVLC מלא ל-MTS/M2TS): ${SIZE_MB} MB"
-            echo "- קובץ תואם \`armeabi-v7a\` (למכשירי 32-ביט ישנים, כולל LibVLC מלא): ${ARM32_SIZE_MB} MB"
-            echo "- SHA-256 (arm64-v8a): \`${APK_SHA}\`"
-            echo "- SHA-256 (armeabi-v7a): \`${ARM32_SHA}\`"
-            echo "- [הורדת APK ראשי arm64-v8a (v${VERSION_NAME})](https://github.com/${REPO}/releases/download/${TAG}/File-Manager-Pro-v${VERSION_NAME}.apk)"
-            echo "- [הורדת קובץ התקנה קבוע (arm64-v8a)](https://github.com/${REPO}/releases/download/${TAG}/File-Manager-Pro.apk)"
-            echo "- [הורדת APK למכשירי 32-ביט (armeabi-v7a)](https://github.com/${REPO}/releases/download/${TAG}/File-Manager-Pro-v${VERSION_NAME}-armeabi-v7a.apk)"
+            echo "- מהדורה רגילה \`arm64-v8a\` (64-ביט, כולל LibVLC מלא): ${SIZE_MB} MB"
+            echo "- מהדורה רגילה \`armeabi-v7a\` (32-ביט, כולל LibVLC מלא): ${ARM32_SIZE_MB} MB"
+            echo "- מהדורה כשרה \`arm64-v8a\` (64-ביט, ללא רשת ווידאו): ${KOSHER64_SIZE_MB} MB"
+            echo "- מהדורה כשרה \`armeabi-v7a\` (32-ביט, ללא רשת ווידאו): ${KOSHER32_SIZE_MB} MB"
+            echo "- SHA-256 רגילה (arm64-v8a): \`${APK_SHA}\`"
+            echo "- SHA-256 רגילה (armeabi-v7a): \`${ARM32_SHA}\`"
+            echo "- SHA-256 כשרה (arm64-v8a): \`${KOSHER64_SHA}\`"
+            echo "- SHA-256 כשרה (armeabi-v7a): \`${KOSHER32_SHA}\`"
+            echo "- [הורדת מהדורה רגילה arm64-v8a (v${VERSION_NAME})](https://github.com/${REPO}/releases/download/${TAG}/File-Manager-Pro-v${VERSION_NAME}.apk)"
+            echo "- [הורדת קובץ התקנה קבוע רגיל (arm64-v8a)](https://github.com/${REPO}/releases/download/${TAG}/File-Manager-Pro.apk)"
+            echo "- [הורדת מהדורה רגילה 32-ביט (armeabi-v7a)](https://github.com/${REPO}/releases/download/${TAG}/File-Manager-Pro-v${VERSION_NAME}-armeabi-v7a.apk)"
+            echo "- [הורדת מהדורה כשרה arm64-v8a (v${VERSION_NAME})](https://github.com/${REPO}/releases/download/${TAG}/File-Manager-Pro-v${VERSION_NAME}-kosher.apk)"
+            echo "- [הורדת מהדורה כשרה 32-ביט (armeabi-v7a)](https://github.com/${REPO}/releases/download/${TAG}/File-Manager-Pro-v${VERSION_NAME}-kosher-armeabi-v7a.apk)"
+            echo "- [הורדת קובץ אימות SHA256SUMS](https://github.com/${REPO}/releases/download/${TAG}/SHA256SUMS)"
             echo "- [הורדת קוד מקור](https://github.com/${REPO}/releases/download/${TAG}/File-Manager-Pro-v${VERSION_NAME}-Source.zip)"
           } >> release-notes.md
 
@@ -182,6 +240,8 @@ jobs:
               "dist-artifacts/File-Manager-Pro.apk" \
               "dist-artifacts/File-Manager-Pro-v${VERSION_NAME}.apk" \
               "dist-artifacts/File-Manager-Pro-v${VERSION_NAME}-armeabi-v7a.apk" \
+              "dist-artifacts/File-Manager-Pro-v${VERSION_NAME}-kosher.apk" \
+              "dist-artifacts/File-Manager-Pro-v${VERSION_NAME}-kosher-armeabi-v7a.apk" \
               "dist-artifacts/File-Manager-Pro-v${VERSION_NAME}-Source.zip" \
               "dist-artifacts/SHA256SUMS" \
               --clobber
@@ -190,6 +250,8 @@ jobs:
               "dist-artifacts/File-Manager-Pro.apk" \
               "dist-artifacts/File-Manager-Pro-v${VERSION_NAME}.apk" \
               "dist-artifacts/File-Manager-Pro-v${VERSION_NAME}-armeabi-v7a.apk" \
+              "dist-artifacts/File-Manager-Pro-v${VERSION_NAME}-kosher.apk" \
+              "dist-artifacts/File-Manager-Pro-v${VERSION_NAME}-kosher-armeabi-v7a.apk" \
               "dist-artifacts/File-Manager-Pro-v${VERSION_NAME}-Source.zip" \
               "dist-artifacts/SHA256SUMS" \
               --target "$GITHUB_SHA" \

@@ -5,6 +5,7 @@ import android.content.Intent;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Environment;
 import android.provider.MediaStore;
 import android.provider.OpenableColumns;
 import android.webkit.MimeTypeMap;
@@ -19,6 +20,8 @@ import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -99,9 +102,21 @@ public class ExternalFileRouterActivity extends AppCompatActivity {
                 ? intent.getType()
                 : getContentResolver().getType(uri);
 
-        // 1. file:// URI ישיר
+        if (BuildConfig.KOSHER && mimeHint != null
+                && mimeHint.toLowerCase(Locale.ROOT).startsWith("video/")) {
+            Toast.makeText(this, R.string.kosher_video_blocked_msg, Toast.LENGTH_LONG).show();
+            finish();
+            return;
+        }
+
+        // 1. file:// URI ישיר (מאומת קנונית מחוץ לתיקיות הפרטיות)
         if ("file".equalsIgnoreCase(uri.getScheme()) && uri.getPath() != null) {
-            File direct = new File(uri.getPath());
+            File direct = validateAllowedDirectFile(new File(uri.getPath()));
+            if (direct == null) {
+                Toast.makeText(this, R.string.external_file_blocked_path, Toast.LENGTH_LONG).show();
+                finish();
+                return;
+            }
             if (direct.exists() && direct.isFile() && direct.canRead()) {
                 routeResolvedFile(direct, mimeHint);
                 return;
@@ -111,8 +126,11 @@ public class ExternalFileRouterActivity extends AppCompatActivity {
         // 2. נסיון לאתר נתיב ישיר ב-MediaStore (ללא העתקה מיותרת)
         File directMedia = tryResolveMediaStoreFile(uri);
         if (directMedia != null && directMedia.exists() && directMedia.isFile() && directMedia.canRead()) {
-            routeResolvedFile(directMedia, mimeHint);
-            return;
+            File validated = validateAllowedDirectFile(directMedia);
+            if (validated != null) {
+                routeResolvedFile(validated, mimeHint);
+                return;
+            }
         }
 
         // 3. הזרמת content:// URI לתיקיית cache מבודדת עם התקדמות
@@ -200,13 +218,125 @@ public class ExternalFileRouterActivity extends AppCompatActivity {
     }
 
     private void routeResolvedFile(File file, String mimeHint) {
-        String name = file.getName();
-        if (MediaFormatHelper.isInstallableAppPackage(name)
-                || (mimeHint != null && mimeHint.toLowerCase(Locale.ROOT).contains("android.package-archive"))) {
-            FileOpenWithHelper.openExternalFileDirect(this, file, mimeHint, this::finish);
+        if (BuildConfig.KOSHER && isBlockedKosherVideo(file, mimeHint)) {
+            deleteIfInExternalOpenCache(file);
+            Toast.makeText(this, R.string.kosher_video_blocked_msg, Toast.LENGTH_LONG).show();
+            finish();
             return;
         }
         FileOpenWithHelper.openExternalFileDirect(this, file, mimeHint, this::finish);
+    }
+
+    private boolean isBlockedKosherVideo(File file, String mimeHint) {
+        if (mimeHint != null && mimeHint.toLowerCase(Locale.ROOT).startsWith("video/")) {
+            return true;
+        }
+        return file != null && MediaFormatHelper.isVideoFile(file);
+    }
+
+    private void deleteIfInExternalOpenCache(File file) {
+        if (file == null) return;
+        try {
+            String extOpen = new File(getCacheDir(), "external_open").getCanonicalPath();
+            String canon = file.getCanonicalPath();
+            if (isSameOrChild(canon, extOpen)) {
+                Files.deleteIfExists(file.toPath());
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private File validateAllowedDirectFile(File candidate) {
+        if (candidate == null) return null;
+        try {
+            File canonicalFile = candidate.getCanonicalFile();
+            String canonical = canonicalFile.getPath();
+
+            String allowedExtOpen = new File(getCacheDir(), "external_open").getCanonicalPath();
+            List<String> forbidden = new ArrayList<>();
+            if (getApplicationInfo() != null && getApplicationInfo().dataDir != null) {
+                forbidden.add(new File(getApplicationInfo().dataDir).getCanonicalPath());
+                forbidden.add(new File(getApplicationInfo().dataDir, "shared_prefs").getCanonicalPath());
+                forbidden.add(new File(getApplicationInfo().dataDir, "databases").getCanonicalPath());
+            }
+            forbidden.add(getFilesDir().getCanonicalPath());
+            forbidden.add(getCacheDir().getCanonicalPath());
+
+            List<String> allowedRoots = new ArrayList<>();
+            try {
+                File primary = Environment.getExternalStorageDirectory();
+                if (primary != null) allowedRoots.add(primary.getCanonicalPath());
+            } catch (Throwable ignored) {
+            }
+            allowedRoots.add("/sdcard");
+            try {
+                StorageUtils.StorageStat sd = StorageUtils.getExternalSdCardStat(this);
+                if (sd != null && sd.path != null && !sd.path.isEmpty()) {
+                    allowedRoots.add(new File(sd.path).getCanonicalPath());
+                }
+                List<StorageUtils.StorageStat> otgs = StorageUtils.getConnectedUsbOtgVolumes(this);
+                if (otgs != null) {
+                    for (StorageUtils.StorageStat otg : otgs) {
+                        if (otg != null && otg.path != null && !otg.path.isEmpty()) {
+                            allowedRoots.add(new File(otg.path).getCanonicalPath());
+                        }
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+            if (!isAllowedExternalFilePath(canonical, allowedExtOpen, forbidden, allowedRoots)) {
+                return null;
+            }
+            return canonicalFile;
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    static boolean isAllowedExternalFilePath(
+            String canonicalPath,
+            String allowedExternalOpenDir,
+            List<String> forbiddenPrefixes,
+            List<String> allowedRoots
+    ) {
+        if (canonicalPath == null || canonicalPath.trim().isEmpty()) return false;
+        String clean = stripTrailingSeparator(canonicalPath.trim());
+        if (allowedExternalOpenDir != null && !allowedExternalOpenDir.trim().isEmpty()) {
+            if (isSameOrChild(clean, stripTrailingSeparator(allowedExternalOpenDir.trim()))) {
+                return true;
+            }
+        }
+        if (forbiddenPrefixes != null) {
+            for (String prefix : forbiddenPrefixes) {
+                if (prefix != null && !prefix.trim().isEmpty()
+                        && isSameOrChild(clean, stripTrailingSeparator(prefix.trim()))) {
+                    return false;
+                }
+            }
+        }
+        if (allowedRoots != null) {
+            for (String root : allowedRoots) {
+                if (root != null && !root.trim().isEmpty()
+                        && isSameOrChild(clean, stripTrailingSeparator(root.trim()))) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static String stripTrailingSeparator(String path) {
+        String p = path;
+        while (p.length() > 1 && (p.endsWith("/") || p.endsWith("\\"))) {
+            p = p.substring(0, p.length() - 1);
+        }
+        return p;
+    }
+
+    private static boolean isSameOrChild(String path, String dir) {
+        if (path.equals(dir)) return true;
+        if ("/".equals(dir)) return path.startsWith("/");
+        return path.startsWith(dir + File.separator) || path.startsWith(dir + "/");
     }
 
     private File tryResolveMediaStoreFile(Uri uri) {
