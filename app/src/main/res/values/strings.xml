@@ -40,7 +40,7 @@
     <string name="about_link_ogenplay">בעוגן פליי</string>
     <string name="about_check_updates">בדיקת עדכונים</string>
     <string name="about_check_updates_sub">בדוק אם קיימת גירסה חדשה ועדכוני אבטחה</string>
-    <string name="about_changelog">יומן שינויים ומה חדש</string>
+    <string name="about_changelog">יומן שינויים</string>
     <string name="about_changelog_sub">כל התכונות החדשות ותיקוני הבאגים בגירסה</string>
     <string name="about_user_guide">מדריך למשתמש</string>
     <string name="about_user_guide_sub">סקירה קצרה של כלי הניהול, הנגנים והמחוות</string>
@@ -114,12 +114,17 @@
     <string name="analyzer_title">ניתוח</string>
     <string name="diagnostics_report_inapp">פתיחת הדיווח ב-GitHub בדפדפן</string>
     <string name="diagnostics_report_accountless">שיתוף דוח מוכן (ללא חשבון GitHub)</string>
+    <string name="diagnostics_report_download">שמירת דוח כקובץ במכשיר</string>
+    <string name="diagnostics_report_download_btn">הורדת קובץ דיווח</string>
+    <string name="diagnostics_report_downloaded">קובץ הדוח נשמר בתיקיית ההורדות: %1$s</string>
+    <string name="diagnostics_report_download_failed">לא ניתן לשמור את קובץ הדוח: %1$s</string>
     <string name="diagnostics_report_email">שלח באימייל</string>
     <string name="diagnostics_report_browser">פתיחה בדפדפן</string>
     <string name="diagnostics_report_copied_for_github">הדוח המלא הועתק ללוח, הדבק אותו בגוף הדיווח</string>
-    <string name="diagnostics_no_browser_copied">לא נמצא דפדפן במכשיר — הדוח הועתק ללוח</string>
+    <string name="diagnostics_no_browser_copied">לא נמצא דפדפן במכשיר — הקישור והדוח הועתקו ללוח</string>
     <string name="diagnostics_send_method_title">אופן שליחת הדיווח</string>
-    <string name="diagnostics_send_method_subtitle">בחר פתיחת דיווח ב-GitHub בדפדפן חיצוני או שיתוף/העתקה ללא חשבון:</string>
+    <string name="diagnostics_send_method_subtitle">בחר פתיחת דיווח ב-GitHub בדפדפן חיצוני, שמירה כקובץ או שיתוף:</string>
+    <string name="diagnostics_send_method_subtitle_kosher">בגירסה הכשרה ללא אינטרנט — הדוח יישמר כקובץ טקסט מסונן בתיקיית ההורדות במכשיר:</string>
 
     <!-- מדריך למשתמש קליל ומובן -->
     <string name="guide_sec1_title">1. סיור מהיר במסך הבית והתיקיות</string>
@@ -154,8 +159,8 @@
     <string name="cutter_pro_editor_btn">עורך מתקדם</string>
     <string name="cutter_no_video_selected">לא נבחר סרטון עדיין</string>
     <string name="cutter_no_audio_selected">לא נבחר קובץ אודיו עדיין</string>
-    <string name="cutter_video_hint">בחר סרטון לחיתוך מהיר או מדויק (MP4 / MTS / M2TS / TS)</string>
-    <string name="cutter_audio_hint">בחר קובץ שמע לחיתוך נקי (MP3 / M4A / AAC / WAV / OGG / FLAC)</string>
+    <string name="cutter_video_hint">בחר סרטון לחיתוך מהיר או מדויק</string>
+    <string name="cutter_audio_hint">בחר קובץ שמע לחיתוך נקי</string>
     <string name="cutter_loading_media">טוען מדיה: %1$s</string>
     <string name="cutter_copying_media">מכין עותק זמני מהיר: %1$s (%2$d%%)</string>
     <string name="cutter_selected_label">נבחר: %1$s</string>

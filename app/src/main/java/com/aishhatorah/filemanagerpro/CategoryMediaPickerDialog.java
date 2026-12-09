@@ -51,6 +51,10 @@ public final class CategoryMediaPickerDialog {
             Runnable fallbackSystemPicker
     ) {
         if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
+        if (BuildConfig.KOSHER && FileBrowserActivity.MODE_VIDEOS.equals(categoryMode)) {
+            android.widget.Toast.makeText(activity, R.string.kosher_video_blocked_msg, android.widget.Toast.LENGTH_SHORT).show();
+            return;
+        }
 
         int theme = PrefsManager.getThemeMode(activity);
         int textPrimary = ThemeHelper.getPrimaryTextColor(activity, theme);
@@ -273,10 +277,10 @@ public final class CategoryMediaPickerDialog {
             loader.execute(() -> {
                 boolean hidden = PrefsManager.isShowHidden(activity);
                 StorageUtils.CategoryIndexSnapshot snap = FileScanCache.getSnapshot(activity, hidden, false);
-                List<File> items = FileScanCache.extractCategoryFiles(snap, categoryMode);
+                List<File> items = filterOutBlockedVideos(FileScanCache.extractCategoryFiles(snap, categoryMode));
                 if (items.isEmpty()) {
                     snap = FileScanCache.refreshSingleCategory(activity, categoryMode, hidden);
-                    items = FileScanCache.extractCategoryFiles(snap, categoryMode);
+                    items = filterOutBlockedVideos(FileScanCache.extractCategoryFiles(snap, categoryMode));
                 }
                 Collections.sort(items, (a, b) -> Long.compare(b.lastModified(), a.lastModified()));
                 final List<File> finalItems = items;
@@ -296,7 +300,7 @@ public final class CategoryMediaPickerDialog {
             loader.execute(() -> {
                 boolean hidden = PrefsManager.isShowHidden(activity);
                 StorageUtils.CategoryIndexSnapshot snap = FileScanCache.refreshSingleCategory(activity, categoryMode, hidden);
-                List<File> items = FileScanCache.extractCategoryFiles(snap, categoryMode);
+                List<File> items = filterOutBlockedVideos(FileScanCache.extractCategoryFiles(snap, categoryMode));
                 Collections.sort(items, (a, b) -> Long.compare(b.lastModified(), a.lastModified()));
                 final List<File> finalItems = items;
                 activity.runOnUiThread(() -> {
@@ -312,5 +316,18 @@ public final class CategoryMediaPickerDialog {
         dialog.show();
         ThemedDialogHelper.applyResponsiveDialogWindow(activity, dialog);
         loadCategory.run();
+    }
+
+    private static List<File> filterOutBlockedVideos(List<File> raw) {
+        if (!BuildConfig.KOSHER || raw == null) {
+            return raw != null ? raw : new ArrayList<>();
+        }
+        List<File> out = new ArrayList<>(raw.size());
+        for (File f : raw) {
+            if (f != null && !MediaFormatHelper.isVideoFile(f)) {
+                out.add(f);
+            }
+        }
+        return out;
     }
 }

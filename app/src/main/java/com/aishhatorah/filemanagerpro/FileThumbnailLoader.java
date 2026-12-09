@@ -175,7 +175,9 @@ public class FileThumbnailLoader {
                         if (cacheKey.equals(targetView.getTag())) {
                             targetView.clearColorFilter();
                             targetView.setScaleType(ImageView.ScaleType.FIT_CENTER);
-                            targetView.setImageResource(R.drawable.ic_video);
+                            targetView.setImageResource(BuildConfig.KOSHER
+                                    ? R.drawable.ic_video_blocked
+                                    : R.drawable.ic_video);
                         }
                     });
                 }

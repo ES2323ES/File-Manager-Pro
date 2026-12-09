@@ -306,6 +306,10 @@ public class StorageAnalyzerActivity extends AppCompatActivity {
                 options,
                 index -> {
                     if (index == 0) {
+                        if (BuildConfig.KOSHER && MediaFormatHelper.isVideoFile(f)) {
+                            Toast.makeText(this, R.string.kosher_video_blocked_msg, Toast.LENGTH_SHORT).show();
+                            return;
+                        }
                         Intent viewer = new Intent(this, BuiltInViewerActivity.class);
                         viewer.putExtra(BuiltInViewerActivity.EXTRA_FILE_PATH, f.getAbsolutePath());
                         startActivity(viewer);

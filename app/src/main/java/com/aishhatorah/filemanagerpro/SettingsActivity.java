@@ -789,10 +789,13 @@ public class SettingsActivity extends AppCompatActivity {
             tv.setTextColor(newAccent);
         }
         for (AccordionRef ref : accordionRefs) {
+            boolean isExpanded = expandedSections.contains(ref.key);
+            ref.card.setBackground(ThemeHelper.createGlassCardBackground(
+                    this, curTheme, 18f, true, isExpanded));
             ref.badgeBg.setColor(ColorUtils.setAlphaComponent(newAccent, curDark ? 42 : 24));
             ref.badgeBg.setStroke(Math.max(1, dp(1)), ColorUtils.setAlphaComponent(newAccent, curDark ? 64 : 38));
             ref.ivIcon.setColorFilter(newAccent);
-            if (expandedSections.contains(ref.key)) {
+            if (isExpanded) {
                 ref.ivChevron.setColorFilter(newAccent);
             }
         }

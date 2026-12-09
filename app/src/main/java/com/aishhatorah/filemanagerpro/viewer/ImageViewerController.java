@@ -382,12 +382,19 @@ public class ImageViewerController {
             }
 
             String nameLow = imgFile.getName().toLowerCase(Locale.ROOT);
-            if (!BuildConfig.KOSHER && MediaFormatHelper.isVideoFile(imgFile)) {
+            if (MediaFormatHelper.isVideoFile(imgFile)) {
                 fallbackSvgWebView.setVisibility(View.GONE);
                 zoomView.setVisibility(View.VISIBLE);
                 zoomView.setImageBitmap(null);
                 btnProImageEditor.setVisibility(View.GONE);
                 btnWallpaper.setVisibility(View.GONE);
+                if (BuildConfig.KOSHER) {
+                    videoPreviewOverlay.setVisibility(View.GONE);
+                    tvVideoPreviewDur.setVisibility(View.GONE);
+                    zoomView.setImageResource(R.drawable.ic_video_blocked);
+                    Toast.makeText(activity, R.string.kosher_video_blocked_msg, Toast.LENGTH_SHORT).show();
+                    return;
+                }
                 videoPreviewOverlay.setVisibility(View.VISIBLE);
                 tvVideoPreviewDur.setVisibility(View.GONE);
 
@@ -738,33 +745,35 @@ public class ImageViewerController {
                             });
                         });
                     }));
-            drawerItems.add(GlassSideDrawerHelper.DrawerItem.action(
-                    "המרת GIF לסרטון MP4", R.drawable.ic_video_cutter, () -> {
-                        File parent = targetFile.getParentFile() != null ? targetFile.getParentFile() : activity.getFilesDir();
-                        File candidate = new File(parent, (gifStem.isEmpty() ? targetFile.getName() : gifStem) + ".mp4");
-                        resolveGifExportTarget(candidate, false, outMp4 -> {
-                            final OperationProgressHelper.Handle progress = OperationProgressHelper.show(
-                                    activity, "המרת GIF לסרטון MP4", outMp4.getName(), true);
-                            host.getExecutor().execute(() -> {
-                                try (OperationProgressHelper.ThreadScope ignored = progress.bindWorkerThread()) {
-                                    GifToolsHelper.convertGifToMp4(targetFile, outMp4,
-                                            (done, total) -> progress.updateCounts("פריים " + done, done, total, outMp4.getName()));
-                                    host.getUiHandler().post(() -> Toast.makeText(activity,
-                                            "נשמר סרטון: " + outMp4.getName(), Toast.LENGTH_LONG).show());
-                                } catch (Throwable e) {
-                                    if (OperationProgressHelper.isCancellationException(e)) {
-                                        if (outMp4.exists()) StorageUtils.deleteRecursively(outMp4);
-                                        host.getUiHandler().post(() -> Toast.makeText(activity, "ההמרה בוטלה", Toast.LENGTH_SHORT).show());
-                                    } else {
+            if (!BuildConfig.KOSHER) {
+                drawerItems.add(GlassSideDrawerHelper.DrawerItem.action(
+                        "המרת GIF לסרטון MP4", R.drawable.ic_video_cutter, () -> {
+                            File parent = targetFile.getParentFile() != null ? targetFile.getParentFile() : activity.getFilesDir();
+                            File candidate = new File(parent, (gifStem.isEmpty() ? targetFile.getName() : gifStem) + ".mp4");
+                            resolveGifExportTarget(candidate, false, outMp4 -> {
+                                final OperationProgressHelper.Handle progress = OperationProgressHelper.show(
+                                        activity, "המרת GIF לסרטון MP4", outMp4.getName(), true);
+                                host.getExecutor().execute(() -> {
+                                    try (OperationProgressHelper.ThreadScope ignored = progress.bindWorkerThread()) {
+                                        GifToolsHelper.convertGifToMp4(targetFile, outMp4,
+                                                (done, total) -> progress.updateCounts("פריים " + done, done, total, outMp4.getName()));
                                         host.getUiHandler().post(() -> Toast.makeText(activity,
-                                                "שגיאה בהמרה: " + e.getMessage(), Toast.LENGTH_LONG).show());
+                                                "נשמר סרטון: " + outMp4.getName(), Toast.LENGTH_LONG).show());
+                                    } catch (Throwable e) {
+                                        if (OperationProgressHelper.isCancellationException(e)) {
+                                            if (outMp4.exists()) StorageUtils.deleteRecursively(outMp4);
+                                            host.getUiHandler().post(() -> Toast.makeText(activity, "ההמרה בוטלה", Toast.LENGTH_SHORT).show());
+                                        } else {
+                                            host.getUiHandler().post(() -> Toast.makeText(activity,
+                                                    "שגיאה בהמרה: " + e.getMessage(), Toast.LENGTH_LONG).show());
+                                        }
+                                    } finally {
+                                        progress.finish();
                                     }
-                                } finally {
-                                    progress.finish();
-                                }
+                                });
                             });
-                        });
-                    }));
+                        }));
+            }
         } else if (!isSvg && !isVideo) {
             drawerItems.add(GlassSideDrawerHelper.DrawerItem.action(
                     "צור GIF מתמונות התיקייה", R.drawable.ic_images, () -> {

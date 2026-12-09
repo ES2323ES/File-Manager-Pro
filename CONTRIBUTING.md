@@ -15,9 +15,9 @@
    ```
 5. **בדיקות מקומיות חובה לפני Pull Request:**
    ```bash
-   gradle testDebugUnitTest testReleaseUnitTest lintRelease assembleRelease --no-daemon
+   ./gradlew testRegularDebugUnitTest testKosherDebugUnitTest lintRegularRelease lintKosherRelease assembleRegularRelease assembleKosherRelease --no-daemon
    ```
-   וודאו שקובץ ה-Release APK אינו חורג מ-**15 MB**.
+   וודאו שכל קובץ Release APK מפוצל ארכיטקטורה אינו חורג מ-**40 MB**.
 
 ---
 
