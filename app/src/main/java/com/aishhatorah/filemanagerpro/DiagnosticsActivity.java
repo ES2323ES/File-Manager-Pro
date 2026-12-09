@@ -4,6 +4,7 @@ import android.app.Dialog;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.ClipboardManager;
+import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Color;
@@ -11,8 +12,10 @@ import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.media.MediaScannerConnection;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
+import android.provider.MediaStore;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
@@ -32,6 +35,7 @@ import androidx.core.graphics.ColorUtils;
 
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.OutputStream;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
@@ -478,14 +482,21 @@ public class DiagnosticsActivity extends AppCompatActivity {
         btnCancel.setLayoutParams(cancelLp);
         footer.addView(btnCancel);
 
-        Button btnSend = ThemedDialogHelper.createThemedButton(this, "שלח", theme, true, false);
+        Button btnSend = ThemedDialogHelper.createThemedButton(
+                this,
+                BuildConfig.KOSHER ? getString(R.string.diagnostics_report_download_btn) : "שלח",
+                theme,
+                true,
+                false);
         LinearLayout.LayoutParams sendLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         btnSend.setLayoutParams(sendLp);
         footer.addView(btnSend);
 
         Dialog dialog = DialogScaffold.create(this)
-                .setTitle(BuildConfig.KOSHER ? "ייצוא ושיתוף דיווח" : "שליחת דיווח תקלה")
-                .setSubtitle("פרטים אישיים (מיילים, נתיבים וטוקנים) מוסרים אוטומטית לשמירה על פרטיותך.")
+                .setTitle(BuildConfig.KOSHER ? getString(R.string.diagnostics_report_download_btn) : "שליחת דיווח תקלה")
+                .setSubtitle(BuildConfig.KOSHER
+                        ? getString(R.string.diagnostics_send_method_subtitle_kosher)
+                        : "פרטים אישיים (מיילים, נתיבים וטוקנים) מוסרים אוטומטית לשמירה על פרטיותך.")
                 .setNavMode(DialogScaffold.HeaderNavMode.CLOSE)
                 .setBody(outer)
                 .setFooter(footer)
@@ -520,24 +531,8 @@ public class DiagnosticsActivity extends AppCompatActivity {
                     + (safeLog.length() > 0 ? "\n\n### Redacted Recent Logs\n```\n" + safeLog + "```" : "");
 
             if (BuildConfig.KOSHER) {
-                ThemedDialogHelper.showThemedMenu(
-                        this,
-                        btnSend,
-                        getString(R.string.diagnostics_send_method_title),
-                        getString(R.string.diagnostics_send_method_subtitle_kosher),
-                        Arrays.asList(
-                                getString(R.string.diagnostics_report_download),
-                                getString(R.string.diagnostics_report_accountless)
-                        ),
-                        choice -> {
-                            dialog.dismiss();
-                            if (choice == 0) {
-                                saveReportToDownloads(fullTitle, issueBody);
-                            } else {
-                                openAccountlessShareDialog(fullTitle, issueBody);
-                            }
-                        }
-                );
+                dialog.dismiss();
+                saveReportToDownloads(fullTitle, issueBody);
             } else {
                 ThemedDialogHelper.showThemedMenu(
                         this,
@@ -582,39 +577,79 @@ public class DiagnosticsActivity extends AppCompatActivity {
 
     private void saveReportToDownloads(String fullTitle, String issueBody) {
         String content = AppLogger.sanitizeForExport("# " + fullTitle + "\n\n" + issueBody);
+        final byte[] payload = content.getBytes(StandardCharsets.UTF_8);
         bgExecutor.execute(() -> {
+            String stamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date());
+            String fileName = "FileManagerPro_Report_" + stamp + ".txt";
             try {
                 File dlDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
-                if (!dlDir.exists()) dlDir.mkdirs();
-                String stamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date());
-                File outFile = new File(dlDir, "FileManagerPro_Report_" + stamp + ".txt");
-                try (FileOutputStream fos = new FileOutputStream(outFile, false)) {
-                    fos.write(content.getBytes(StandardCharsets.UTF_8));
+                if (dlDir != null) {
+                    if (!dlDir.exists()) dlDir.mkdirs();
+                    File outFile = new File(dlDir, fileName);
+                    try (FileOutputStream fos = new FileOutputStream(outFile, false)) {
+                        fos.write(payload);
+                        fos.flush();
+                        try { fos.getFD().sync(); } catch (Throwable ignoredSync) {}
+                    }
+                    try {
+                        MediaScannerConnection.scanFile(
+                                getApplicationContext(),
+                                new String[]{outFile.getAbsolutePath()},
+                                new String[]{"text/plain"},
+                                null);
+                    } catch (Throwable ignored) {
+                    }
+                    try {
+                        FileIndexDatabase.getInstance(getApplicationContext()).upsertFile(outFile);
+                        FileScanCache.onFileAdded(getApplicationContext(), outFile);
+                    } catch (Throwable ignored) {
+                    }
+                    notifyReportSaved(outFile.getName());
+                    return;
+                }
+            } catch (Throwable directEx) {
+                AppLogger.warn(this, "Diagnostics", "Direct Downloads write fallback: " + directEx.getMessage());
+            }
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                Uri insertedUri = null;
+                try {
+                    ContentValues values = new ContentValues();
+                    values.put(MediaStore.Downloads.DISPLAY_NAME, fileName);
+                    values.put(MediaStore.Downloads.MIME_TYPE, "text/plain");
+                    values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
+                    values.put(MediaStore.Downloads.IS_PENDING, 1);
+                    insertedUri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+                    if (insertedUri != null) {
+                        try (OutputStream os = getContentResolver().openOutputStream(insertedUri)) {
+                            if (os == null) throw new IllegalStateException("Null MediaStore output stream");
+                            os.write(payload);
+                            os.flush();
+                        }
+                        ContentValues done = new ContentValues();
+                        done.put(MediaStore.Downloads.IS_PENDING, 0);
+                        getContentResolver().update(insertedUri, done, null, null);
+                        notifyReportSaved(fileName);
+                        return;
+                    }
+                } catch (Throwable mediaEx) {
+                    if (insertedUri != null) {
+                        try { getContentResolver().delete(insertedUri, null, null); } catch (Throwable ignoredDel) {}
+                    }
+                    AppLogger.warn(this, "Diagnostics", "MediaStore Downloads write failed: " + mediaEx.getMessage());
+                }
+            }
+
+            try {
+                File appDlDir = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
+                if (appDlDir == null) appDlDir = new File(getFilesDir(), "reports");
+                if (!appDlDir.exists()) appDlDir.mkdirs();
+                File fallbackFile = new File(appDlDir, fileName);
+                try (FileOutputStream fos = new FileOutputStream(fallbackFile, false)) {
+                    fos.write(payload);
                     fos.flush();
-                    fos.getFD().sync();
                 }
-                try {
-                    MediaScannerConnection.scanFile(
-                            getApplicationContext(),
-                            new String[]{outFile.getAbsolutePath()},
-                            new String[]{"text/plain"},
-                            null);
-                } catch (Throwable ignored) {
-                }
-                try {
-                    FileIndexDatabase.getInstance(getApplicationContext()).upsertFile(outFile);
-                    FileScanCache.onFileAdded(getApplicationContext(), outFile);
-                } catch (Throwable ignored) {
-                }
-                runOnUiThread(() -> {
-                    if (isFinishing() || isDestroyed()) return;
-                    Toast.makeText(
-                            this,
-                            ThemeHelper.formatBidiRtlText(
-                                    getString(R.string.diagnostics_report_downloaded, outFile.getName())),
-                            Toast.LENGTH_LONG
-                    ).show();
-                });
+                notifyReportSaved(fallbackFile.getName());
             } catch (Throwable ex) {
                 AppLogger.warn(this, "Diagnostics", "saveReportToDownloads failed: " + ex.getMessage());
                 runOnUiThread(() -> {
@@ -627,6 +662,18 @@ public class DiagnosticsActivity extends AppCompatActivity {
                     ).show();
                 });
             }
+        });
+    }
+
+    private void notifyReportSaved(String savedName) {
+        runOnUiThread(() -> {
+            if (isFinishing() || isDestroyed()) return;
+            Toast.makeText(
+                    this,
+                    ThemeHelper.formatBidiRtlText(
+                            getString(R.string.diagnostics_report_downloaded, savedName)),
+                    Toast.LENGTH_LONG
+            ).show();
         });
     }
 

@@ -1235,21 +1235,41 @@ public class FileBrowserActivity extends AppCompatActivity {
         hostFrame.addView(rightFastScrollContainer,
                 new FrameLayout.LayoutParams(dp(48), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.RIGHT));
 
+        final float[] dragThumbOffsetY = {0f};
         rightFastScrollContainer.setOnTouchListener((v, event) -> {
             int count = showingInstalledAppsTab ? displayedInstalledApps.size() : displayedFiles.size();
             if (count == 0 || recyclerView == null) return false;
             int action = event.getActionMasked();
-            if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_MOVE) {
+            int topPad = rightFastScrollContainer.getPaddingTop();
+            int botPad = rightFastScrollContainer.getPaddingBottom();
+            int thumbH = rightFastScrollThumb.getHeight() > 0 ? rightFastScrollThumb.getHeight() : dp(48);
+            int trackH = Math.max(1, rightFastScrollContainer.getHeight() - topPad - botPad - thumbH);
+
+            if (action == MotionEvent.ACTION_DOWN) {
+                if (rightFastScrollContainer.getVisibility() != View.VISIBLE) {
+                    return false;
+                }
+                float thumbTop = rightFastScrollThumb.getTop() + rightFastScrollThumb.getTranslationY();
+                float thumbBottom = thumbTop + thumbH;
+                float thumbLeft = rightFastScrollThumb.getLeft();
+                float touchX = event.getX();
+                float touchY = event.getY();
+                boolean hitThumbY = touchY >= (thumbTop - dp(8)) && touchY <= (thumbBottom + dp(8));
+                boolean hitThumbX = touchX >= (thumbLeft - dp(12)) && touchX <= rightFastScrollContainer.getWidth();
+                if (!hitThumbX || !hitThumbY) {
+                    return false;
+                }
                 isDraggingFastScroll = true;
+                dragThumbOffsetY[0] = Math.max(0f, Math.min(thumbH, touchY - thumbTop));
                 fastScrollHideHandler.removeCallbacks(hideFastScrollRunnable);
-                rightFastScrollContainer.setVisibility(View.VISIBLE);
                 if (v.getParent() != null) v.getParent().requestDisallowInterceptTouchEvent(true);
                 rightFastScrollThumb.setScaleX(1.25f);
-                int topPad = rightFastScrollContainer.getPaddingTop();
-                int botPad = rightFastScrollContainer.getPaddingBottom();
-                int thumbH = rightFastScrollThumb.getHeight() > 0 ? rightFastScrollThumb.getHeight() : dp(48);
-                int trackH = Math.max(1, rightFastScrollContainer.getHeight() - topPad - botPad - thumbH);
-                float clampedY = Math.max(0f, Math.min(trackH, event.getY() - topPad - (thumbH * 0.5f)));
+                return true;
+            } else if (action == MotionEvent.ACTION_MOVE) {
+                if (!isDraggingFastScroll) return false;
+                fastScrollHideHandler.removeCallbacks(hideFastScrollRunnable);
+                if (v.getParent() != null) v.getParent().requestDisallowInterceptTouchEvent(true);
+                float clampedY = Math.max(0f, Math.min(trackH, event.getY() - topPad - dragThumbOffsetY[0]));
                 float fraction = clampedY / (float) trackH;
                 rightFastScrollThumb.setTranslationY(clampedY);
 
@@ -1262,6 +1282,7 @@ public class FileBrowserActivity extends AppCompatActivity {
                 }
                 return true;
             } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                if (!isDraggingFastScroll) return false;
                 isDraggingFastScroll = false;
                 rightFastScrollThumb.setScaleX(1.0f);
                 updateRightFastScrollerThumbOnly();
@@ -3249,6 +3270,10 @@ public class FileBrowserActivity extends AppCompatActivity {
                             FileOpenWithHelper.showOpenAsDialog(this, file);
                             break;
                         case "עורך וידאו והפחתת משקל": {
+                            if (BuildConfig.KOSHER) {
+                                Toast.makeText(this, getString(R.string.kosher_video_blocked_msg), Toast.LENGTH_SHORT).show();
+                                break;
+                            }
                             Intent vei = new Intent(this, ProVideoEditorActivity.class);
                             vei.putExtra(ProVideoEditorActivity.EXTRA_VIDEO_PATH, file.getAbsolutePath());
                             startActivity(vei);

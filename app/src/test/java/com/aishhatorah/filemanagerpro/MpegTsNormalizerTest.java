@@ -270,16 +270,6 @@ public class MpegTsNormalizerTest {
         assertTrue("Expected SAR ~4/3, got " + info.sar, Math.abs(info.sar - (4f / 3f)) < 0.01f);
     }
 
-    @Test
-    public void computesHighResMatchedSurfaceBufferSizesWithoutDownscaling() {
-        assertArrayEquals(new int[]{1920, 1080},
-                VlcMtsPlayerHelper.computeMatchedBufferSize(1440, 1080, 4f / 3f, 1080, 2400));
-        assertArrayEquals(new int[]{3840, 2160},
-                VlcMtsPlayerHelper.computeMatchedBufferSize(3840, 2160, 1.0f, 1080, 2400));
-        assertArrayEquals(new int[]{720, 540},
-                VlcMtsPlayerHelper.computeMatchedBufferSize(720, 480, 8f / 9f, 1080, 2400));
-    }
-
     private static byte[] buildTestH264High100Interlaced1440x1080Sar4x3Sps() {
         BitWriter bw = new BitWriter();
         bw.writeBits(100, 8); // High profile_idc

@@ -92,7 +92,7 @@ jobs:
           done
           echo "Kosher manifest permission verification PASSED ($KOSHER_MANIFEST)"
 
-      - name: Prepare Release Artifacts (Regular + Kosher APKs, Source Zip & SHA256SUMS)
+      - name: Prepare Release Artifacts (Regular + Kosher APKs & SHA256SUMS)
         id: artifacts
         env:
           VERSION_NAME: ${{ steps.app_ver.outputs.version }}
@@ -128,20 +128,16 @@ jobs:
           KOSHER32_SIZE_MB=$(awk "BEGIN {printf \"%.2f\", $KOSHER32_SIZE_BYTES / 1048576}")
 
           VERSIONED_APK="File-Manager-Pro-v${VERSION_NAME}.apk"
-          CANONICAL_APK="File-Manager-Pro.apk"
           ARM32_APK="File-Manager-Pro-v${VERSION_NAME}-armeabi-v7a.apk"
           KOSHER_VERSIONED_APK="File-Manager-Pro-v${VERSION_NAME}-kosher.apk"
           KOSHER_ARM32_APK="File-Manager-Pro-v${VERSION_NAME}-kosher-armeabi-v7a.apk"
-          SOURCE_ZIP="File-Manager-Pro-v${VERSION_NAME}-Source.zip"
 
           cp "$APK_ARM64" "dist-artifacts/${VERSIONED_APK}"
-          cp "$APK_ARM64" "dist-artifacts/${CANONICAL_APK}"
           cp "$APK_ARM32" "dist-artifacts/${ARM32_APK}"
           cp "$KOSHER_ARM64" "dist-artifacts/${KOSHER_VERSIONED_APK}"
           cp "$KOSHER_ARM32" "dist-artifacts/${KOSHER_ARM32_APK}"
-          git archive --format=zip --prefix="File-Manager-Pro-v${VERSION_NAME}/" -o "dist-artifacts/${SOURCE_ZIP}" HEAD
 
-          (cd dist-artifacts && sha256sum "${CANONICAL_APK}" "${VERSIONED_APK}" "${ARM32_APK}" "${KOSHER_VERSIONED_APK}" "${KOSHER_ARM32_APK}" > SHA256SUMS)
+          (cd dist-artifacts && sha256sum "${VERSIONED_APK}" "${ARM32_APK}" "${KOSHER_VERSIONED_APK}" "${KOSHER_ARM32_APK}" > SHA256SUMS)
           APK_SHA=$(sha256sum "dist-artifacts/${VERSIONED_APK}" | awk '{print $1}')
           ARM32_SHA=$(sha256sum "dist-artifacts/${ARM32_APK}" | awk '{print $1}')
           KOSHER64_SHA=$(sha256sum "dist-artifacts/${KOSHER_VERSIONED_APK}" | awk '{print $1}')
@@ -201,19 +197,17 @@ jobs:
             echo "- גרסה: \`${VERSION_NAME}\` (VersionCode: ${VERSION_CODE}, תגית: \`${TAG}\`)"
             echo "- מהדורה רגילה \`arm64-v8a\` (64-ביט, כולל LibVLC מלא): ${SIZE_MB} MB"
             echo "- מהדורה רגילה \`armeabi-v7a\` (32-ביט, כולל LibVLC מלא): ${ARM32_SIZE_MB} MB"
-            echo "- מהדורה כשרה \`arm64-v8a\` (64-ביט, ללא רשת ווידאו): ${KOSHER64_SIZE_MB} MB"
-            echo "- מהדורה כשרה \`armeabi-v7a\` (32-ביט, ללא רשת ווידאו): ${KOSHER32_SIZE_MB} MB"
+            echo "- מהדורה כשרה \`arm64-v8a\` (64-ביט, ללא רשת וללא ספריות וידאו): ${KOSHER64_SIZE_MB} MB"
+            echo "- מהדורה כשרה \`armeabi-v7a\` (32-ביט, ללא רשת וללא ספריות וידאו): ${KOSHER32_SIZE_MB} MB"
             echo "- SHA-256 רגילה (arm64-v8a): \`${APK_SHA}\`"
             echo "- SHA-256 רגילה (armeabi-v7a): \`${ARM32_SHA}\`"
             echo "- SHA-256 כשרה (arm64-v8a): \`${KOSHER64_SHA}\`"
             echo "- SHA-256 כשרה (armeabi-v7a): \`${KOSHER32_SHA}\`"
             echo "- [הורדת מהדורה רגילה arm64-v8a (v${VERSION_NAME})](https://github.com/${REPO}/releases/download/${TAG}/File-Manager-Pro-v${VERSION_NAME}.apk)"
-            echo "- [הורדת קובץ התקנה קבוע רגיל (arm64-v8a)](https://github.com/${REPO}/releases/download/${TAG}/File-Manager-Pro.apk)"
             echo "- [הורדת מהדורה רגילה 32-ביט (armeabi-v7a)](https://github.com/${REPO}/releases/download/${TAG}/File-Manager-Pro-v${VERSION_NAME}-armeabi-v7a.apk)"
             echo "- [הורדת מהדורה כשרה arm64-v8a (v${VERSION_NAME})](https://github.com/${REPO}/releases/download/${TAG}/File-Manager-Pro-v${VERSION_NAME}-kosher.apk)"
             echo "- [הורדת מהדורה כשרה 32-ביט (armeabi-v7a)](https://github.com/${REPO}/releases/download/${TAG}/File-Manager-Pro-v${VERSION_NAME}-kosher-armeabi-v7a.apk)"
             echo "- [הורדת קובץ אימות SHA256SUMS](https://github.com/${REPO}/releases/download/${TAG}/SHA256SUMS)"
-            echo "- [הורדת קוד מקור](https://github.com/${REPO}/releases/download/${TAG}/File-Manager-Pro-v${VERSION_NAME}-Source.zip)"
           } >> release-notes.md
 
       - name: Publish GitHub Release (${{ steps.calc_tag.outputs.tag }})
@@ -237,22 +231,18 @@ jobs:
               --draft=false \
               --prerelease=false
             gh release upload "$TAG" \
-              "dist-artifacts/File-Manager-Pro.apk" \
               "dist-artifacts/File-Manager-Pro-v${VERSION_NAME}.apk" \
               "dist-artifacts/File-Manager-Pro-v${VERSION_NAME}-armeabi-v7a.apk" \
               "dist-artifacts/File-Manager-Pro-v${VERSION_NAME}-kosher.apk" \
               "dist-artifacts/File-Manager-Pro-v${VERSION_NAME}-kosher-armeabi-v7a.apk" \
-              "dist-artifacts/File-Manager-Pro-v${VERSION_NAME}-Source.zip" \
               "dist-artifacts/SHA256SUMS" \
               --clobber
           else
             gh release create "$TAG" \
-              "dist-artifacts/File-Manager-Pro.apk" \
               "dist-artifacts/File-Manager-Pro-v${VERSION_NAME}.apk" \
               "dist-artifacts/File-Manager-Pro-v${VERSION_NAME}-armeabi-v7a.apk" \
               "dist-artifacts/File-Manager-Pro-v${VERSION_NAME}-kosher.apk" \
               "dist-artifacts/File-Manager-Pro-v${VERSION_NAME}-kosher-armeabi-v7a.apk" \
-              "dist-artifacts/File-Manager-Pro-v${VERSION_NAME}-Source.zip" \
               "dist-artifacts/SHA256SUMS" \
               --target "$GITHUB_SHA" \
               --title "File Manager Pro v${VERSION_NAME} (${TAG})" \
