@@ -329,6 +329,10 @@ public class ShareReceiverActivity extends AppCompatActivity {
      */
     public static String sanitizeSharedFileName(String rawName, String mimeType, String fallbackBase) {
         String s = rawName != null ? rawName : "";
+        int lastSlash = Math.max(s.lastIndexOf('/'), s.lastIndexOf('\\'));
+        if (lastSlash >= 0) {
+            s = s.substring(lastSlash + 1);
+        }
         StringBuilder cleaned = new StringBuilder(s.length());
         for (int i = 0; i < s.length(); i++) {
             char ch = s.charAt(i);
@@ -344,12 +348,8 @@ public class ShareReceiverActivity extends AppCompatActivity {
         while (name.contains("..")) {
             name = name.replace("..", "_");
         }
-        while (name.startsWith(".") || name.startsWith("_") && name.length() > 1 && name.charAt(1) == '.') {
-            if (name.startsWith(".")) {
-                name = name.substring(1).trim();
-            } else {
-                break;
-            }
+        while (name.startsWith(".")) {
+            name = name.substring(1).trim();
         }
         while (name.endsWith(".")) {
             name = name.substring(0, name.length() - 1).trim();
@@ -373,15 +373,11 @@ public class ShareReceiverActivity extends AppCompatActivity {
         if (dotIdx > 0 && dotIdx < name.length() - 1) {
             ext = name.substring(dotIdx);
         } else if (mimeType != null && !mimeType.trim().isEmpty() && !"*/*".equals(mimeType.trim())) {
-            try {
-                String guessed = MimeTypeMap.getSingleton().getExtensionFromMimeType(
-                        mimeType.trim().toLowerCase(Locale.ROOT));
-                if (guessed != null && !guessed.trim().isEmpty()) {
-                    ext = "." + guessed.trim().toLowerCase(Locale.ROOT);
-                    name = name + ext;
-                    dotIdx = name.lastIndexOf('.');
-                }
-            } catch (Throwable ignored) {
+            String guessed = resolveExtensionFromMime(mimeType.trim().toLowerCase(Locale.ROOT));
+            if (guessed != null && !guessed.isEmpty()) {
+                ext = "." + guessed;
+                name = name + ext;
+                dotIdx = name.lastIndexOf('.');
             }
         }
 
@@ -394,5 +390,45 @@ public class ShareReceiverActivity extends AppCompatActivity {
             }
         }
         return name;
+    }
+
+    private static String resolveExtensionFromMime(String mimeLower) {
+        if (mimeLower == null || mimeLower.isEmpty()) return null;
+        try {
+            MimeTypeMap map = MimeTypeMap.getSingleton();
+            if (map != null) {
+                String guessed = map.getExtensionFromMimeType(mimeLower);
+                if (guessed != null && !guessed.trim().isEmpty()) {
+                    return guessed.trim().toLowerCase(Locale.ROOT);
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        switch (mimeLower) {
+            case "image/jpeg":
+            case "image/jpg":
+                return "jpg";
+            case "image/png":
+                return "png";
+            case "image/webp":
+                return "webp";
+            case "image/gif":
+                return "gif";
+            case "application/pdf":
+                return "pdf";
+            case "audio/mpeg":
+                return "mp3";
+            case "audio/mp4":
+            case "audio/aac":
+                return "m4a";
+            case "video/mp4":
+                return "mp4";
+            case "text/plain":
+                return "txt";
+            case "application/zip":
+                return "zip";
+            default:
+                return null;
+        }
     }
 }
