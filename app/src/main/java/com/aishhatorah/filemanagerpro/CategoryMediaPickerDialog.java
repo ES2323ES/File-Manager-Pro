@@ -72,10 +72,11 @@ public final class CategoryMediaPickerDialog {
         headerRow.setGravity(Gravity.CENTER_VERTICAL);
 
         TextView tvTitle = new TextView(activity);
-        tvTitle.setText(title);
+        tvTitle.setText(ThemeHelper.formatBidiRtlText(title));
         tvTitle.setTextColor(textPrimary);
         tvTitle.setTextSize(ThemeHelper.spScaled(activity, 16f));
         tvTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        ThemeHelper.applySmartRtlText(tvTitle);
         headerRow.addView(tvTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         ImageButton btnRefresh = ThemeHelper.createBorderlessSvgButton(
@@ -215,10 +216,12 @@ public final class CategoryMediaPickerDialog {
                 }
 
                 File f = filtered.get(position);
-                tvName.setText(f.getName());
+                tvName.setText(ThemeHelper.formatBidiRtlText(f.getName()));
+                ThemeHelper.applySmartRtlText(tvName);
                 File p = f.getParentFile();
                 String folder = p != null ? p.getName() : "";
-                tvMeta.setText(folder + "  •  " + StorageUtils.formatSize(f.length()));
+                tvMeta.setText(ThemeHelper.formatBidiRtlText(folder + "  •  " + StorageUtils.formatSize(f.length())));
+                ThemeHelper.applySmartRtlText(tvMeta);
                 return row;
             }
         };

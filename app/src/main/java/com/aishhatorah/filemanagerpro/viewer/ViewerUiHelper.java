@@ -353,6 +353,11 @@ public final class ViewerUiHelper {
 
     public static void showSpeedPickerDialog(AppCompatActivity activity, View anchor, String title,
                                              float current, SpeedSelectedCallback cb) {
+        showSpeedPickerDialog(activity, anchor, title, current, cb, null);
+    }
+
+    public static void showSpeedPickerDialog(AppCompatActivity activity, View anchor, String title,
+                                             float current, SpeedSelectedCallback cb, Runnable onDismiss) {
         final float[] values = {0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f};
         List<GlassAnchoredPopoverHelper.OptionItem> items = new ArrayList<>();
         for (float v : values) {
@@ -367,7 +372,7 @@ public final class ViewerUiHelper {
                     () -> cb.onSpeedChosen(v)
             ));
         }
-        GlassAnchoredPopoverHelper.showMenu(activity, anchor, title, null, items, false);
+        GlassAnchoredPopoverHelper.showMenu(activity, anchor, title, null, items, false, onDismiss);
     }
 
     public static DecodedPhoto decodeUltraClearPhoto(File file) {
@@ -450,8 +455,7 @@ public final class ViewerUiHelper {
     }
 
     public static String formatClock(int ms) {
-        int sec = Math.max(0, ms / 1000);
-        return String.format(Locale.US, "%02d:%02d", sec / 60, sec % 60);
+        return com.aishhatorah.filemanagerpro.MediaTrimPlanner.formatPlaybackTime(ms);
     }
 
     public static int resolveRepeatIcon(int mode) {

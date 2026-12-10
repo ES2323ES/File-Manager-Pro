@@ -39,6 +39,7 @@ jobs:
           python3 scripts/changelog_tool.py --validate
           python3 scripts/changelog_tool.py --generate-assets
           python3 scripts/check_i18n_and_repo.py
+          bash scripts/test_should_release.sh
 
       - name: Accept Android SDK Licenses
         run: |

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">File Manager Pro</string>
-    <string name="app_version_display">0.3.9 רשמית</string>
+    <string name="app_version_display">0.4.0 רשמית</string>
     <string name="btn_about">אודות</string>
     <string name="btn_settings">הגדרות</string>
     <string name="btn_back">חזרה</string>
@@ -121,19 +121,23 @@
     <string name="diagnostics_send_method_title">אופן שליחת הדיווח</string>
     <string name="diagnostics_send_method_subtitle">בחר פתיחת דיווח ב-GitHub בדפדפן חיצוני או שיתוף/העתקה ללא חשבון:</string>
 
-    <!-- מדריך למשתמש קליל ומובן -->
-    <string name="guide_sec1_title">1. סיור מהיר במסך הבית והתיקיות</string>
-    <string name="guide_sec1_body">• לחצו על כל קטגוריה במסך הבית כדי לפתוח תמונות, סרטונים, מוזיקה, מסמכים או קבצים חדשים.\n• לחיצה על שורת הנתיב למעלה מחזירה אתכם במהירות לכל תיקייה קודמת.\n• חיפוש בתוך תיקייה או קטגוריה סורק רק את הפריטים שנמצאים באותו מקום.\n• בעת חיבור דיסק אונקי (USB OTG) או כרטיס זיכרון SD, תופיע כרטיסייה מתאימה; לחיצה ארוכה עליה מאפשרת להוציא את הכונן בבטחה.</string>
-    <string name="guide_sec2_title">2. בחירה מרובה, העתקה, חילוץ ודחיסה</string>
-    <string name="guide_sec2_body">• לחיצה ארוכה על קובץ או החלקה לצד פותחת בחירה מרובה עם פעולות העתקה, העברה, דחיסה, שיתוף ומחיקה.\n• בהעתקה, בחילוץ ארכיון (ZIP / RAR / 7Z) וביצירת או פירוק GIF — אם קובץ או תיקייה כבר קיימים, תוכלו לבחור אם להחליף או לשמור בשם חדש.\n• בעת חילוץ ארכיון ניתן לבחור \'חלץ כאן\' או לבחור כל תיקיית יעד רצויה במכשיר.</string>
-    <string name="guide_sec3_title">3. צפייה בתמונות, סרטונים, מסמכים ואנשי קשר</string>
-    <string name="guide_sec3_body">• בתיקיות עם תמונות וסרטונים יחד, ניתן לדפדף ברצף בין התמונות והסרטונים ולפתוח כל סרטון בלחיצת הפעלה.\n• במציג PDF, תמונות ווידאו — נגיעה אחת במרכז המסך מסתירה ומחזירה את הסרגלים.\n• ניתן לפתוח, לערוך ולסנכרן קבצי גיבוי אנשי קשר (.vcf), להציג קוד וטקסט בצביעת תחביר, לצפות בגופנים ולדגום צבע ותצוגה מקדימה של SVG.</string>
-    <string name="guide_sec4_title">4. נגן המוזיקה וחותכי הווידאו והאודיו</string>
-    <string name="guide_sec4_body">• בנגן המוזיקה מחכים לכם אקולייזר מדויק, טיימר שינה עם בחירת זמן מותאמת אישית ומד ספירה לאחור, ובועה צפה בתחתית שניתן להחליק כלפי מעלה.\n• כלי \'חותך וידאו\' ו\'חותך אודיו\' מאפשרים לבחור קטע רצוי על גבי פס הזמן, לשמור עותק נקי או לשתף מיידית.\n• עורך התמונות כולל חיתוך חופשי בעזרת הזזת פינות וצידי התמונה, סיבוב ופילטרים.</string>
-    <string name="guide_sec5_title">5. אפליקציות, גיבוי, התאמה אישית ואבחון</string>
-    <string name="guide_sec5_body">• בלשונית האפליקציות ניתן לגבות אפליקציות מותקנות (כולל חבילות מפוצלות ל-.apks), ולצפות בתג המראה אם הגיבוי מעודכן.\n• בהגדרות אפשר לבחור ערכת נושא, צבע דגש, רקע מותאם, גודל תצוגה וסידור הקטגוריות במסך הבית.\n• בכל פעולה ארוכה ניתן להסתיר את חלון ההתקדמות ולפתוח אותו מחדש מההתראה או לבטל בכל רגע.</string>
-    <string name="guide_sec6_title">6. פרטיות ורשיון שימוש</string>
-    <string name="guide_sec6_body">• האפליקציה פועלת באופן לא מקוון לחלוטין על המכשיר, ומתחברת רק ל-GitHub כאשר תבחרו לבדוק עדכונים או לשלוח דיווח תקלה.\n• האפליקציה מיועדת לשימוש אישי ופרטי בלבד. כל שימוש מסחרי דורש אישור מראש ובכתב מהמפתח (@אש התורה), כמפורט במסך רשיון השימוש.</string>
+    <!-- מדריך למשתמש משודרג ומותאם גרסה -->
+    <string name="guide_sec1_title">1. ניווט, אחסון, USB OTG וחיפוש מיידי</string>
+    <string name="guide_sec1_body">• דפדוף באחסון הפנימי, בכרטיס ה-SD החיצוני ובכונני USB OTG מחוברים עם זיהוי חי בזמן אמת.\n• בעת חיבור כונן USB, ניתן לבחור בפתיחה מהתראת המערכת (ובחירת האפליקציה כברירת מחדל בחלון המערכת). לחיצה ארוכה על כרטיסייה מאפשרת הוצאה בטוחה.\n• חיפוש מיידי מציג תחילה תיקיות תואמות ומתחתן קבצים תואמים מכל המקומות הרלוונטיים, עם שמירת חיפושים אחרונים ומיקום הגלילה בכל תיקייה.\n• סל המיחזור מאפשר שחזור או מחיקה סופית, ומנתח האחסון סורק קבצים גדולים ותיקיות כבדות לצד התרעת 96% תפוסה.</string>
+    <string name="guide_sec2_title">2. בחירה מרובה, התנגשויות, שיתוף והעלאה</string>
+    <string name="guide_sec2_body">• לחיצה ארוכה על קובץ מפעילה בחירה מרובה עם העתקה, העברה, שינוי שם קבוצתי, דחיסה ושיתוף, ודיאלוג התנגשות מאוחד (החלף / שנה שם / דלג / החל על הכל).\n• קבלת קבצים משיתוף: ניתן לשתף קובץ אחד או מספר קבצים מאפליקציות אחרות אל File Manager Pro, לבחור תיקיית יעד ולהעתיק ברקע בבטחה.\n• מקור קבצים בבוחר המערכת: בחלונות העלאה או שליחה של אפליקציות אחרות ניתן לבחור ב-File Manager Pro כספק מסמכים לקריאה בלבד ולבחור קבצים בודדים (כדי לאפשר גישה זו נדרשת הרשאת גישה לקבצים).</string>
+    <string name="guide_sec3_title">3. נגן שמע, מצב קריוקי וחותך אודיו</string>
+    <string name="guide_sec3_body">• נגן המוזיקה מנגן ברקע עם התראת מדיה ובועה צפה חכמה הנצבעת לפי עטיפת השיר ומגיבה להחלקה וניווט מהיר.\n• מצב קריוקי: כפתור ייעודי בשורה התחתונה של מסך האודיו משתיק בזמן אמת את קול הזמר (בערוצי סטריאו) כדי שתשמעו את המנגינה בלבד.\n• כולל אקולייזר מובנה עם מצב כבוי אמיתי (True Bypass), טיימר שינה עם ספירה לאחור, מהירות ניגון וחותך אודיו ויזואלי על בסיס גל-קול.</string>
+    <string name="guide_sec4_title">4. תמונות, כלי GIF משודרגים ועורך תמונות</string>
+    <string name="guide_sec4_body">• צפייה בתמונות בהגדלה, הצגת SVG, עורך תמונות מתקדם (חיתוך חופשי, סיבוב ופילטרים) וקביעת טפט.\n• יצירת GIF מסדרת תמונות עם חלון הגדרות מלא: FPS, רוחב פלט (מקורי או מוקטן), כמות צבעים (256 / 128 / 64), דיתרינג, חזרות והערכת גודל.\n• פירוק GIF לתמונות בפורמט PNG / JPEG / WebP עם שמירה על גודל מקורי, בחירת כל הפריימים, כל N פריימים, טווח או פיזור שווה אל תיקייה ממוספרת (name_001).</string>
+    <string name="guide_sec5_title">5. נגן וידאו, עורך וידאו ו-GIF מווידאו</string>
+    <string name="guide_sec5_body">• נגן וידאו מובנה עם ExoPlayer ו-LibVLC (כולל תמיכה ב-MTS/M2TS של מצלמות), הסתרה אוטומטית של הבקרים תוך 3 שניות, תמונה בתוך תמונה (PiP) ומחוות בהירות, ווליום והרצה 2x.\n• חותך וידאו ועורך וידאו מתקדם לחיתוך, הפחתת משקל, סיבוב, שינוי מהירות והשתקת שמע.\n• חילוץ קטע מווידאו ל-GIF, המרת GIF לסרטון MP4 וחילוץ פריימים מתוך סרטון לתמונות (PNG / JPEG / WebP).</string>
+    <string name="guide_sec6_title">6. ארכיונים, מסמכים, אנשי קשר, קוד ואפליקציות</string>
+    <string name="guide_sec6_body">• פתיחה וחילוץ של ארכיונים נפוצים (ZIP, RAR, 7Z, TAR, GZ) לתיקייה הנוכחית או לתיקיית יעד מותאמת.\n• מציג PDF צף, מציג מסמכים וקבצי אופיס ותבנית .tok, מציג ועורך אנשי קשר (.vcf עם גיבוי וסנכרון למכשיר), מציג גופנים ועורך קוד עם צביעת תחביר.\n• בלשונית האפליקציות ניתן לגבות אפליקציות מותקנות (כולל חבילות מפוצלות ל-.apks) ולסרוק מידע מחבילות התקנה.</string>
+    <string name="guide_sec7_title">7. התאמה אישית, פרטיות ורשיון שימוש</string>
+    <string name="guide_sec7_body">• התאמה מלאה של ערכות נושא, שקיפות זכוכית, טפט רקע וטשטוש, 6 גופנים עבריים (ברירת מחדל: עגול — Varela Round) או טעינת גופן משלכם וסידור קטגוריות הבית בגרירה.\n• האפליקציה ללא פרסומות וללא מעקב, ויומן השגיאות שומר נתונים טכניים מקומיים בלבד.\n• האפליקציה מיועדת לשימוש אישי ופרטי בלבד — שימוש מסחרי דורש אישור מראש מהמפתח כמפורט ברשיון השימוש.</string>
+    <string name="guide_kosher_diff_title">מהדורה כשרה (מצב אופליין מלא)</string>
+    <string name="guide_kosher_diff_body">• מהדורה זו פועלת ללא הרשאות אינטרנט, ללא בדיקת עדכונים וללא קישורים חיצוניים.\n• ניגון וידאו, חותך ועורך הווידאו, וכלי ה-GIF המבוססים על וידאו (וידאו ל-GIF, וידאו לתמונות ו-GIF לווידאו) אינם כלולים וחסומים.\n• קובצי וידאו מוסתרים אוטומטית גם בחשיפת קבצים בספק המסמכים המערכתי.</string>
 
     <!-- חותכי מדיה -->
     <string name="cutter_audio_title">חותך אודיו</string>
@@ -211,7 +215,7 @@
     <string name="update_whats_new_header">מה חדש בגירסה v%1$s</string>
     <string name="update_toggle_collapse">הסתר</string>
     <string name="update_toggle_expand">הרחב</string>
-    <string name="update_btn_direct_install">הורדה והתקנה ישירה</string>
+    <string name="update_btn_direct_install">הורד והתקן</string>
     <string name="update_btn_open_release">דף השחרור</string>
     <string name="update_progress_title">מעדכן לגירסה v%1$s</string>
     <string name="update_progress_connecting">מוריד עדכון ישיר באופן מאובטח...</string>
@@ -220,7 +224,10 @@
     <string name="update_verify_failed">אימות קובץ העדכון נכשל (חתימה או סכום ביקורת לא תואמים). ההתקנה בוטלה מטעמי אבטחה.</string>
     <string name="update_verify_missing_sums">חסר קובץ אימות (SHA256SUMS) בשחרור — ההתקנה בוטלה מטעמי אבטחה</string>
     <string name="update_verify_missing_asset_hash">חתימת הקובץ (%1$s) לא נמצאה בקובץ האימות — ההתקנה בוטלה</string>
+    <string name="update_download_failed_title">הורדת העדכון נכשלה</string>
     <string name="update_download_failed">ההורדה נכשלה — בדוק חיבור אינטרנט ונסה שוב</string>
+    <string name="update_no_apk_available">לא נמצא קובץ התקנה תואם לגירסה זו. נסה שוב בעוד רגע.</string>
+    <string name="btn_retry">נסה שוב</string>
     <string name="update_download_cancelled">הורדת העדכון בוטלה</string>
     <string name="update_permission_required">נא לאשר התקנת עדכונים ישירה עבור File Manager Pro</string>
     <string name="update_default_summary">שיפורי ביצועים, תיקוני יציבות ושדרוגים בממשק ובכלי הקבצים.</string>
@@ -259,11 +266,11 @@
 
     <!-- גופנים -->
     <string name="settings_font_header">גופן (פונט) האפליקציה</string>
-    <string name="settings_font_system">מערכת (ברירת מחדל)</string>
+    <string name="settings_font_system">מערכת</string>
     <string name="settings_font_heebo">מודרני (Heebo)</string>
     <string name="settings_font_frank">קלאסי (Frank Ruhl Libre)</string>
     <string name="settings_font_assistant">אלגנטי (Assistant)</string>
-    <string name="settings_font_varela">עגול (Varela Round)</string>
+    <string name="settings_font_varela">עגול (Varela Round — ברירת מחדל)</string>
     <string name="settings_font_rubik">גיאומטרי (Rubik)</string>
     <string name="settings_font_custom_prefix">מותאם אישית: %1$s</string>
     <string name="settings_font_pick_custom">גופן משלי (בחירת קובץ TTF / OTF)...</string>
@@ -306,4 +313,191 @@
     <string name="folder_created_toast">התיקייה נוצרה</string>
     <string name="select_at_least_one">בחר לפחות פריט אחד</string>
     <string name="items_processed_count">טופלו %1$d פריטים</string>
+
+    <!-- מצב קריוקי (0.4.0) -->
+    <string name="audio_karaoke_cd">מצב קריוקי (הסרת שירה)</string>
+    <string name="audio_karaoke_on">מצב קריוקי הופעל — הושתק ערוץ השירה</string>
+    <string name="audio_karaoke_off">מצב קריוקי כובה — צליל רגיל</string>
+    <string name="audio_karaoke_mono_note">מצב קריוקי הופעל (שמע מונו — נדרש סטריאו להסרת שירה)</string>
+    <string name="audio_playback_error">לא ניתן לנגן קובץ שמע זה</string>
+    <string name="audio_default_notif_title">ניגון שמע</string>
+
+    <!-- ממשק וידאו וחיפוש (0.4.0) -->
+    <string name="video_cd_play_pause">נגן / השהה</string>
+    <string name="video_cd_prev">קודם</string>
+    <string name="video_cd_next">הבא</string>
+    <string name="video_cd_unlock">שחרור נעילת מסך</string>
+    <string name="video_external_decoder_msg">פורמט וידאו זה דורש מפענח מערכת חיצוני</string>
+    <string name="video_open_external_btn">נגן בנגן מערכת / חיצוני</string>
+    <string name="video_preparing_mts">מכין זרם MTS לצפייה חלקה...</string>
+    <string name="video_cd_lock">נעילת מסך הוידאו</string>
+    <string name="video_cd_rotate">סיבוב מסך</string>
+    <string name="video_cd_next_track">וידאו הבא</string>
+    <string name="video_cd_prev_track">וידאו קודם</string>
+    <string name="video_cd_shuffle">השמעה אקראית</string>
+    <string name="video_cd_stretch">מתיחת הוידאו והתאמה למסך</string>
+    <string name="video_cd_fwd10">10 שניות קדימה</string>
+    <string name="video_cd_speed">מהירות ניגון</string>
+    <string name="video_cd_back10">10 שניות אחורה</string>
+    <string name="video_cd_repeat">חזרה על הוידאו</string>
+    <string name="video_shuffle_on">השמעה אקראית הופעלה</string>
+    <string name="video_shuffle_off">השמעה אקראית כובתה</string>
+    <string name="video_scale_fill">מילוי מסך</string>
+    <string name="video_scale_stretch">מתיחה למסך מלא</string>
+    <string name="video_scale_fit">התאמה למסך</string>
+    <string name="video_speed_dialog_title">בחירת מהירות הסרטון</string>
+    <string name="video_screen_locked">מסך הוידאו ננעל</string>
+    <string name="video_cd_pip">תמונה בתוך תמונה</string>
+    <string name="video_cd_cutter">חותך וידאו</string>
+    <string name="video_menu_pip">תמונה בתוך תמונה (PiP)</string>
+    <string name="video_audio_label">שמע הסרטון: %1$s</string>
+    <string name="video_audio_muted_tap">מושתק (לחץ להפעלה)</string>
+    <string name="video_audio_device_silent">מושקט (מצב שקט)</string>
+    <string name="video_audio_active_tap">פעיל (לחץ להשתקה)</string>
+    <string name="video_audio_muted_toast">שמע הסרטון הושתק</string>
+    <string name="video_audio_unmuted_toast">שמע הסרטון הופעל</string>
+    <string name="video_autonext_label">מעבר אוטומטי לסרטון הבא: %1$s</string>
+    <string name="video_state_on">פעיל</string>
+    <string name="video_state_off">כבוי</string>
+    <string name="video_autonext_on_toast">מעבר אוטומטי הופעל</string>
+    <string name="video_autonext_off_toast">מעבר אוטומטי כובה</string>
+    <string name="video_gestures_off">כבה מצב מחוות</string>
+    <string name="video_gestures_on">הפעל מצב מחוות</string>
+    <string name="video_gestures_on_toast">מצב מחוות הופעל</string>
+    <string name="video_gestures_off_toast">מצב מחוות כובה</string>
+    <string name="video_export_gif_intro">ייצוא קטע פתיחה ל-GIF</string>
+    <string name="video_processing_frame">מעבד פריים %1$d</string>
+    <string name="video_gif_created">נוצר GIF: %1$s</string>
+    <string name="video_gif_cancelled">ייצוא ה-GIF בוטל</string>
+    <string name="video_pro_editor">עורך וידאו והפחתת משקל</string>
+    <string name="video_share_file">שיתוף קובץ</string>
+    <string name="video_pip_min_api">תמונה בתוך תמונה זמינה מאנדרואיד 8 ומעלה</string>
+    <string name="video_pip_unavailable">לא ניתן להפעיל תמונה בתוך תמונה במכשיר זה</string>
+    <string name="video_badge_playing">מנגן</string>
+    <string name="video_badge_paused">מושהה</string>
+    <string name="video_hold_fwd">הרצה קדימה</string>
+    <string name="video_hold_rew">הרצה אחורה</string>
+    <string name="video_speed_unsupported">שינוי מהירות אינו נתמך בפורמט וידאו זה</string>
+    <string name="generic_error_prefix">שגיאה: %1$s</string>
+
+    <string name="browser_title_default">סייר קבצים</string>
+    <string name="browser_cd_cancel_multiselect">בטל בחירה מרובה</string>
+    <string name="browser_cd_search">חיפוש</string>
+    <string name="browser_cd_menu">תפריט</string>
+    <string name="browser_cd_select_all">בחר הכל</string>
+    <string name="search_hint">חיפוש קבצים ותיקיות...</string>
+    <string name="search_close_cd">סגור חיפוש</string>
+    <string name="search_remove_recent_cd">מחק חיפוש אחרון</string>
+    <string name="search_in_progress">מחפש...</string>
+    <string name="browser_tab_apk_files">קובצי APK במכשיר</string>
+    <string name="browser_tab_installed_apps">אפליקציות מותקנות</string>
+    <string name="browser_cd_apps_filter">אפשרויות סינון אפליקציות</string>
+    <string name="browser_show_system_apps">הצג גם מערכת</string>
+    <string name="browser_hide_system_apps">הסתר אפליקציות מערכת</string>
+    <string name="browser_show_all_system_apps">הצג גם אפליקציות מערכת</string>
+    <string name="browser_paste_here">הדבק כאן</string>
+    <string name="browser_paste_cancel">בטל הדבקה</string>
+    <string name="browser_empty_list">לא נמצאו פריטים להצגה</string>
+    <string name="browser_selected_count_fmt">נבחרו %1$d פריטים</string>
+    <string name="browser_sort_by">מיון לפי</string>
+    <string name="browser_sort_asc_suffix"> • עולה</string>
+    <string name="browser_sort_desc_suffix"> • יורד</string>
+    <string name="browser_sort_switch_desc">החלף לסדר יורד</string>
+    <string name="browser_sort_switch_asc">החלף לסדר עולה</string>
+    <string name="browser_refresh_list">רענן רשימה</string>
+
+    <!-- שלב 3: קבלת שיתוף, ספק מסמכים מערכתי ו-USB OTG (0.4.0) -->
+    <string name="share_receiver_pick_folder_title">בחר תיקייה לשמירת הקבצים</string>
+    <string name="share_receiver_no_files">לא התקבלו קבצים לשמירה</string>
+    <string name="share_receiver_need_permission">נדרשת הרשאת גישה לקבצים כדי לשמור את הקבצים המשותפים</string>
+    <string name="share_receiver_copy_title">שמירת קבצים משותפים</string>
+    <string name="share_receiver_copy_starting">מכין קבצים להעתקה...</string>
+    <string name="share_receiver_copy_item">שומר: %1$s</string>
+    <string name="share_receiver_saved_one">הקובץ נשמר בהצלחה: %1$s</string>
+    <string name="share_receiver_saved_many">נשמרו בהצלחה %1$d מתוך %2$d קבצים</string>
+    <string name="share_receiver_cancelled">שמירת הקבצים בוטלה</string>
+    <string name="share_receiver_failed">שגיאה בשמירת הקבצים המשותפים</string>
+    <string name="share_receiver_default_filename">קובץ_משותף</string>
+
+    <string name="doc_provider_root_internal">אחסון פנימי</string>
+    <string name="doc_provider_root_sd">כרטיס SD</string>
+    <string name="doc_provider_root_usb">כונן USB OTG</string>
+    <string name="doc_provider_summary">גישה לקבצים מתוך File Manager Pro</string>
+
+    <string name="folder_picker_title">בחירת תיקיית יעד</string>
+    <string name="folder_picker_up_cd">תיקיית אב</string>
+    <string name="folder_picker_new_cd">תיקייה חדשה</string>
+    <string name="folder_picker_select_this">בחר תיקייה זו</string>
+    <string name="folder_picker_empty">אין תיקיות משנה בתיקייה זו</string>
+    <string name="folder_picker_root_internal">אחסון ראשי</string>
+    <string name="folder_picker_root_sd">כרטיס SD</string>
+    <string name="folder_picker_new_title">תיקייה חדשה</string>
+    <string name="folder_picker_new_hint">שם התיקייה החדשה...</string>
+    <string name="folder_picker_new_prompt">צור תיקייה בתוך %1$s:</string>
+    <string name="folder_picker_create_btn">צור</string>
+    <string name="folder_picker_create_err">לא ניתן ליצור תיקייה במיקום זה</string>
+
+    <string name="settings_usb_default_title">פתיחת כונני USB כברירת מחדל</string>
+    <string name="settings_usb_default_sub">בחיבור כונן USB, לחץ על התראת המערכת ובחר ב-File Manager Pro עם האפשרות תמיד</string>
+
+    <!-- שלב 4: מערך GIF משודרג (0.4.0) -->
+    <string name="gif_video_to_images">חילוץ פריימים מווידאו לתמונות</string>
+    <string name="gif_dialog_video_to_gif_title">הגדרות יצירת GIF מווידאו</string>
+    <string name="gif_dialog_images_to_gif_title">הגדרות יצירת GIF מתמונות</string>
+    <string name="gif_dialog_gif_to_images_title">הגדרות פירוק GIF לתמונות</string>
+    <string name="gif_dialog_video_to_images_title">הגדרות חילוץ פריימים מווידאו</string>
+    <string name="gif_dialog_gif_to_video_title">הגדרות המרת GIF לסרטון MP4</string>
+    <string name="gif_output_name_label">שם קובץ / תיקיית יעד:</string>
+    <string name="gif_fps_label">קצב פריימים (FPS): %1$d</string>
+    <string name="gif_width_label">רוחב פלט (שומר יחס):</string>
+    <string name="gif_width_original">מקורי</string>
+    <string name="gif_width_custom">מותאם</string>
+    <string name="gif_width_custom_hint">רוחב בפיקסלים (64–1920)</string>
+    <string name="gif_colors_label">מספר צבעים בפלטה:</string>
+    <string name="gif_dither_label">החלקת מעברי צבע (Dithering)</string>
+    <string name="gif_loop_label">מספר חזרות:</string>
+    <string name="gif_loop_forever">אינסוף</string>
+    <string name="gif_loop_once">פעם אחת</string>
+    <string name="gif_loop_custom">מותאם</string>
+    <string name="gif_loop_custom_hint">חזרות (1–999)</string>
+    <string name="gif_video_range_label">טווח בווידאו (שניות):</string>
+    <string name="gif_video_start_hint">התחלה (שנ\')</string>
+    <string name="gif_video_end_hint">סיום (שנ\')</string>
+    <string name="gif_video_speed_label">מהירות:</string>
+    <string name="gif_estimate_fmt">הערכה: ~%1$d פריימים  •  ~%2$s (עד %3$d פריימים)</string>
+    <string name="gif_extract_mode_label">בחירת פריימים לחילוץ:</string>
+    <string name="gif_extract_mode_all">כולם</string>
+    <string name="gif_extract_mode_every_n">כל N</string>
+    <string name="gif_extract_mode_range">טווח</string>
+    <string name="gif_extract_mode_spread">כמות מרבית</string>
+    <string name="gif_extract_param_every_n_hint">דלג כל N פריימים (למשל 2)</string>
+    <string name="gif_extract_param_range_from_hint">מפריים (1)</string>
+    <string name="gif_extract_param_range_to_hint">עד פריים</string>
+    <string name="gif_extract_param_max_hint">כמות פריימים מרבית (פיזור שווה)</string>
+    <string name="gif_extract_format_label">פורמט תמונות הפלט:</string>
+    <string name="gif_extract_quality_label">איכות דחיסה: %1$d%%</string>
+    <string name="gif_extract_keep_orig_size">שמור על גודל התמונה המקורי (מומלץ)</string>
+    <string name="gif_extract_limit_note">מגבלת בטיחות זיכרון: עד %1$d פריימים לפעולה</string>
+    <string name="gif_invalid_input_msg">נא להזין ערכים תקינים בשדות שסומנו</string>
+    <string name="gif_start_action_btn">התחל עיבוד</string>
+    <string name="gif_oom_error">זיכרון המכשיר אינו מספיק לעיבוד קובץ זה — נסה להקטין רוחב או לצמצם כמות פריימים</string>
+    <string name="gif_video_frames_saved">חולצו %1$d תמונות אל %2$s</string>
+    <string name="gif_video_frames_cancelled">חילוץ הפריימים בוטל</string>
+    <string name="gif_split_menu_label">פירוק GIF לתמונות</string>
+    <string name="gif_to_mp4_menu_label">המרת GIF לסרטון MP4</string>
+    <string name="gif_from_folder_menu_label">צור GIF מתמונות התיקייה</string>
+    <string name="gif_folder_need_two">נדרשות לפחות 2 תמונות בתיקייה ליצירת GIF</string>
+    <string name="gif_max_images_label">כמות תמונות מרבית:</string>
+    <string name="gif_max_images_all">כל התיקייה</string>
+    <string name="gif_video_creating">יצירת GIF מווידאו</string>
+    <string name="gif_images_creating">יצירת GIF מתמונות</string>
+    <string name="gif_split_running">פירוק GIF לתמונות</string>
+    <string name="gif_video_extract_running">חילוץ פריימים מווידאו</string>
+    <string name="gif_converting_mp4">המרת GIF לסרטון MP4</string>
+    <string name="gif_mp4_saved">נשמר סרטון: %1$s</string>
+    <string name="gif_split_saved">פורקו %1$d תמונות אל %2$s</string>
+    <string name="gif_split_cancelled">הפירוק בוטל</string>
+    <string name="gif_mp4_cancelled">ההמרה בוטלה</string>
+    <string name="gif_encoding_status">מקודד פריים %1$d מתוך %2$d...</string>
+    <string name="gif_extracting_status">שומר תמונה %1$d מתוך %2$d...</string>
 </resources>

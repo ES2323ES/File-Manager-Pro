@@ -210,6 +210,7 @@ public class MiniAudioBarHelper {
         tvTitle.setSelected(true);
         tvTitle.setTextSize(13.5f);
         tvTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        ThemeHelper.applySmartRtlText(tvTitle);
         textCol.addView(tvTitle, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -285,6 +286,8 @@ public class MiniAudioBarHelper {
         final boolean[] morphCommitting = {false};
         final boolean[] dismissing = {false};
         final Runnable[] updateScrollPaddingRef = {null};
+        final Bitmap[] cachedArtSrc = {null};
+        final Bitmap[] cachedArtMini = {null};
 
         bar.setOnTouchListener(new View.OnTouchListener() {
             private float downRawX = 0f;
@@ -388,6 +391,7 @@ public class MiniAudioBarHelper {
                                 barWrapper.animate().cancel();
                                 progressHandler.removeCallbacksAndMessages(null);
                                 final Runnable finishDismiss = () -> {
+                                    if (activity.isFinishing() || activity.isDestroyed()) return;
                                     barWrapper.setVisibility(View.GONE);
                                     v.setVisibility(View.GONE);
                                     if (updateScrollPaddingRef[0] != null) {
@@ -529,6 +533,10 @@ public class MiniAudioBarHelper {
         updateScrollPaddingRef[0] = updateScrollPadding;
 
         final Runnable refreshUi = () -> {
+            if (activity.isFinishing() || activity.isDestroyed()) {
+                progressHandler.removeCallbacksAndMessages(null);
+                return;
+            }
             AudioPlayerManager mgr = AudioPlayerManager.getInstance();
             if (!mgr.hasActiveSession() || mgr.getCurrentFile() == null) {
                 dismissing[0] = false;
@@ -597,16 +605,21 @@ public class MiniAudioBarHelper {
             String clock = formatClock(pos) + " / " + formatClock(dur);
             songWavyBar.setProgress(permille);
             tvTime.setText(clock);
-            tvTime.setTextColor(activeTextSecondary);
+            tvTime.setTextColor(activeAccent);
             snapshot.progressPermille = permille;
             snapshot.timeText = clock;
 
             ivArt.clearColorFilter();
             if (hasArt) {
-                Bitmap miniThumb = FileThumbnailLoader.createRoundedSquareBitmap(art, 128, 22f);
+                if (cachedArtSrc[0] != art || cachedArtMini[0] == null || cachedArtMini[0].isRecycled()) {
+                    cachedArtSrc[0] = art;
+                    cachedArtMini[0] = FileThumbnailLoader.createRoundedSquareBitmap(art, 128, 22f);
+                }
                 ivArt.setScaleType(ImageView.ScaleType.FIT_CENTER);
-                ivArt.setImageBitmap(miniThumb);
+                ivArt.setImageBitmap(cachedArtMini[0] != null ? cachedArtMini[0] : art);
             } else {
+                cachedArtSrc[0] = null;
+                cachedArtMini[0] = null;
                 ivArt.setScaleType(ImageView.ScaleType.FIT_CENTER);
                 ivArt.setImageResource(R.drawable.ic_audio);
                 ivArt.setColorFilter(activeAccent);
@@ -721,7 +734,7 @@ public class MiniAudioBarHelper {
         heroTitle.setGravity(Gravity.CENTER);
         heroTitle.setMaxLines(2);
         heroTitle.setEllipsize(TextUtils.TruncateAt.END);
-        heroTitle.setTextDirection(View.TEXT_DIRECTION_LOCALE);
+        ThemeHelper.applySmartRtlText(heroTitle);
         LinearLayout.LayoutParams htLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         htLp.topMargin = dpToPx(activity, 18);
@@ -760,6 +773,7 @@ public class MiniAudioBarHelper {
         cloneTitle.setTypeface(Typeface.DEFAULT_BOLD);
         cloneTitle.setSingleLine(true);
         cloneTitle.setEllipsize(TextUtils.TruncateAt.END);
+        ThemeHelper.applySmartRtlText(cloneTitle);
         cloneTextCol.addView(cloneTitle, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -778,7 +792,7 @@ public class MiniAudioBarHelper {
 
         TextView cloneTime = new TextView(activity);
         cloneTime.setText(snap.timeText);
-        cloneTime.setTextColor(snap.activeTextSecondary);
+        cloneTime.setTextColor(snap.activeAccent);
         cloneTime.setTextSize(10.5f);
         cloneTime.setTypeface(Typeface.MONOSPACE);
         cloneTime.setSingleLine(true);
@@ -943,8 +957,7 @@ public class MiniAudioBarHelper {
     }
 
     private static String formatClock(int ms) {
-        int sec = Math.max(0, ms / 1000);
-        return String.format(Locale.US, "%02d:%02d", sec / 60, sec % 60);
+        return MediaTrimPlanner.formatPlaybackTime(ms);
     }
 
     private static int dpToPx(Activity activity, float dp) {

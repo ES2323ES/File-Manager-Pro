@@ -598,6 +598,7 @@ public class BuiltInViewerActivity extends AppCompatActivity implements ViewerHo
         tvMarqueeTitle.setEllipsize(TextUtils.TruncateAt.MIDDLE);
         tvMarqueeTitle.setTextDirection(View.TEXT_DIRECTION_RTL);
         tvMarqueeTitle.setGravity(Gravity.CENTER);
+        ThemeHelper.applySmartRtlText(tvMarqueeTitle);
         if (forVideo) {
             tvMarqueeTitle.setShadowLayer(4f, 0f, 1.5f, Color.argb(200, 0, 0, 0));
         }
@@ -681,6 +682,7 @@ public class BuiltInViewerActivity extends AppCompatActivity implements ViewerHo
             tvMarqueeTitle.setEllipsize(null);
             tvMarqueeTitle.setTextDirection(View.TEXT_DIRECTION_RTL);
             tvMarqueeTitle.setGravity(Gravity.CENTER);
+            ThemeHelper.applySmartRtlText(tvMarqueeTitle);
         } else {
             tvMarqueeTitle = new AppCompatTextView(this) {
                 @Override
@@ -699,6 +701,7 @@ public class BuiltInViewerActivity extends AppCompatActivity implements ViewerHo
             tvMarqueeTitle.setSelected(true);
             tvMarqueeTitle.setTextDirection(View.TEXT_DIRECTION_RTL);
             tvMarqueeTitle.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
+            ThemeHelper.applySmartRtlText(tvMarqueeTitle);
         }
         centerTitleCol.addView(tvMarqueeTitle, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -871,6 +874,9 @@ public class BuiltInViewerActivity extends AppCompatActivity implements ViewerHo
         }
         mediaControlsHidden = !mediaControlsHidden;
         applyMediaImmersiveAndLayoutState();
+        if (isVideoMode && videoController != null) {
+            videoController.onHostControlsVisibilityChanged(mediaControlsHidden);
+        }
     }
 
     @Override
@@ -920,6 +926,9 @@ public class BuiltInViewerActivity extends AppCompatActivity implements ViewerHo
             }
             if (activeVideoLockFloatingBtn != null) {
                 activeVideoLockFloatingBtn.setVisibility((isVideoLocked && !isInPipMode) ? View.VISIBLE : View.GONE);
+            }
+            if (videoController != null && !isInPipMode && !isVideoLocked) {
+                videoController.syncPlaybackButtonsNow();
             }
         }
 

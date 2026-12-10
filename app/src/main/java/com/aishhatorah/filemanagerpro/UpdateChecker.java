@@ -109,7 +109,6 @@ public class UpdateChecker {
                 String tagName = release.optString("tag_name", "");
                 String releaseTitle = release.optString("name", tagName);
                 String body = release.optString("body", "");
-                String htmlUrl = release.optString("html_url", "https://github.com/" + repoSlug + "/releases");
 
                 String remoteVersion = extractRemoteSemver(tagName, releaseTitle, body);
                 int remoteVersionCode = extractRemoteVersionCode(body);
@@ -138,7 +137,7 @@ public class UpdateChecker {
                 MAIN.post(() -> {
                     if (activity.isFinishing() || activity.isDestroyed()) return;
                     if (isNewer) {
-                        showUpdateAvailableDialog(activity, finalRemoteVer, resolvedEntry, finalApkUrl, finalApkName, finalSumsUrl, htmlUrl);
+                        showUpdateAvailableDialog(activity, finalRemoteVer, resolvedEntry, finalApkUrl, finalApkName, finalSumsUrl);
                     } else if (manualTrigger) {
                         showUpToDateDialog(activity);
                     }
@@ -354,8 +353,7 @@ public class UpdateChecker {
             ChangelogDialogHelper.ChangelogEntry entry,
             String apkUrl,
             String apkAssetName,
-            String sha256SumsUrl,
-            String htmlUrl
+            String sha256SumsUrl
     ) {
         if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
 
@@ -602,13 +600,11 @@ public class UpdateChecker {
         cardLp.bottomMargin = Math.round((compact ? 10 : 12) * d);
         outer.addView(notesCard, cardLp);
 
-        // 3. אזור כפתורי פעולה קבוע בתחתית (תמיד גלוי ללא צורך בגלילה)
+        // 3. אזור כפתורי פעולה קבוע בתחתית: הורד והתקן + סגור בלבד (ללא קישורי ריפו חיצוניים)
         boolean hasApk = apkUrl != null && !apkUrl.isEmpty();
         Button btnDirectInstall = ThemedDialogHelper.createThemedButton(
                 activity,
-                hasApk
-                        ? activity.getString(R.string.update_btn_direct_install)
-                        : activity.getString(R.string.update_btn_open_release),
+                activity.getString(R.string.update_btn_direct_install),
                 theme,
                 true,
                 false
@@ -622,42 +618,58 @@ public class UpdateChecker {
             if (hasApk) {
                 downloadAndAutoUpdateApk(activity, apkUrl, apkAssetName, sha256SumsUrl, remoteVersion);
             } else {
-                activity.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(htmlUrl)));
+                showUpdateDownloadErrorDialog(
+                        activity,
+                        remoteVersion,
+                        null,
+                        null,
+                        null,
+                        activity.getString(R.string.update_no_apk_available)
+                );
             }
         });
         outer.addView(btnDirectInstall);
 
-        LinearLayout secondaryRow = new LinearLayout(activity);
-        secondaryRow.setOrientation(LinearLayout.HORIZONTAL);
-        secondaryRow.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-
         Button btnClose = ThemedDialogHelper.createThemedButton(
                 activity, activity.getString(R.string.btn_close), theme, false, false);
-        LinearLayout.LayoutParams closeBtnLp = new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        if (hasApk) {
-            closeBtnLp.setMarginEnd(Math.round(8 * d));
-        }
-        btnClose.setLayoutParams(closeBtnLp);
+        btnClose.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         btnClose.setOnClickListener(v -> dialog.dismiss());
-        secondaryRow.addView(btnClose);
-
-        if (hasApk) {
-            Button btnWeb = ThemedDialogHelper.createThemedButton(
-                    activity, activity.getString(R.string.update_btn_open_release), theme, false, false);
-            btnWeb.setLayoutParams(new LinearLayout.LayoutParams(
-                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            btnWeb.setOnClickListener(v -> {
-                dialog.dismiss();
-                activity.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(htmlUrl)));
-            });
-            secondaryRow.addView(btnWeb);
-        }
-
-        outer.addView(secondaryRow);
+        outer.addView(btnClose);
 
         dialog.show();
         ThemedDialogHelper.applyResponsiveDialogWindow(activity, dialog);
+    }
+
+    private static void showUpdateDownloadErrorDialog(
+            Activity activity,
+            String remoteVersion,
+            String apkUrl,
+            String apkAssetName,
+            String sha256SumsUrl,
+            String errorMessage
+    ) {
+        if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
+        final boolean canRetryDirect = apkUrl != null && !apkUrl.isEmpty();
+        ThemedDialogHelper.showCustomDialog(
+                activity,
+                activity.getString(R.string.update_download_failed_title),
+                errorMessage != null && !errorMessage.isEmpty()
+                        ? errorMessage
+                        : activity.getString(R.string.update_download_failed),
+                null,
+                activity.getString(R.string.btn_retry),
+                () -> {
+                    if (canRetryDirect) {
+                        downloadAndAutoUpdateApk(activity, apkUrl, apkAssetName, sha256SumsUrl, remoteVersion);
+                    } else {
+                        checkForUpdates(activity, true);
+                    }
+                },
+                activity.getString(R.string.btn_close),
+                null,
+                false
+        );
     }
 
     private static void downloadAndAutoUpdateApk(
@@ -851,11 +863,14 @@ public class UpdateChecker {
                 MAIN.post(() -> {
                     if (!activity.isFinishing() && !activity.isDestroyed()) {
                         progressDialog.dismiss();
-                        Toast.makeText(
+                        showUpdateDownloadErrorDialog(
                                 activity,
-                                userErrMsg,
-                                Toast.LENGTH_LONG
-                        ).show();
+                                remoteVersion,
+                                apkUrl,
+                                apkAssetName,
+                                sha256SumsUrl,
+                                userErrMsg
+                        );
                     }
                 });
             }

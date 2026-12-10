@@ -110,7 +110,19 @@ public final class GlassSideDrawerHelper {
             List<DrawerItem> items,
             boolean forceDarkGlass
     ) {
+        show(activity, anchor, headerSubtitle, items, forceDarkGlass, null);
+    }
+
+    public static void show(
+            Activity activity,
+            View anchor,
+            String headerSubtitle,
+            List<DrawerItem> items,
+            boolean forceDarkGlass,
+            Runnable onDismissCallback
+    ) {
         if (activity == null || activity.isFinishing() || activity.isDestroyed() || items == null || items.isEmpty()) {
+            if (onDismissCallback != null) onDismissCallback.run();
             return;
         }
         View decor = activity.getWindow() != null ? activity.getWindow().getDecorView() : anchor;
@@ -282,6 +294,9 @@ public final class GlassSideDrawerHelper {
                 } else {
                     anchor.animate().rotation(0f).scaleX(1f).scaleY(1f).setDuration(150).start();
                 }
+            }
+            if (onDismissCallback != null) {
+                onDismissCallback.run();
             }
         });
 

@@ -90,7 +90,22 @@ public final class MediaTrimPlanner {
         return Math.max(0L, sampleTimeUs - Math.max(0L, syncBaseStartUs));
     }
 
+    public static String formatPlaybackTime(long ms) {
+        long clamped = Math.max(0L, ms);
+        long totalSeconds = clamped / 1000L;
+        long hours = totalSeconds / 3600L;
+        long minutes = (totalSeconds % 3600L) / 60L;
+        long seconds = totalSeconds % 60L;
+        if (hours > 0L) {
+            return String.format(Locale.US, "%d:%02d:%02d", hours, minutes, seconds);
+        }
+        return String.format(Locale.US, "%02d:%02d", minutes, seconds);
+    }
+
     public static String formatTimeMs(long ms, boolean showTenths) {
+        if (!showTenths) {
+            return formatPlaybackTime(ms);
+        }
         long clamped = Math.max(0L, ms);
         long totalSeconds = clamped / 1000L;
         long hours = totalSeconds / 3600L;
@@ -98,13 +113,9 @@ public final class MediaTrimPlanner {
         long seconds = totalSeconds % 60L;
         long tenths = (clamped % 1000L) / 100L;
         if (hours > 0L) {
-            return showTenths
-                    ? String.format(Locale.US, "%d:%02d:%02d.%d", hours, minutes, seconds, tenths)
-                    : String.format(Locale.US, "%d:%02d:%02d", hours, minutes, seconds);
+            return String.format(Locale.US, "%d:%02d:%02d.%d", hours, minutes, seconds, tenths);
         }
-        return showTenths
-                ? String.format(Locale.US, "%02d:%02d.%d", minutes, seconds, tenths)
-                : String.format(Locale.US, "%02d:%02d", minutes, seconds);
+        return String.format(Locale.US, "%02d:%02d.%d", minutes, seconds, tenths);
     }
 
     /**

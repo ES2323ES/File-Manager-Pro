@@ -1483,6 +1483,14 @@ public class SettingsActivity extends AppCompatActivity {
                 R.drawable.ic_delete,
                 textSecondary, textPrimary, textSecondary, divider, true,
                 v -> clearTemporaryCaches());
+
+        addRowDivider(box, divider, 2, 2);
+        addActionListRow(box,
+                getString(R.string.settings_usb_default_title),
+                getString(R.string.settings_usb_default_sub),
+                R.drawable.ic_usb_otg,
+                accent, textPrimary, textSecondary, divider, false,
+                v -> Toast.makeText(this, R.string.settings_usb_default_sub, Toast.LENGTH_LONG).show());
     }
 
     private void populateUpdatesSection(

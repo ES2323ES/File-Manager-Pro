@@ -36,6 +36,50 @@ public class AudioPaletteHelper {
         }
     }
 
+    static double computeRelativeLuminance(int argb) {
+        double r = linearizeChannel(((argb >> 16) & 0xFF) / 255.0);
+        double g = linearizeChannel(((argb >> 8) & 0xFF) / 255.0);
+        double b = linearizeChannel((argb & 0xFF) / 255.0);
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    }
+
+    private static double linearizeChannel(double c) {
+        return c <= 0.03928 ? (c / 12.92) : Math.pow((c + 0.055) / 1.055, 2.4);
+    }
+
+    public static double computeContrastRatio(int fg, int bg) {
+        double l1 = computeRelativeLuminance(fg);
+        double l2 = computeRelativeLuminance(bg);
+        double lighter = Math.max(l1, l2);
+        double darker = Math.min(l1, l2);
+        return (lighter + 0.05) / (darker + 0.05);
+    }
+
+    static int blendRgbColors(int fromArgb, int toArgb, float ratio) {
+        float t = Math.max(0f, Math.min(1f, ratio));
+        int a = Math.round(((fromArgb >>> 24) & 0xFF) * (1f - t) + ((toArgb >>> 24) & 0xFF) * t);
+        int r = Math.round(((fromArgb >> 16) & 0xFF) * (1f - t) + ((toArgb >> 16) & 0xFF) * t);
+        int g = Math.round(((fromArgb >> 8) & 0xFF) * (1f - t) + ((toArgb >> 8) & 0xFF) * t);
+        int b = Math.round((fromArgb & 0xFF) * (1f - t) + (toArgb & 0xFF) * t);
+        return (a << 24) | (r << 16) | (g << 8) | b;
+    }
+
+    public static int ensureAccessibleAccent(int candidate, int bgColor, boolean darkSurface) {
+        int opaqueCandidate = (candidate & 0x00FFFFFF) | 0xFF000000;
+        int opaqueBg = (bgColor & 0x00FFFFFF) | 0xFF000000;
+        if (computeContrastRatio(opaqueCandidate, opaqueBg) >= 4.5) {
+            return opaqueCandidate;
+        }
+        int target = darkSurface ? 0xFFFFFFFF : 0xFF000000;
+        for (float t = 0.2f; t <= 1.0f; t += 0.15f) {
+            int adjusted = blendRgbColors(opaqueCandidate, target, Math.min(1f, t));
+            if (computeContrastRatio(adjusted, opaqueBg) >= 4.5) {
+                return adjusted;
+            }
+        }
+        return darkSurface ? 0xFF93C5FD : 0xFF1D4ED8;
+    }
+
     public static AudioAdaptivePalette computePalette(
             Context context,
             Bitmap art,
@@ -47,10 +91,11 @@ public class AudioPaletteHelper {
     ) {
         boolean defaultDark = ThemeHelper.isDarkSurface(context, theme);
         if (art == null || art.isRecycled() || art.getWidth() <= 0 || art.getHeight() <= 0) {
-            int playIcon = ColorUtils.calculateLuminance(defaultAccent) > 0.62
+            int accessibleDefaultAccent = ensureAccessibleAccent(defaultAccent, defaultBg, defaultDark);
+            int playIcon = ColorUtils.calculateLuminance(accessibleDefaultAccent) > 0.62
                     ? Color.parseColor("#0F172A")
                     : Color.WHITE;
-            return new AudioAdaptivePalette(defaultBg, defaultTextPrimary, defaultTextSecondary, defaultAccent, playIcon, defaultDark);
+            return new AudioAdaptivePalette(defaultBg, defaultTextPrimary, defaultTextSecondary, accessibleDefaultAccent, playIcon, defaultDark);
         }
 
         Bitmap sample = Bitmap.createScaledBitmap(art, 24, 24, true);
@@ -94,10 +139,11 @@ public class AudioPaletteHelper {
         }
 
         if (visibleCount == 0) {
-            int playIcon = ColorUtils.calculateLuminance(defaultAccent) > 0.62
+            int accessibleDefaultAccent = ensureAccessibleAccent(defaultAccent, defaultBg, defaultDark);
+            int playIcon = ColorUtils.calculateLuminance(accessibleDefaultAccent) > 0.62
                     ? Color.parseColor("#0F172A")
                     : Color.WHITE;
-            return new AudioAdaptivePalette(defaultBg, defaultTextPrimary, defaultTextSecondary, defaultAccent, playIcon, defaultDark);
+            return new AudioAdaptivePalette(defaultBg, defaultTextPrimary, defaultTextSecondary, accessibleDefaultAccent, playIcon, defaultDark);
         }
 
         int meanColor = Color.rgb(
@@ -142,13 +188,9 @@ public class AudioPaletteHelper {
 
             if (hasVibrant) {
                 float[] accHsv = new float[]{hsv[0], Math.min(0.86f, Math.max(0.50f, hsv[1])), 0.93f};
-                int candidate = Color.HSVToColor(accHsv);
-                if (ColorUtils.calculateContrast(candidate, adaptedBg) < 4.5) {
-                    candidate = ColorUtils.blendARGB(candidate, Color.WHITE, 0.35f);
-                }
-                adaptedAccent = candidate;
+                adaptedAccent = ensureAccessibleAccent(Color.HSVToColor(accHsv), adaptedBg, true);
             } else {
-                adaptedAccent = Color.parseColor("#60A5FA");
+                adaptedAccent = ensureAccessibleAccent(Color.parseColor("#60A5FA"), adaptedBg, true);
             }
         } else {
             float[] bgHsv = new float[]{hsv[0], Math.min(0.24f, bgSat), 0.96f};
@@ -159,13 +201,9 @@ public class AudioPaletteHelper {
 
             if (hasVibrant) {
                 float[] accHsv = new float[]{hsv[0], Math.min(0.95f, Math.max(0.58f, hsv[1])), 0.52f};
-                int candidate = Color.HSVToColor(accHsv);
-                if (ColorUtils.calculateContrast(candidate, adaptedBg) < 4.5) {
-                    candidate = ColorUtils.blendARGB(candidate, Color.BLACK, 0.32f);
-                }
-                adaptedAccent = candidate;
+                adaptedAccent = ensureAccessibleAccent(Color.HSVToColor(accHsv), adaptedBg, false);
             } else {
-                adaptedAccent = defaultAccent;
+                adaptedAccent = ensureAccessibleAccent(defaultAccent, adaptedBg, false);
             }
         }
 

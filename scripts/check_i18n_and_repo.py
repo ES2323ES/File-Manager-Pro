@@ -127,26 +127,144 @@ def check_missing_r_strings(defined_strings: set):
     return errors
 
 
+def strip_java_comments_keep_strings(text: str) -> str:
+    out = []
+    i = 0
+    n = len(text)
+    in_str = False
+    in_char = False
+    in_line_comment = False
+    in_block_comment = False
+    while i < n:
+        ch = text[i]
+        nxt = text[i + 1] if i + 1 < n else ""
+        if in_line_comment:
+            if ch == "\n":
+                in_line_comment = False
+                out.append(ch)
+            i += 1
+            continue
+        if in_block_comment:
+            if ch == "*" and nxt == "/":
+                in_block_comment = False
+                i += 2
+            else:
+                if ch == "\n":
+                    out.append("\n")
+                i += 1
+            continue
+        if in_str:
+            out.append(ch)
+            if ch == "\\" and i + 1 < n:
+                out.append(nxt)
+                i += 2
+                continue
+            if ch == '"':
+                in_str = False
+            i += 1
+            continue
+        if in_char:
+            out.append(ch)
+            if ch == "\\" and i + 1 < n:
+                out.append(nxt)
+                i += 2
+                continue
+            if ch == "'":
+                in_char = False
+            i += 1
+            continue
+        if ch == "/" and nxt == "/":
+            in_line_comment = True
+            i += 2
+            continue
+        if ch == "/" and nxt == "*":
+            in_block_comment = True
+            i += 2
+            continue
+        if ch == '"':
+            in_str = True
+            out.append(ch)
+            i += 1
+            continue
+        if ch == "'":
+            in_char = True
+            out.append(ch)
+            i += 1
+            continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+def is_applogger_call(line: str, match_start: int) -> bool:
+    prefix = line[:match_start]
+    idx = prefix.rfind("AppLogger.")
+    if idx < 0:
+        return False
+    between = prefix[idx:]
+    return "(" in between and ";" not in between
+
+
+BASELINE_PATH = ROOT_DIR / "scripts" / "hebrew_baseline.json"
+
+
 def audit_hebrew_in_java():
     hits = []
     java_dir = ROOT_DIR / "app" / "src" / "main" / "java"
     for path in java_dir.rglob("*.java"):
-        text = path.read_text(encoding="utf-8", errors="replace")
+        raw = path.read_text(encoding="utf-8", errors="replace")
+        cleaned = strip_java_comments_keep_strings(raw)
         rel = path.relative_to(ROOT_DIR)
         count = 0
-        for line in text.splitlines():
+        for line in cleaned.splitlines():
             for m in JAVA_STRING_RE.finditer(line):
+                if is_applogger_call(line, m.start()):
+                    continue
                 if HEBREW_CHAR_RE.search(m.group(1)):
                     count += 1
         if count > 0:
-            hits.append((str(rel), count))
-    hits.sort(key=lambda x: -x[1])
+            hits.append((str(rel).replace("\\", "/"), count))
+    hits.sort(key=lambda x: (-x[1], x[0]))
     return hits
+
+
+def write_hebrew_baseline(hits):
+    import json
+    payload = {
+        "total": sum(c for _, c in hits),
+        "file_count": len(hits),
+        "files": {rel: count for rel, count in hits},
+    }
+    BASELINE_PATH.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    return payload
+
+
+def check_hebrew_against_baseline(hits):
+    import json
+    if not BASELINE_PATH.exists():
+        return []
+    baseline = json.loads(BASELINE_PATH.read_text(encoding="utf-8"))
+    allowed_files = baseline.get("files", {})
+    allowed_total = int(baseline.get("total", 0))
+    errors = []
+    current_total = sum(c for _, c in hits)
+    for rel, count in hits:
+        prev = int(allowed_files.get(rel, 0))
+        if count > prev:
+            errors.append(
+                f"Hardcoded Hebrew regression in {rel}: {count} literals (baseline max {prev}). Move new UI strings to strings.xml."
+            )
+    if current_total > allowed_total and not errors:
+        errors.append(
+            f"Total hardcoded Hebrew literals ({current_total}) exceeds baseline ({allowed_total})."
+        )
+    return errors
 
 
 def main():
     parser = argparse.ArgumentParser(description="Validate repo identity, emojis, strings.xml refs, and i18n")
     parser.add_argument("--strict-hebrew", action="store_true", help="Fail if any Hebrew string literals exist in Java files")
+    parser.add_argument("--update-baseline", action="store_true", help="Update scripts/hebrew_baseline.json with current counts")
     args = parser.parse_args()
 
     defined_strings = load_defined_strings()
@@ -157,9 +275,16 @@ def main():
     hebrew_hits = audit_hebrew_in_java()
     total_hebrew = sum(c for _, c in hebrew_hits)
     print(f"Checked {len(defined_strings)} strings.xml entries; Hebrew string literals across Java files: {total_hebrew} (in {len(hebrew_hits)} files)")
+
+    if args.update_baseline:
+        write_hebrew_baseline(hebrew_hits)
+        print(f"Updated {BASELINE_PATH.relative_to(ROOT_DIR)} (total={total_hebrew}, files={len(hebrew_hits)})")
+
     if args.strict_hebrew and total_hebrew > 0:
         for rel, count in hebrew_hits[:20]:
             errors.append(f"Hardcoded Hebrew literals ({count}) in {rel}")
+    elif not args.update_baseline:
+        errors.extend(check_hebrew_against_baseline(hebrew_hits))
 
     if errors:
         for err in errors:

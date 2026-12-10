@@ -145,7 +145,7 @@ public class AudioPlaybackService extends Service {
     private void updateMediaSessionState(AudioPlayerManager mgr) {
         if (mediaSession == null) return;
         File song = mgr.getCurrentFile();
-        String title = song != null ? mgr.getDisplayTitle(song) : "ניגון שמע";
+        String title = ThemeHelper.formatBidiRtlText(song != null ? mgr.getDisplayTitle(song) : getString(R.string.audio_default_notif_title));
         Bitmap art = mgr.getCurrentArtwork();
         long dur = Math.max(1L, mgr.getDurationMs());
         long pos = Math.max(0L, mgr.getCurrentPositionMs());
@@ -195,7 +195,7 @@ public class AudioPlaybackService extends Service {
 
     private Notification buildNativeMediaNotification(AudioPlayerManager mgr) {
         File song = mgr.getCurrentFile();
-        String songTitle = song != null ? mgr.getDisplayTitle(song) : "ניגון שמע";
+        String songTitle = ThemeHelper.formatBidiRtlText(song != null ? mgr.getDisplayTitle(song) : getString(R.string.audio_default_notif_title));
         boolean playing = mgr.isPlaying();
         Bitmap artwork = mgr.getCurrentArtwork();
 

@@ -191,11 +191,14 @@ public class ArchiveViewerController {
         renderFolder[0] = () -> {
             entriesList.removeAllViews();
             String folderPath = currentArchiveFolder[0];
-            tvBreadcrumb.setText(folderPath.isEmpty() ? "/ (שורש הארכיון)" : ("/" + folderPath));
+            tvBreadcrumb.setText(ThemeHelper.formatBidiRtlText(
+                    folderPath.isEmpty() ? "/ (שורש הארכיון)" : ("/" + folderPath)));
+            ThemeHelper.applySmartRtlText(tvBreadcrumb);
             List<ArchiveUtils.ArchiveTreeNode> nodes = ArchiveUtils.listTreeChildren(allEntries, folderPath);
-            tvSub.setText("סה״כ " + allEntries.size() + " פריטים בארכיון • "
+            tvSub.setText(ThemeHelper.formatBidiRtlText("סה״כ " + allEntries.size() + " פריטים בארכיון • "
                     + nodes.size() + " בתיקייה זו • " + StorageUtils.formatSize(targetFile.length())
-                    + (needsPwdState[0] ? " • מוגן בסיסמה" : ""));
+                    + (needsPwdState[0] ? " • מוגן בסיסמה" : "")));
+            ThemeHelper.applySmartRtlText(tvSub);
 
             if (!folderPath.isEmpty()) {
                 LinearLayout upRow = new LinearLayout(activity);
@@ -218,10 +221,11 @@ public class ArchiveViewerController {
                 upRow.addView(ivUp, new LinearLayout.LayoutParams(dp(20), dp(20)));
 
                 TextView tvUp = new TextView(activity);
-                tvUp.setText(".. (חזרה לתיקייה הקודמת)");
+                tvUp.setText(ThemeHelper.formatBidiRtlText(".. (חזרה לתיקייה הקודמת)"));
                 tvUp.setTextColor(accent);
                 tvUp.setTextSize(13f);
                 tvUp.setTypeface(Typeface.DEFAULT_BOLD);
+                ThemeHelper.applySmartRtlText(tvUp);
                 LinearLayout.LayoutParams tvUpLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
                 tvUpLp.setMarginStart(dp(8));
                 upRow.addView(tvUp, tvUpLp);
@@ -277,9 +281,10 @@ public class ArchiveViewerController {
                 TextView tvMeta = new TextView(activity);
                 String metaText = node.directory ? "תיקייה" : (node.size >= 0 ? StorageUtils.formatSize(node.size) : "קובץ");
                 if (node.encrypted) metaText += " • מוגן";
-                tvMeta.setText(metaText);
+                tvMeta.setText(ThemeHelper.formatBidiRtlText(metaText));
                 tvMeta.setTextColor(textSecondary);
                 tvMeta.setTextSize(11f);
+                ThemeHelper.applySmartRtlText(tvMeta);
                 infoCol.addView(tvMeta);
                 row.addView(infoCol);
 

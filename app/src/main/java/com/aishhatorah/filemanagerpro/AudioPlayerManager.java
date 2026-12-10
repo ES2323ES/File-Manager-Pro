@@ -1,22 +1,32 @@
 package com.aishhatorah.filemanagerpro;
 
-import android.app.NotificationManager;
-import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
-import android.content.IntentFilter;
 import android.graphics.Bitmap;
-import android.media.AudioManager;
 import android.media.MediaMetadataRetriever;
-import android.media.MediaPlayer;
-import android.media.PlaybackParams;
 import android.media.audiofx.BassBoost;
 import android.media.audiofx.Equalizer;
-import android.os.Build;
+import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
+import android.widget.Toast;
 
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+import androidx.annotation.OptIn;
 import androidx.core.content.ContextCompat;
+import androidx.media3.common.AudioAttributes;
+import androidx.media3.common.C;
+import androidx.media3.common.MediaItem;
+import androidx.media3.common.PlaybackException;
+import androidx.media3.common.PlaybackParameters;
+import androidx.media3.common.Player;
+import androidx.media3.common.audio.AudioProcessor;
+import androidx.media3.common.util.UnstableApi;
+import androidx.media3.exoplayer.DefaultRenderersFactory;
+import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.exoplayer.audio.AudioSink;
+import androidx.media3.exoplayer.audio.DefaultAudioSink;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -24,15 +34,18 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CopyOnWriteArraySet;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * סעיפים 6, 22, 46: מנהל ניגון אודיו מתקדם הפועל ברקע,
- * כולל תור השמעה דינאמי (שינוי סדר, הוספה, הסרה), טיימר שינה, אקולייזר מובנה, באס-בוסט,
- * והשהיה אוטומטית כשהמכשיר מושתק (ווליום 0 או נא לא להפריע) עם חזרה אוטומטית.
+ * סעיפים 6, 22, 46 + 0.4.0: מנהל ניגון אודיו מתקדם המבוסס על Media3 ExoPlayer אסינכרוני
+ * (ללא תקיעות prepare על ה-UI, עם KaraokeAudioProcessor משולב בשרשרת ה-PCM):
+ * כולל תור השמעה דינאמי, טעינת עטיפת אלבום אסינכרונית ברקע, טיימר שינה, אקולייזר ובאס-בוסט.
  */
+@OptIn(markerClass = UnstableApi.class)
 public class AudioPlayerManager {
 
     public static final int REPEAT_OFF = 0;
@@ -51,23 +64,30 @@ public class AudioPlayerManager {
 
     private final Set<PlaybackListener> listeners = new CopyOnWriteArraySet<>();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
-    private final List<File> playlist = new ArrayList<>();
+    private final List<File> playlist = new CopyOnWriteArrayList<>();
     private final ConcurrentHashMap<String, String> titleCache = new ConcurrentHashMap<>();
     private final ExecutorService metadataExecutor = Executors.newSingleThreadExecutor();
+    private final AtomicInteger trackLoadGen = new AtomicInteger(0);
+    private final KaraokeAudioProcessor karaokeProcessor = new KaraokeAudioProcessor();
 
-    private MediaPlayer mediaPlayer;
+    private ExoPlayer exoPlayer;
     private Equalizer equalizer;
     private BassBoost bassBoost;
+    private int lastAudioSessionId = C.AUDIO_SESSION_ID_UNSET;
     private int selectedPresetIndex = -1;
     private short bassStrength = 0;
     private short[] customBandLevels = null;
 
-    private File currentFile;
-    private int currentIndex = -1;
-    private Bitmap currentArtwork;
-    private float playbackSpeed = 1.0f;
-    private int repeatMode = REPEAT_FOLDER;
-    private boolean prepared = false;
+    private volatile File currentFile;
+    private volatile int currentIndex = -1;
+    private volatile Bitmap currentArtwork;
+    private volatile float playbackSpeed = 1.0f;
+    private volatile int repeatMode = REPEAT_FOLDER;
+    private volatile boolean prepared = false;
+    private volatile int cachedDurationMs = 0;
+    private volatile int cachedPositionMs = 0;
+    private volatile boolean cachedIsPlaying = false;
+    private int consecutiveErrorCount = 0;
 
     private long sleepEndEpochMs = 0L;
     private final Runnable sleepCheckRunnable = new Runnable() {
@@ -77,32 +97,32 @@ public class AudioPlayerManager {
             long rem = sleepEndEpochMs - System.currentTimeMillis();
             if (rem <= 0L) {
                 sleepEndEpochMs = 0L;
-                try {
-                    if (mediaPlayer != null && mediaPlayer.isPlaying()) {
-                        mediaPlayer.pause();
+                runOnMain(() -> {
+                    if (exoPlayer != null && exoPlayer.isPlaying()) {
+                        exoPlayer.pause();
                     }
-                } catch (Throwable ignored) {
-                }
-                if (lastAppContext != null) {
-                    syncForegroundService(lastAppContext);
-                }
-                notifyListeners();
+                    cachedIsPlaying = false;
+                    if (lastAppContext != null) {
+                        syncForegroundService(lastAppContext);
+                    }
+                    notifyListeners();
+                });
             } else {
                 mainHandler.postDelayed(this, Math.min(rem, 1000L));
             }
         }
     };
     private Context lastAppContext;
-    private boolean pausedByDeviceSilence = false;
-    private boolean silenceReceiverRegistered = false;
-    private final BroadcastReceiver silenceReceiver = new BroadcastReceiver() {
-        @Override
-        public void onReceive(Context context, Intent intent) {
-            evaluateDeviceSilence(lastAppContext != null ? lastAppContext : context);
-        }
-    };
 
     private AudioPlayerManager() {
+    }
+
+    private void runOnMain(Runnable task) {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            task.run();
+        } else {
+            mainHandler.post(task);
+        }
     }
 
     public static boolean isDeviceSilenced(Context context) {
@@ -111,13 +131,6 @@ public class AudioPlayerManager {
 
     public boolean isPausedByDeviceSilence() {
         return false;
-    }
-
-    private void ensureSilenceMonitorRegistered(Context appCtx) {
-    }
-
-    private void evaluateDeviceSilence(Context ctx) {
-        pausedByDeviceSilence = false;
     }
 
     public void addListener(PlaybackListener l) {
@@ -129,7 +142,7 @@ public class AudioPlayerManager {
     }
 
     private void notifyListeners() {
-        mainHandler.post(() -> {
+        runOnMain(() -> {
             for (PlaybackListener l : listeners) {
                 try {
                     l.onPlaybackStateChanged();
@@ -140,15 +153,19 @@ public class AudioPlayerManager {
     }
 
     public boolean hasActiveSession() {
-        return currentFile != null && mediaPlayer != null && prepared;
+        return currentFile != null && (exoPlayer != null || prepared);
     }
 
     public boolean isPlaying() {
-        try {
-            return mediaPlayer != null && prepared && mediaPlayer.isPlaying();
-        } catch (Exception e) {
-            return false;
+        if (Looper.myLooper() == Looper.getMainLooper() && exoPlayer != null) {
+            try {
+                boolean now = exoPlayer.isPlaying();
+                cachedIsPlaying = now;
+                return now;
+            } catch (Throwable ignored) {
+            }
         }
+        return cachedIsPlaying;
     }
 
     public File getCurrentFile() {
@@ -177,34 +194,37 @@ public class AudioPlayerManager {
         final String fallback = resolveFallbackTitle(file.getName());
         titleCache.put(path, fallback);
         if (file.isFile()) {
-            metadataExecutor.execute(() -> {
-                MediaMetadataRetriever mmr = new MediaMetadataRetriever();
-                try {
-                    mmr.setDataSource(path);
-                    String tagTitle = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE);
-                    if (tagTitle != null) {
-                        String clean = tagTitle.trim();
-                        if (!clean.isEmpty() && !clean.equals(fallback)) {
-                            titleCache.put(path, clean);
-                            if (lastAppContext != null && currentFile != null
-                                    && path.equals(currentFile.getAbsolutePath())) {
-                                mainHandler.post(() -> {
-                                    if (lastAppContext != null) syncForegroundService(lastAppContext);
+            try {
+                metadataExecutor.execute(() -> {
+                    MediaMetadataRetriever mmr = new MediaMetadataRetriever();
+                    try {
+                        mmr.setDataSource(path);
+                        String tagTitle = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE);
+                        if (tagTitle != null) {
+                            String clean = tagTitle.trim();
+                            if (!clean.isEmpty() && !clean.equals(fallback)) {
+                                titleCache.put(path, clean);
+                                if (lastAppContext != null && currentFile != null
+                                        && path.equals(currentFile.getAbsolutePath())) {
+                                    mainHandler.post(() -> {
+                                        if (lastAppContext != null) syncForegroundService(lastAppContext);
+                                        notifyListeners();
+                                    });
+                                } else {
                                     notifyListeners();
-                                });
-                            } else {
-                                notifyListeners();
+                                }
                             }
                         }
-                    }
-                } catch (Throwable ignored) {
-                } finally {
-                    try {
-                        mmr.release();
                     } catch (Throwable ignored) {
+                    } finally {
+                        try {
+                            mmr.release();
+                        } catch (Throwable ignored) {
+                        }
                     }
-                }
-            });
+                });
+            } catch (Throwable ignored) {
+            }
         }
         return fallback;
     }
@@ -225,6 +245,26 @@ public class AudioPlayerManager {
         return repeatMode;
     }
 
+    public boolean isKaraokeEnabled() {
+        return karaokeProcessor.isKaraokeEnabled();
+    }
+
+    public boolean isCurrentTrackMono() {
+        return karaokeProcessor.isCurrentTrackMono();
+    }
+
+    public void setKaraokeEnabled(boolean enabled) {
+        karaokeProcessor.setKaraokeEnabled(enabled);
+        notifyListeners();
+    }
+
+    public boolean toggleKaraoke() {
+        boolean next = !karaokeProcessor.isKaraokeEnabled();
+        karaokeProcessor.setKaraokeEnabled(next);
+        notifyListeners();
+        return next;
+    }
+
     public List<File> getPlaylistSnapshot() {
         return new ArrayList<>(playlist);
     }
@@ -243,19 +283,27 @@ public class AudioPlayerManager {
     }
 
     public int getDurationMs() {
-        try {
-            return (mediaPlayer != null && prepared) ? Math.max(1, mediaPlayer.getDuration()) : 0;
-        } catch (Exception e) {
-            return 0;
+        if (Looper.myLooper() == Looper.getMainLooper() && exoPlayer != null) {
+            try {
+                long d = exoPlayer.getDuration();
+                if (d != C.TIME_UNSET && d > 0) {
+                    cachedDurationMs = (int) Math.min(Integer.MAX_VALUE, d);
+                }
+            } catch (Throwable ignored) {
+            }
         }
+        return cachedDurationMs;
     }
 
     public int getCurrentPositionMs() {
-        try {
-            return (mediaPlayer != null && prepared) ? Math.max(0, mediaPlayer.getCurrentPosition()) : 0;
-        } catch (Exception e) {
-            return 0;
+        if (Looper.myLooper() == Looper.getMainLooper() && exoPlayer != null) {
+            try {
+                long p = Math.max(0L, exoPlayer.getCurrentPosition());
+                cachedPositionMs = (int) Math.min(Integer.MAX_VALUE, p);
+            } catch (Throwable ignored) {
+            }
         }
+        return cachedPositionMs;
     }
 
     // ==================== תור ניגון דינאמי (סעיף 22) ====================
@@ -263,6 +311,7 @@ public class AudioPlayerManager {
     public void playTrackAt(Context context, int idx) {
         if (idx < 0 || idx >= playlist.size()) return;
         currentIndex = idx;
+        consecutiveErrorCount = 0;
         loadAndStartTrack(context.getApplicationContext(), playlist.get(idx));
     }
 
@@ -328,11 +377,14 @@ public class AudioPlayerManager {
         return shouldEnableEqualizer(selectedPresetIndex, customBandLevels);
     }
 
-    private void attachAudioEffects() {
+    private void attachAudioEffects(int sessionId) {
+        if (sessionId == C.AUDIO_SESSION_ID_UNSET || sessionId <= 0) return;
+        if (equalizer != null && lastAudioSessionId == sessionId) {
+            return;
+        }
         releaseAudioEffects();
-        if (mediaPlayer == null) return;
+        lastAudioSessionId = sessionId;
         try {
-            int sessionId = mediaPlayer.getAudioSessionId();
             equalizer = new Equalizer(0, sessionId);
             boolean eqActive = isEqualizerActive();
             short bands = equalizer.getNumberOfBands();
@@ -363,6 +415,7 @@ public class AudioPlayerManager {
         try { if (bassBoost != null) bassBoost.release(); } catch (Throwable ignored) {}
         equalizer = null;
         bassBoost = null;
+        lastAudioSessionId = C.AUDIO_SESSION_ID_UNSET;
     }
 
     public int getEqBandCount() {
@@ -488,101 +541,229 @@ public class AudioPlayerManager {
         notifyListeners();
     }
 
-    // ==================== Playback Core ====================
+    // ==================== Playback Core (ExoPlayer אסינכרוני) ====================
 
-    public void playOrAttachFile(Context context, File file) {
-        if (file == null || !file.exists()) return;
-        Context appCtx = context.getApplicationContext();
-        lastAppContext = appCtx;
-
-        if (currentFile != null
-                && currentFile.getAbsolutePath().equals(file.getAbsolutePath())
-                && mediaPlayer != null
-                && prepared) {
-            if (!isPlaying()) {
-                startInternal(appCtx);
-            } else {
-                syncForegroundService(appCtx);
-                notifyListeners();
+    private void ensurePlayerCreated(Context appCtx) {
+        if (exoPlayer != null) return;
+        DefaultRenderersFactory rf = new DefaultRenderersFactory(appCtx) {
+            @Nullable
+            @Override
+            protected AudioSink buildAudioSink(
+                    @NonNull Context context,
+                    boolean enableFloatOutput,
+                    boolean enableAudioTrackPlaybackParams
+            ) {
+                return new DefaultAudioSink.Builder(context)
+                        .setEnableFloatOutput(enableFloatOutput)
+                        .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                        .setAudioProcessors(new AudioProcessor[]{karaokeProcessor})
+                        .build();
             }
-            return;
-        }
+        };
+        exoPlayer = new ExoPlayer.Builder(appCtx, rf)
+                .setLooper(Looper.getMainLooper())
+                .build();
+        AudioAttributes audioAttrs = new AudioAttributes.Builder()
+                .setUsage(C.USAGE_MEDIA)
+                .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+                .build();
+        exoPlayer.setAudioAttributes(audioAttrs, true);
+        exoPlayer.setHandleAudioBecomingNoisy(true);
 
-        buildFolderPlaylist(file);
-        loadAndStartTrack(appCtx, file);
-    }
+        exoPlayer.addListener(new Player.Listener() {
+            @Override
+            public void onAudioSessionIdChanged(int audioSessionId) {
+                attachAudioEffects(audioSessionId);
+            }
 
-    private void buildFolderPlaylist(File target) {
-        playlist.clear();
-        currentIndex = 0;
-        File parent = target.getParentFile();
-        if (parent != null && parent.exists() && parent.isDirectory()) {
-            File[] siblings = parent.listFiles();
-            if (siblings != null) {
-                for (File f : siblings) {
-                    if (f.isFile() && isAudioFileName(f.getName())) {
-                        playlist.add(f);
+            @Override
+            public void onPlaybackStateChanged(int playbackState) {
+                Context ctx = lastAppContext;
+                if (playbackState == Player.STATE_READY) {
+                    prepared = true;
+                    consecutiveErrorCount = 0;
+                    if (exoPlayer != null) {
+                        long dur = exoPlayer.getDuration();
+                        cachedDurationMs = (dur != C.TIME_UNSET && dur > 0)
+                                ? (int) Math.min(Integer.MAX_VALUE, dur) : 0;
+                        cachedPositionMs = (int) Math.max(0L, Math.min(Integer.MAX_VALUE, exoPlayer.getCurrentPosition()));
+                        cachedIsPlaying = exoPlayer.isPlaying();
+                        attachAudioEffects(exoPlayer.getAudioSessionId());
+                    }
+                    if (ctx != null) syncForegroundService(ctx);
+                    notifyListeners();
+                } else if (playbackState == Player.STATE_ENDED) {
+                    cachedIsPlaying = false;
+                    if (ctx != null) {
+                        handleTrackCompleted(ctx);
                     }
                 }
             }
-        }
-        if (playlist.isEmpty()) {
-            playlist.add(target);
-        } else {
-            Collections.sort(playlist, (a, b) -> StorageUtils.compareHebrewFirst(a.getName(), b.getName()));
-            for (int i = 0; i < playlist.size(); i++) {
-                if (playlist.get(i).getAbsolutePath().equals(target.getAbsolutePath())) {
-                    currentIndex = i;
-                    break;
-                }
+
+            @Override
+            public void onIsPlayingChanged(boolean isPlaying) {
+                cachedIsPlaying = isPlaying;
+                if (lastAppContext != null) syncForegroundService(lastAppContext);
+                notifyListeners();
             }
+
+            @Override
+            public void onPlayerError(@NonNull PlaybackException error) {
+                Context ctx = lastAppContext;
+                if (ctx != null) {
+                    AppLogger.error(ctx, "Audio", "ExoPlayer error playing track", error);
+                }
+                prepared = false;
+                cachedIsPlaying = false;
+                consecutiveErrorCount++;
+                if (ctx != null) {
+                    Toast.makeText(ctx, ctx.getString(R.string.audio_playback_error), Toast.LENGTH_SHORT).show();
+                    syncForegroundService(ctx);
+                }
+                notifyListeners();
+            }
+        });
+    }
+
+    public void playOrAttachFile(Context context, File file) {
+        if (file == null || !file.exists()) return;
+        final Context appCtx = context.getApplicationContext();
+        lastAppContext = appCtx;
+        consecutiveErrorCount = 0;
+
+        if (currentFile != null
+                && currentFile.getAbsolutePath().equals(file.getAbsolutePath())
+                && exoPlayer != null) {
+            runOnMain(() -> {
+                if (exoPlayer == null) {
+                    buildFolderPlaylistAsync(file);
+                    loadAndStartTrack(appCtx, file);
+                    return;
+                }
+                if (!exoPlayer.isPlaying()) {
+                    exoPlayer.setPlaybackParameters(new PlaybackParameters(playbackSpeed));
+                    exoPlayer.play();
+                    cachedIsPlaying = true;
+                }
+                syncForegroundService(appCtx);
+                notifyListeners();
+            });
+            return;
+        }
+
+        // טוען את השיר שנבחר מיד ואת רשימת התיקייה ברקע כדי לא לתקוע את ה-UI בפתיחה
+        playlist.clear();
+        playlist.add(file);
+        currentIndex = 0;
+        buildFolderPlaylistAsync(file);
+        loadAndStartTrack(appCtx, file);
+    }
+
+    private void buildFolderPlaylistAsync(final File target) {
+        final File parent = target.getParentFile();
+        if (parent == null || !parent.exists() || !parent.isDirectory()) return;
+        try {
+            metadataExecutor.execute(() -> {
+                File[] siblings = parent.listFiles();
+                if (siblings == null || siblings.length == 0) return;
+                List<File> found = new ArrayList<>();
+                for (File f : siblings) {
+                    if (f != null && f.isFile() && isAudioFileName(f.getName())) {
+                        found.add(f);
+                    }
+                }
+                if (found.isEmpty()) return;
+                Collections.sort(found, (a, b) -> StorageUtils.compareHebrewFirst(a.getName(), b.getName()));
+                runOnMain(() -> {
+                    if (currentFile == null || !currentFile.getAbsolutePath().equals(target.getAbsolutePath())) {
+                        return;
+                    }
+                    playlist.clear();
+                    playlist.addAll(found);
+                    int foundIdx = 0;
+                    String targetPath = target.getAbsolutePath();
+                    for (int i = 0; i < found.size(); i++) {
+                        if (found.get(i).getAbsolutePath().equals(targetPath)) {
+                            foundIdx = i;
+                            break;
+                        }
+                    }
+                    currentIndex = foundIdx;
+                    if (lastAppContext != null && prepared) {
+                        syncForegroundService(lastAppContext);
+                    }
+                    notifyListeners();
+                });
+            });
+        } catch (Throwable ignored) {
         }
     }
 
     private void loadAndStartTrack(Context appCtx, File file) {
+        if (file == null || !file.exists()) return;
         lastAppContext = appCtx;
-        ensureSilenceMonitorRegistered(appCtx);
-        pausedByDeviceSilence = false;
-        releaseMediaPlayerOnly();
+        final int loadGen = trackLoadGen.incrementAndGet();
         currentFile = file;
-        currentArtwork = FileThumbnailLoader.extractAudioEmbeddedArt(file, 720);
+        currentArtwork = null;
+        cachedDurationMs = 0;
+        cachedPositionMs = 0;
+        cachedIsPlaying = true;
+        prepared = false;
 
+        // חילוץ תמונת אלבום ברקע — מונע תקיעה של ה-UI
         try {
-            mediaPlayer = new MediaPlayer();
-            mediaPlayer.setDataSource(file.getAbsolutePath());
-            mediaPlayer.prepare();
-            prepared = true;
-            attachAudioEffects();
-            pausedByDeviceSilence = false;
-            applySpeedInternal(true);
-            mediaPlayer.setOnCompletionListener(mp -> handleTrackCompleted(appCtx));
-            syncForegroundService(appCtx);
-            notifyListeners();
-        } catch (Exception e) {
-            AppLogger.error(appCtx, "Audio", "Failed preparing track", e);
-            releaseMediaPlayerOnly();
-            notifyListeners();
+            metadataExecutor.execute(() -> {
+                Bitmap art = FileThumbnailLoader.extractAudioEmbeddedArt(file, 720);
+                runOnMain(() -> {
+                    if (trackLoadGen.get() != loadGen || currentFile == null
+                            || !file.getAbsolutePath().equals(currentFile.getAbsolutePath())) {
+                        return;
+                    }
+                    currentArtwork = art;
+                    syncForegroundService(appCtx);
+                    notifyListeners();
+                });
+            });
+        } catch (Throwable ignored) {
         }
+
+        runOnMain(() -> {
+            if (trackLoadGen.get() != loadGen) return;
+            try {
+                ensurePlayerCreated(appCtx);
+                exoPlayer.stop();
+                exoPlayer.clearMediaItems();
+                exoPlayer.setMediaItem(MediaItem.fromUri(Uri.fromFile(file)));
+                exoPlayer.setPlaybackParameters(new PlaybackParameters(playbackSpeed));
+                exoPlayer.prepare();
+                exoPlayer.setPlayWhenReady(true);
+                prepared = true;
+                syncForegroundService(appCtx);
+                notifyListeners();
+            } catch (Throwable e) {
+                AppLogger.error(appCtx, "Audio", "Failed preparing track in ExoPlayer", e);
+                releasePlayerOnly();
+                notifyListeners();
+            }
+        });
     }
 
     private void handleTrackCompleted(Context appCtx) {
         if (repeatMode == REPEAT_ONE && currentFile != null) {
-            try {
-                if (mediaPlayer != null && prepared) {
-                    mediaPlayer.seekTo(0);
-                    pausedByDeviceSilence = false;
-                    applySpeedInternal(true);
-                    syncForegroundService(appCtx);
-                    notifyListeners();
-                    return;
-                }
-            } catch (Exception ignored) {
+            if (exoPlayer != null) {
+                exoPlayer.seekTo(0);
+                exoPlayer.setPlaybackParameters(new PlaybackParameters(playbackSpeed));
+                exoPlayer.play();
+                cachedIsPlaying = true;
+                syncForegroundService(appCtx);
+                notifyListeners();
+                return;
             }
             loadAndStartTrack(appCtx, currentFile);
             return;
         }
 
-        if (repeatMode == REPEAT_FOLDER && !playlist.isEmpty()) {
+        if (repeatMode == REPEAT_FOLDER && !playlist.isEmpty() && consecutiveErrorCount < playlist.size()) {
             currentIndex = (currentIndex + 1) % playlist.size();
             loadAndStartTrack(appCtx, playlist.get(currentIndex));
             return;
@@ -592,51 +773,19 @@ public class AudioPlayerManager {
         notifyListeners();
     }
 
-    private void startInternal(Context appCtx) {
-        if (mediaPlayer == null || !prepared) return;
-        try {
-            pausedByDeviceSilence = false;
-            applySpeedInternal(true);
-            syncForegroundService(appCtx);
-            notifyListeners();
-        } catch (Exception ignored) {
-        }
-    }
-
-    private void applySpeedInternal(boolean shouldPlay) {
-        if (mediaPlayer == null || !prepared) return;
-        try {
-            if (shouldPlay && !mediaPlayer.isPlaying()) {
-                mediaPlayer.start();
-            } else if (!shouldPlay && mediaPlayer.isPlaying()) {
-                mediaPlayer.pause();
-            }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                boolean customSpeed = Math.abs(playbackSpeed - 1.0f) >= 0.02f;
-                if (shouldPlay && (customSpeed || mediaPlayer.isPlaying())) {
-                    PlaybackParams params = mediaPlayer.getPlaybackParams();
-                    if (params == null) params = new PlaybackParams();
-                    if (Math.abs(params.getSpeed() - playbackSpeed) >= 0.01f) {
-                        params.setSpeed(playbackSpeed);
-                        mediaPlayer.setPlaybackParams(params);
-                    }
-                }
-            }
-        } catch (Exception e) {
-            try {
-                if (shouldPlay && !mediaPlayer.isPlaying()) mediaPlayer.start();
-            } catch (Exception ignored) {
-            }
-        }
-    }
-
     public void setPlaybackSpeed(Context context, float speed) {
         this.playbackSpeed = Math.max(0.25f, Math.min(3.0f, speed));
-        if (isPlaying()) {
-            applySpeedInternal(true);
-        }
-        if (context != null) syncForegroundService(context.getApplicationContext());
-        notifyListeners();
+        final Context appCtx = context != null ? context.getApplicationContext() : lastAppContext;
+        runOnMain(() -> {
+            if (exoPlayer != null) {
+                try {
+                    exoPlayer.setPlaybackParameters(new PlaybackParameters(playbackSpeed));
+                } catch (Throwable ignored) {
+                }
+            }
+            if (appCtx != null) syncForegroundService(appCtx);
+            notifyListeners();
+        });
     }
 
     public void setRepeatMode(int mode) {
@@ -651,31 +800,48 @@ public class AudioPlayerManager {
     }
 
     public void togglePlayPause(Context context) {
-        if (mediaPlayer == null || !prepared) return;
-        Context appCtx = context.getApplicationContext();
-        lastAppContext = appCtx;
-        try {
-            pausedByDeviceSilence = false;
-            if (mediaPlayer.isPlaying()) {
-                mediaPlayer.pause();
-            } else {
-                applySpeedInternal(true);
+        if (currentFile == null) return;
+        final Context appCtx = context != null ? context.getApplicationContext() : lastAppContext;
+        if (appCtx != null) lastAppContext = appCtx;
+        runOnMain(() -> {
+            if (exoPlayer == null) {
+                if (appCtx != null) loadAndStartTrack(appCtx, currentFile);
+                return;
             }
-            syncForegroundService(appCtx);
-            notifyListeners();
-        } catch (Exception ignored) {
-        }
+            try {
+                if (exoPlayer.isPlaying()) {
+                    exoPlayer.pause();
+                    cachedIsPlaying = false;
+                } else {
+                    if (exoPlayer.getPlaybackState() == Player.STATE_ENDED) {
+                        exoPlayer.seekTo(0);
+                    } else if (exoPlayer.getPlaybackState() == Player.STATE_IDLE) {
+                        exoPlayer.prepare();
+                    }
+                    exoPlayer.setPlaybackParameters(new PlaybackParameters(playbackSpeed));
+                    exoPlayer.play();
+                    cachedIsPlaying = true;
+                }
+                if (appCtx != null) syncForegroundService(appCtx);
+                notifyListeners();
+            } catch (Throwable ignored) {
+            }
+        });
     }
 
     public void seekTo(int positionMs) {
-        if (mediaPlayer == null || !prepared) return;
-        try {
-            int clamped = Math.max(0, Math.min(getDurationMs(), positionMs));
-            mediaPlayer.seekTo(clamped);
-            if (lastAppContext != null) syncForegroundService(lastAppContext);
-            notifyListeners();
-        } catch (Exception ignored) {
-        }
+        runOnMain(() -> {
+            if (exoPlayer == null) return;
+            try {
+                int dur = getDurationMs();
+                long clamped = dur > 0 ? Math.max(0, Math.min(dur, positionMs)) : Math.max(0, positionMs);
+                exoPlayer.seekTo(clamped);
+                cachedPositionMs = (int) Math.min(Integer.MAX_VALUE, clamped);
+                if (lastAppContext != null) syncForegroundService(lastAppContext);
+                notifyListeners();
+            } catch (Throwable ignored) {
+            }
+        });
     }
 
     public void seekBy(int deltaMs) {
@@ -684,6 +850,7 @@ public class AudioPlayerManager {
 
     public void playNext(Context context) {
         if (playlist.isEmpty() || currentFile == null) return;
+        consecutiveErrorCount = 0;
         currentIndex = (currentIndex + 1) % playlist.size();
         loadAndStartTrack(context.getApplicationContext(), playlist.get(currentIndex));
     }
@@ -694,12 +861,14 @@ public class AudioPlayerManager {
             seekTo(0);
             return;
         }
+        consecutiveErrorCount = 0;
         currentIndex = (currentIndex - 1 + playlist.size()) % playlist.size();
         loadAndStartTrack(context.getApplicationContext(), playlist.get(currentIndex));
     }
 
     public void playPreviousTrackImmediate(Context context) {
         if (playlist.isEmpty() || currentFile == null) return;
+        consecutiveErrorCount = 0;
         currentIndex = (currentIndex - 1 + playlist.size()) % playlist.size();
         loadAndStartTrack(context.getApplicationContext(), playlist.get(currentIndex));
     }
@@ -707,10 +876,14 @@ public class AudioPlayerManager {
     public void stopAndDismiss(Context context) {
         mainHandler.removeCallbacks(sleepCheckRunnable);
         sleepEndEpochMs = 0L;
-        pausedByDeviceSilence = false;
-        releaseMediaPlayerOnly();
+        trackLoadGen.incrementAndGet();
+        karaokeProcessor.setKaraokeEnabled(false);
+        runOnMain(this::releasePlayerOnly);
         currentFile = null;
         currentArtwork = null;
+        cachedDurationMs = 0;
+        cachedPositionMs = 0;
+        cachedIsPlaying = false;
         if (context != null) {
             Intent stopIntent = new Intent(context.getApplicationContext(), AudioPlaybackService.class);
             stopIntent.setAction(AudioPlaybackService.ACTION_STOP_SERVICE);
@@ -722,17 +895,19 @@ public class AudioPlayerManager {
         notifyListeners();
     }
 
-    private void releaseMediaPlayerOnly() {
+    private void releasePlayerOnly() {
         prepared = false;
+        cachedIsPlaying = false;
         releaseAudioEffects();
-        if (mediaPlayer != null) {
-            try { mediaPlayer.stop(); } catch (Exception ignored) {}
-            try { mediaPlayer.release(); } catch (Exception ignored) {}
-            mediaPlayer = null;
+        if (exoPlayer != null) {
+            try { exoPlayer.stop(); } catch (Throwable ignored) {}
+            try { exoPlayer.release(); } catch (Throwable ignored) {}
+            exoPlayer = null;
         }
     }
 
     private void syncForegroundService(Context appCtx) {
+        if (appCtx == null) return;
         try {
             Intent svc = new Intent(appCtx, AudioPlaybackService.class);
             svc.setAction(AudioPlaybackService.ACTION_SYNC);

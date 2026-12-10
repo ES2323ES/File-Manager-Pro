@@ -364,6 +364,7 @@ public class AudioViewerController {
         tvElapsedLeftmost.setText("00:00");
         tvElapsedLeftmost.setTextColor(accent);
         tvElapsedLeftmost.setTextSize(14f);
+        tvElapsedLeftmost.setTextDirection(View.TEXT_DIRECTION_LTR);
         tvElapsedLeftmost.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
         timeRowLtr.addView(tvElapsedLeftmost);
 
@@ -371,6 +372,7 @@ public class AudioViewerController {
         tvTotalNextToIt.setText("  /  00:00");
         tvTotalNextToIt.setTextColor(accent);
         tvTotalNextToIt.setTextSize(13.5f);
+        tvTotalNextToIt.setTextDirection(View.TEXT_DIRECTION_LTR);
         tvTotalNextToIt.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
         timeRowLtr.addView(tvTotalNextToIt);
 
@@ -438,24 +440,32 @@ public class AudioViewerController {
         controlsColumn.addView(transportRow, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        FrameLayout secondRow = new FrameLayout(activity);
+        LinearLayout secondRow = new LinearLayout(activity);
+        secondRow.setOrientation(LinearLayout.HORIZONTAL);
         secondRow.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
-        secondRow.setPadding(dp(14), dp(2), dp(14), dp(2));
+        secondRow.setGravity(Gravity.CENTER_VERTICAL);
+        secondRow.setPadding(dp(8), dp(2), dp(8), dp(2));
 
-        final ImageButton btnMorePlus = ViewerUiHelper.createCleanBorderlessIconButton(activity, R.drawable.ic_more_dots, secRowBtnPx, textPrimary);
-        btnMorePlus.setContentDescription("כלים נוספים");
-        secondRow.addView(btnMorePlus, new FrameLayout.LayoutParams(
-                secRowBtnPx, secRowBtnPx, Gravity.RIGHT | Gravity.CENTER_VERTICAL));
-
-        final ImageButton btnSpeedCenter = ViewerUiHelper.createCleanBorderlessIconButton(activity, R.drawable.ic_speed, secRowBtnPx, textPrimary);
-        btnSpeedCenter.setContentDescription("מהירות השמעה");
-        secondRow.addView(btnSpeedCenter, new FrameLayout.LayoutParams(
-                secRowBtnPx, secRowBtnPx, Gravity.CENTER));
+        final ImageButton btnKaraoke = ViewerUiHelper.createCleanBorderlessIconButton(activity, R.drawable.ic_karaoke, secRowBtnPx, textPrimary);
+        btnKaraoke.setContentDescription(activity.getString(R.string.audio_karaoke_cd));
 
         final ImageButton btnRepeatMode = ViewerUiHelper.createCleanBorderlessIconButton(activity, R.drawable.ic_repeat_off, secRowBtnPx, textPrimary);
         btnRepeatMode.setContentDescription("חזרה");
-        secondRow.addView(btnRepeatMode, new FrameLayout.LayoutParams(
-                secRowBtnPx, secRowBtnPx, Gravity.LEFT | Gravity.CENTER_VERTICAL));
+
+        final ImageButton btnSpeedCenter = ViewerUiHelper.createCleanBorderlessIconButton(activity, R.drawable.ic_speed, secRowBtnPx, textPrimary);
+        btnSpeedCenter.setContentDescription("מהירות השמעה");
+
+        final ImageButton btnMorePlus = ViewerUiHelper.createCleanBorderlessIconButton(activity, R.drawable.ic_more_dots, secRowBtnPx, textPrimary);
+        btnMorePlus.setContentDescription("כלים נוספים");
+
+        ImageButton[] rowButtons = new ImageButton[]{btnKaraoke, btnRepeatMode, btnSpeedCenter, btnMorePlus};
+        for (ImageButton rowBtn : rowButtons) {
+            FrameLayout slot = new FrameLayout(activity);
+            slot.addView(rowBtn, new FrameLayout.LayoutParams(
+                    secRowBtnPx, secRowBtnPx, Gravity.CENTER));
+            secondRow.addView(slot, new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        }
 
         controlsColumn.addView(secondRow, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -525,6 +535,7 @@ public class AudioViewerController {
             btnMorePlus.setColorFilter(pal.textPrimary);
             btnSpeedCenter.setColorFilter(Math.abs(mgr.getPlaybackSpeed() - 1.0f) >= 0.02f ? pal.accent : pal.textPrimary);
             btnRepeatMode.setColorFilter(mgr.getRepeatMode() != AudioPlayerManager.REPEAT_OFF ? pal.accent : pal.textPrimary);
+            btnKaraoke.setColorFilter(mgr.isKaraokeEnabled() ? pal.accent : pal.textPrimary);
 
             Bitmap curArt = mgr.getCurrentArtwork();
             if (curArt == null || curArt.isRecycled()) {
@@ -553,6 +564,17 @@ public class AudioViewerController {
             btnRepeatMode.setImageResource(lastRepeatRes[0]);
             btnRepeatMode.setColorFilter(nextMode != AudioPlayerManager.REPEAT_OFF
                     ? activePalHolder[0].accent : activePalHolder[0].textPrimary);
+        });
+
+        btnKaraoke.setOnClickListener(v -> {
+            boolean enabled = mgr.toggleKaraoke();
+            btnKaraoke.setColorFilter(enabled ? activePalHolder[0].accent : activePalHolder[0].textPrimary);
+            String msg = enabled
+                    ? activity.getString(mgr.isCurrentTrackMono()
+                            ? R.string.audio_karaoke_mono_note
+                            : R.string.audio_karaoke_on)
+                    : activity.getString(R.string.audio_karaoke_off);
+            Toast.makeText(activity, msg, Toast.LENGTH_SHORT).show();
         });
 
         btnMorePlus.setOnClickListener(v -> {
@@ -649,6 +671,7 @@ public class AudioViewerController {
         });
 
         final Runnable syncAudioUi = () -> {
+            if (activity.isFinishing() || activity.isDestroyed()) return;
             File active = mgr.getCurrentFile();
             if (active != null) {
                 host.setTargetFile(active);
@@ -686,6 +709,8 @@ public class AudioViewerController {
                         ? activePalHolder[0].accent : activePalHolder[0].textPrimary);
                 btnRepeatMode.setColorFilter(mgr.getRepeatMode() != AudioPlayerManager.REPEAT_OFF
                         ? activePalHolder[0].accent : activePalHolder[0].textPrimary);
+                btnKaraoke.setColorFilter(mgr.isKaraokeEnabled()
+                        ? activePalHolder[0].accent : activePalHolder[0].textPrimary);
             }
 
             boolean playingNow = mgr.isPlaying();
@@ -711,7 +736,7 @@ public class AudioViewerController {
         host.getUiHandler().post(new Runnable() {
             @Override
             public void run() {
-                if (!audioTickerActive) return;
+                if (!audioTickerActive || activity.isFinishing() || activity.isDestroyed()) return;
                 int dur = mgr.getDurationMs();
                 int pos = mgr.getCurrentPositionMs();
                 seekBar.setAnimationsEnabled(!PrefsManager.isReduceAnimations(activity));

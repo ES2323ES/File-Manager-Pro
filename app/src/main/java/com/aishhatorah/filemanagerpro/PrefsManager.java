@@ -696,14 +696,14 @@ public class PrefsManager {
     }
 
     public static String getAppFontKey(Context context) {
-        if (context == null) return FontManager.KEY_SYSTEM;
-        String val = prefs(context).getString("app_font_key", FontManager.KEY_SYSTEM);
-        return (val == null || val.trim().isEmpty()) ? FontManager.KEY_SYSTEM : val.trim();
+        if (context == null) return FontManager.KEY_VARELA;
+        String val = prefs(context).getString("app_font_key", FontManager.KEY_VARELA);
+        return (val == null || val.trim().isEmpty()) ? FontManager.KEY_VARELA : val.trim();
     }
 
     public static void setAppFontKey(Context context, String key) {
         if (context == null) return;
-        String clean = (key == null || key.trim().isEmpty()) ? FontManager.KEY_SYSTEM : key.trim();
+        String clean = (key == null || key.trim().isEmpty()) ? FontManager.KEY_VARELA : key.trim();
         prefs(context).edit().putString("app_font_key", clean).apply();
     }
 
@@ -734,6 +734,131 @@ public class PrefsManager {
     public static void setFirstLaunchOnboardingDone(Context context, boolean done) {
         if (context == null) return;
         prefs(context).edit().putBoolean("first_launch_onboarding_done", done).apply();
+    }
+
+    // ==================== הגדרות מערך GIF (0.4.0) ====================
+    public static int getGifCreateFps(Context context) {
+        if (context == null) return 10;
+        return Math.max(1, Math.min(30, prefs(context).getInt("gif_create_fps", 10)));
+    }
+
+    public static void setGifCreateFps(Context context, int fps) {
+        if (context == null) return;
+        prefs(context).edit().putInt("gif_create_fps", Math.max(1, Math.min(30, fps))).apply();
+    }
+
+    public static int getGifCreateWidth(Context context) {
+        if (context == null) return 480;
+        return Math.max(0, prefs(context).getInt("gif_create_width", 480));
+    }
+
+    public static void setGifCreateWidth(Context context, int width) {
+        if (context == null) return;
+        prefs(context).edit().putInt("gif_create_width", Math.max(0, width)).apply();
+    }
+
+    public static int getGifCreateColors(Context context) {
+        if (context == null) return 256;
+        int v = prefs(context).getInt("gif_create_colors", 256);
+        return (v == 64 || v == 128 || v == 256) ? v : 256;
+    }
+
+    public static void setGifCreateColors(Context context, int colors) {
+        if (context == null) return;
+        int clean = (colors == 64 || colors == 128 || colors == 256) ? colors : 256;
+        prefs(context).edit().putInt("gif_create_colors", clean).apply();
+    }
+
+    public static boolean isGifCreateDither(Context context) {
+        return context == null || prefs(context).getBoolean("gif_create_dither", true);
+    }
+
+    public static void setGifCreateDither(Context context, boolean dither) {
+        if (context == null) return;
+        prefs(context).edit().putBoolean("gif_create_dither", dither).apply();
+    }
+
+    public static int getGifCreateLoopCount(Context context) {
+        if (context == null) return 0; // 0 = אינסוף, -1 = פעם אחת, >0 = N חזרות
+        return prefs(context).getInt("gif_create_loop_count", 0);
+    }
+
+    public static void setGifCreateLoopCount(Context context, int loopCount) {
+        if (context == null) return;
+        prefs(context).edit().putInt("gif_create_loop_count", Math.max(-1, Math.min(999, loopCount))).apply();
+    }
+
+    public static float getGifCreateSpeed(Context context) {
+        if (context == null) return 1.0f;
+        float sp = prefs(context).getFloat("gif_create_speed", 1.0f);
+        return Math.max(0.25f, Math.min(4.0f, sp));
+    }
+
+    public static void setGifCreateSpeed(Context context, float speed) {
+        if (context == null) return;
+        prefs(context).edit().putFloat("gif_create_speed", Math.max(0.25f, Math.min(4.0f, speed))).apply();
+    }
+
+    public static int getGifExtractSelectionMode(Context context) {
+        if (context == null) return 0;
+        return Math.max(0, Math.min(3, prefs(context).getInt("gif_extract_mode", 0)));
+    }
+
+    public static void setGifExtractSelectionMode(Context context, int mode) {
+        if (context == null) return;
+        prefs(context).edit().putInt("gif_extract_mode", Math.max(0, Math.min(3, mode))).apply();
+    }
+
+    public static int getGifExtractEveryN(Context context) {
+        if (context == null) return 2;
+        return Math.max(1, Math.min(100, prefs(context).getInt("gif_extract_every_n", 2)));
+    }
+
+    public static void setGifExtractEveryN(Context context, int n) {
+        if (context == null) return;
+        prefs(context).edit().putInt("gif_extract_every_n", Math.max(1, Math.min(100, n))).apply();
+    }
+
+    public static int getGifExtractMaxCount(Context context) {
+        if (context == null) return 24;
+        return Math.max(1, Math.min(300, prefs(context).getInt("gif_extract_max_count", 24)));
+    }
+
+    public static void setGifExtractMaxCount(Context context, int count) {
+        if (context == null) return;
+        prefs(context).edit().putInt("gif_extract_max_count", Math.max(1, Math.min(300, count))).apply();
+    }
+
+    public static String getGifExtractFormat(Context context) {
+        if (context == null) return "PNG";
+        String f = prefs(context).getString("gif_extract_format", "PNG");
+        if ("JPEG".equals(f) || "WEBP".equals(f)) return f;
+        return "PNG";
+    }
+
+    public static void setGifExtractFormat(Context context, String fmt) {
+        if (context == null) return;
+        String clean = ("JPEG".equals(fmt) || "WEBP".equals(fmt)) ? fmt : "PNG";
+        prefs(context).edit().putString("gif_extract_format", clean).apply();
+    }
+
+    public static int getGifExtractQuality(Context context) {
+        if (context == null) return 95;
+        return Math.max(60, Math.min(100, prefs(context).getInt("gif_extract_quality", 95)));
+    }
+
+    public static void setGifExtractQuality(Context context, int quality) {
+        if (context == null) return;
+        prefs(context).edit().putInt("gif_extract_quality", Math.max(60, Math.min(100, quality))).apply();
+    }
+
+    public static boolean isGifExtractKeepOriginalSize(Context context) {
+        return context == null || prefs(context).getBoolean("gif_extract_keep_orig_size", true);
+    }
+
+    public static void setGifExtractKeepOriginalSize(Context context, boolean keepOriginal) {
+        if (context == null) return;
+        prefs(context).edit().putBoolean("gif_extract_keep_orig_size", keepOriginal).apply();
     }
 
     public static void resetAll(Context context) {

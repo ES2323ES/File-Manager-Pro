@@ -2,6 +2,7 @@ package com.aishhatorah.filemanagerpro;
 
 import android.graphics.Typeface;
 import android.os.Bundle;
+import android.transition.TransitionManager;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
@@ -15,8 +16,8 @@ import android.widget.TextView;
 import androidx.appcompat.app.AppCompatActivity;
 
 /**
- * מדריך למשתמש קליל וברור בעיצוב זכוכית נקייה מעל רקע מותאם,
- * עם כותרת מיושרת לימין (כולל שם האפליקציה ומספר הגרסה) ומחרוזות מ-strings.xml.
+ * מדריך למשתמש אינטראקטיבי עם סעיפים מתקפלים בעיצוב זכוכית נקייה,
+ * התאמה אוטומטית למהדורה (רגילה / כשרה), למסכים קטנים ולתצוגה לרוחב.
  */
 public class UserGuideActivity extends AppCompatActivity {
 
@@ -71,7 +72,9 @@ public class UserGuideActivity extends AppCompatActivity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         TextView tvSub = new TextView(this);
-        tvSub.setText(ThemeHelper.formatBidiRtlText(getString(R.string.app_name) + " " + BuildConfig.VERSION_NAME));
+        String editionBadge = getString(BuildConfig.KOSHER ? R.string.about_badge_kosher : R.string.about_badge_official);
+        tvSub.setText(ThemeHelper.formatBidiRtlText(
+                getString(R.string.app_name) + " " + BuildConfig.VERSION_NAME + " (" + editionBadge + ")"));
         tvSub.setTextSize(ThemeHelper.spScaled(this, 12.5f));
         tvSub.setTextColor(textSecondary);
         ThemeHelper.applySmartRtlText(tvSub);
@@ -97,21 +100,31 @@ public class UserGuideActivity extends AppCompatActivity {
                 : ViewGroup.LayoutParams.MATCH_PARENT;
         bodyOuter.addView(body, new LinearLayout.LayoutParams(bodyW, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        addGuideCard(body, theme, textPrimary, accent,
-                getString(R.string.guide_sec1_title), getString(R.string.guide_sec1_body));
-        addGuideCard(body, theme, textPrimary, accent,
-                getString(R.string.guide_sec2_title), getString(R.string.guide_sec2_body));
-        addGuideCard(body, theme, textPrimary, accent,
-                getString(R.string.guide_sec3_title), getString(R.string.guide_sec3_body));
-        addGuideCard(body, theme, textPrimary, accent,
-                getString(R.string.guide_sec4_title), getString(R.string.guide_sec4_body));
-        addGuideCard(body, theme, textPrimary, accent,
-                getString(R.string.guide_sec5_title), getString(R.string.guide_sec5_body));
-        addGuideCard(body, theme, textPrimary, accent,
-                getString(R.string.guide_sec6_title), getString(R.string.guide_sec6_body));
+        if (BuildConfig.KOSHER) {
+            addAccordionGuideCard(body, theme, textPrimary, accent,
+                    getString(R.string.guide_kosher_diff_title), getString(R.string.guide_kosher_diff_body), true);
+        }
+
+        addAccordionGuideCard(body, theme, textPrimary, accent,
+                getString(R.string.guide_sec1_title), getString(R.string.guide_sec1_body), !BuildConfig.KOSHER);
+        addAccordionGuideCard(body, theme, textPrimary, accent,
+                getString(R.string.guide_sec2_title), getString(R.string.guide_sec2_body), false);
+        addAccordionGuideCard(body, theme, textPrimary, accent,
+                getString(R.string.guide_sec3_title), getString(R.string.guide_sec3_body), false);
+        addAccordionGuideCard(body, theme, textPrimary, accent,
+                getString(R.string.guide_sec4_title), getString(R.string.guide_sec4_body), false);
+        if (!BuildConfig.KOSHER) {
+            addAccordionGuideCard(body, theme, textPrimary, accent,
+                    getString(R.string.guide_sec5_title), getString(R.string.guide_sec5_body), false);
+        }
+        addAccordionGuideCard(body, theme, textPrimary, accent,
+                getString(R.string.guide_sec6_title), getString(R.string.guide_sec6_body), false);
+        addAccordionGuideCard(body, theme, textPrimary, accent,
+                getString(R.string.guide_sec7_title), getString(R.string.guide_sec7_body), false);
 
         mainScroll.addView(bodyOuter);
         root.addView(mainScroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        FontManager.applyToViewTree(this, root);
         setContentView(root);
     }
 
@@ -123,30 +136,64 @@ public class UserGuideActivity extends AppCompatActivity {
         ));
     }
 
-    private void addGuideCard(LinearLayout parent, int theme, int textPrimary, int accent,
-                              String title, String content) {
+    private void addAccordionGuideCard(
+            LinearLayout parent,
+            int theme,
+            int textPrimary,
+            int accent,
+            String title,
+            String content,
+            boolean initialExpanded
+    ) {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
+        card.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         card.setPadding(dp(14), dp(12), dp(14), dp(12));
         card.setBackground(ThemeHelper.createGlassCardBackground(this, theme, 16f, true, false));
         card.setElevation(dp(2));
 
+        LinearLayout headerRow = new LinearLayout(this);
+        headerRow.setOrientation(LinearLayout.HORIZONTAL);
+        headerRow.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        headerRow.setGravity(Gravity.CENTER_VERTICAL);
+        headerRow.setMinimumHeight(dp(36));
+
         TextView tvHdr = new TextView(this);
         tvHdr.setText(ThemeHelper.formatBidiRtlText(title));
         tvHdr.setTextColor(accent);
-        tvHdr.setTextSize(ThemeHelper.spScaled(this, 15f));
+        tvHdr.setTextSize(ThemeHelper.spScaled(this, 14.5f));
         tvHdr.setTypeface(Typeface.DEFAULT_BOLD);
-        tvHdr.setPadding(0, 0, 0, dp(6));
         ThemeHelper.applySmartRtlText(tvHdr);
-        card.addView(tvHdr);
+        headerRow.addView(tvHdr, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        ImageView ivChevron = new ImageView(this);
+        ivChevron.setImageResource(R.drawable.ic_chevron_down);
+        ivChevron.setColorFilter(accent);
+        ivChevron.setRotation(initialExpanded ? 180f : 0f);
+        LinearLayout.LayoutParams chevLp = new LinearLayout.LayoutParams(dp(22), dp(22));
+        chevLp.setMarginStart(dp(8));
+        headerRow.addView(ivChevron, chevLp);
+        card.addView(headerRow);
 
         TextView tvBody = new TextView(this);
         tvBody.setText(ThemeHelper.formatBidiRtlText(content));
         tvBody.setTextColor(textPrimary);
         tvBody.setTextSize(ThemeHelper.spScaled(this, 13.5f));
-        tvBody.setLineSpacing(dp(2), 1.2f);
+        tvBody.setLineSpacing(dp(2), 1.22f);
+        tvBody.setPadding(0, dp(8), 0, dp(2));
         ThemeHelper.applySmartRtlText(tvBody);
+        tvBody.setVisibility(initialExpanded ? View.VISIBLE : View.GONE);
         card.addView(tvBody);
+
+        final boolean[] expanded = new boolean[]{initialExpanded};
+        headerRow.setOnClickListener(v -> {
+            expanded[0] = !expanded[0];
+            if (!ThemeHelper.shouldReduceMotion(this)) {
+                TransitionManager.beginDelayedTransition(parent);
+            }
+            tvBody.setVisibility(expanded[0] ? View.VISIBLE : View.GONE);
+            ivChevron.setRotation(expanded[0] ? 180f : 0f);
+        });
 
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);

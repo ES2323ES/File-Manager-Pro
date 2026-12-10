@@ -1,13 +1,20 @@
 package com.aishhatorah.filemanagerpro;
 
+import org.junit.Rule;
 import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
 
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.util.Arrays;
 import java.util.List;
 
 import static org.junit.Assert.*;
 
 public class GifToolsHelperTest {
+
+    @Rule
+    public TemporaryFolder tmp = new TemporaryFolder();
 
     @Test
     public void parseGifFrameTimelineReadsPerFrameDelays() throws Exception {
@@ -92,6 +99,80 @@ public class GifToolsHelperTest {
             assertTrue("Opaque pixel index out of palette range: " + idx,
                     idx >= 0 && idx < palette.colorCount);
         }
+
+        GifToolsHelper.AdaptivePalette p64 = GifToolsHelper.buildAdaptivePalette(pixels, w, h, 64);
+        assertTrue(p64.colorCount <= 64);
+        byte[] outNoDither = new byte[w * h];
+        GifToolsHelper.quantizeNearestNoDither(pixels, w, h, p64, outNoDither);
+        assertEquals(255, outNoDither[0] & 0xFF);
+    }
+
+    @Test
+    public void selectFrameIndicesSupportsAllModesAndSafetyCap() {
+        assertEquals(Arrays.asList(0, 1, 2, 3, 4),
+                GifToolsHelper.selectFrameIndices(5, GifToolsHelper.ExtractionSelectionMode.ALL, 1, 1, 5, 10, 300));
+
+        assertEquals(Arrays.asList(0, 3, 6, 9),
+                GifToolsHelper.selectFrameIndices(10, GifToolsHelper.ExtractionSelectionMode.EVERY_N, 3, 1, 10, 10, 300));
+
+        assertEquals(Arrays.asList(1, 2, 3),
+                GifToolsHelper.selectFrameIndices(10, GifToolsHelper.ExtractionSelectionMode.RANGE, 1, 2, 4, 10, 300));
+
+        List<Integer> spread = GifToolsHelper.selectFrameIndices(
+                10, GifToolsHelper.ExtractionSelectionMode.MAX_COUNT, 1, 1, 10, 4, 300);
+        assertEquals(Arrays.asList(0, 3, 6, 9), spread);
+
+        List<Integer> capped = GifToolsHelper.selectFrameIndices(
+                500, GifToolsHelper.ExtractionSelectionMode.ALL, 1, 1, 500, 500, GifToolsHelper.SAFE_MAX_EXTRACT_FRAMES);
+        assertEquals(GifToolsHelper.SAFE_MAX_EXTRACT_FRAMES, capped.size());
+    }
+
+    @Test
+    public void dimensionScalingEstimationAndFolderNamingWorkDeterministically() throws Exception {
+        assertEquals(1920, GifToolsHelper.computeScaledWidth(1920, 0));
+        assertEquals(1080, GifToolsHelper.computeScaledHeight(1920, 1080, 0));
+        assertEquals(480, GifToolsHelper.computeScaledWidth(1920, 480));
+        assertEquals(270, GifToolsHelper.computeScaledHeight(1920, 1080, 480));
+
+        long smallEst = GifToolsHelper.estimateGifBytes(320, 180, 20, 64);
+        long bigEst = GifToolsHelper.estimateGifBytes(640, 360, 40, 256);
+        assertTrue(bigEst > smallEst);
+
+        assertEquals("clip_001", GifToolsHelper.buildExtractFolderName("clip.gif", 1));
+        assertEquals("clip_012", GifToolsHelper.buildExtractFolderName("clip.mp4", 12));
+
+        File dir = tmp.newFolder("extract_test");
+        assertTrue(new File(dir, "demo_001").mkdirs());
+        File next = GifToolsHelper.findUniqueExtractFolder(dir, "demo.gif");
+        assertEquals("demo_002", next.getName());
+    }
+
+    @Test
+    public void streamingGifEncoderWritesValidGif89aHeaderFramesAndTrailer() throws Exception {
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        GifToolsHelper.CreationOptions opts = new GifToolsHelper.CreationOptions(10, 8, 64, false, 3);
+        try (GifToolsHelper.StreamingGifEncoder enc = new GifToolsHelper.StreamingGifEncoder(baos, 8, 8, opts)) {
+            int[] px1 = new int[64];
+            Arrays.fill(px1, 0xFFFF0000);
+            int[] px2 = new int[64];
+            Arrays.fill(px2, 0xFF0000FF);
+            enc.writeArgbFrame(px1, 100);
+            enc.writeArgbFrame(px2, 200);
+            enc.finish();
+        }
+        byte[] bytes = baos.toByteArray();
+        assertTrue(bytes.length > 800);
+        assertEquals('G', bytes[0]);
+        assertEquals('I', bytes[1]);
+        assertEquals('F', bytes[2]);
+        assertEquals('8', bytes[3]);
+        assertEquals('9', bytes[4]);
+        assertEquals('a', bytes[5]);
+        assertEquals(0x3B, bytes[bytes.length - 1] & 0xFF);
+
+        List<GifToolsHelper.GifFrameTiming> parsed = GifToolsHelper.parseGifFrameTimeline(bytes);
+        assertEquals(2, parsed.size());
+        assertEquals(100, parsed.get(0).delayMs);
+        assertEquals(200, parsed.get(1).delayMs);
     }
 }
-

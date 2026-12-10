@@ -40,7 +40,20 @@ public final class FolderPickerDialogHelper {
     }
 
     public static void show(Activity activity, String title, File initialDir, OnFolderSelectedListener listener) {
-        if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
+        show(activity, title, initialDir, listener, null);
+    }
+
+    public static void show(
+            Activity activity,
+            String title,
+            File initialDir,
+            OnFolderSelectedListener listener,
+            Runnable onCancelListener
+    ) {
+        if (activity == null || activity.isFinishing() || activity.isDestroyed()) {
+            if (onCancelListener != null) onCancelListener.run();
+            return;
+        }
 
         int theme = PrefsManager.getThemeMode(activity);
         int textPrimary = ThemeHelper.getPrimaryTextColor(activity, theme);
@@ -64,7 +77,7 @@ public final class FolderPickerDialogHelper {
         box.setBackground(ThemedDialogHelper.createDialogBackground(activity, theme));
 
         TextView tvTitle = new TextView(activity);
-        tvTitle.setText(title != null ? title : "בחירת תיקיית יעד");
+        tvTitle.setText(title != null ? title : activity.getString(R.string.folder_picker_title));
         tvTitle.setTextColor(textPrimary);
         tvTitle.setTextSize(ThemeHelper.spScaled(activity, 16f));
         tvTitle.setTypeface(Typeface.DEFAULT_BOLD);
@@ -88,7 +101,8 @@ public final class FolderPickerDialogHelper {
         pathBar.setBackground(ThemeHelper.createGlassCardBackground(activity, theme, 12f, false, false));
 
         ImageButton btnUp = ThemeHelper.createBorderlessSvgButton(
-                activity, R.drawable.ic_arrow_back, accent, "תיקיית אב", 34, 6, null);
+                activity, R.drawable.ic_arrow_back, accent,
+                activity.getString(R.string.folder_picker_up_cd), 34, 6, null);
         pathBar.addView(btnUp);
 
         TextView tvPath = new TextView(activity);
@@ -102,7 +116,8 @@ public final class FolderPickerDialogHelper {
         pathBar.addView(tvPath, pathLp);
 
         ImageButton btnNewFolder = ThemeHelper.createBorderlessSvgButton(
-                activity, R.drawable.ic_add, accent, "תיקייה חדשה", 34, 6, null);
+                activity, R.drawable.ic_add, accent,
+                activity.getString(R.string.folder_picker_new_cd), 34, 6, null);
         pathBar.addView(btnNewFolder);
 
         LinearLayout.LayoutParams pbLp = new LinearLayout.LayoutParams(
@@ -124,13 +139,15 @@ public final class FolderPickerDialogHelper {
         footer.setGravity(Gravity.END);
         footer.setPadding(0, dp(activity, 12), 0, 0);
 
-        Button btnCancel = ThemedDialogHelper.createThemedButton(activity, "ביטול", theme, false, false);
+        Button btnCancel = ThemedDialogHelper.createThemedButton(
+                activity, activity.getString(R.string.btn_cancel), theme, false, false);
         LinearLayout.LayoutParams cancelLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         cancelLp.setMarginEnd(dp(activity, 8));
         footer.addView(btnCancel, cancelLp);
 
-        Button btnConfirm = ThemedDialogHelper.createThemedButton(activity, "בחר תיקייה זו", theme, true, false);
+        Button btnConfirm = ThemedDialogHelper.createThemedButton(
+                activity, activity.getString(R.string.folder_picker_select_this), theme, true, false);
         footer.addView(btnConfirm, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         box.addView(footer);
@@ -139,6 +156,8 @@ public final class FolderPickerDialogHelper {
                 .setView(box)
                 .setCancelable(true)
                 .create();
+
+        final boolean[] confirmed = new boolean[]{false};
 
         final Runnable[] refreshUi = new Runnable[1];
         refreshUi[0] = () -> {
@@ -163,7 +182,7 @@ public final class FolderPickerDialogHelper {
 
             if (subDirs.isEmpty()) {
                 TextView empty = new TextView(activity);
-                empty.setText("אין תיקיות משנה בתיקייה זו");
+                empty.setText(R.string.folder_picker_empty);
                 empty.setTextColor(textSecondary);
                 empty.setTextSize(ThemeHelper.spScaled(activity, 13f));
                 empty.setGravity(Gravity.CENTER);
@@ -213,12 +232,12 @@ public final class FolderPickerDialogHelper {
         List<String> storageLabels = new ArrayList<>();
         if (internalRoot != null && internalRoot.exists()) {
             storageRoots.add(internalRoot);
-            storageLabels.add("אחסון ראשי");
+            storageLabels.add(activity.getString(R.string.folder_picker_root_internal));
         }
         StorageUtils.StorageStat sd = StorageUtils.getExternalSdCardStat(activity);
         if (sd.available && sd.root != null) {
             storageRoots.add(sd.root);
-            storageLabels.add("כרטיס SD");
+            storageLabels.add(activity.getString(R.string.folder_picker_root_sd));
         }
         List<StorageUtils.StorageStat> otgs = StorageUtils.getConnectedUsbOtgVolumes(activity);
         for (int i = 0; i < otgs.size(); i++) {
@@ -262,16 +281,16 @@ public final class FolderPickerDialogHelper {
 
         btnNewFolder.setOnClickListener(v -> {
             EditText etName = new EditText(activity);
-            etName.setHint("שם התיקייה החדשה...");
+            etName.setHint(R.string.folder_picker_new_hint);
             etName.setTextColor(textPrimary);
             etName.setHintTextColor(textSecondary);
             etName.setSingleLine(true);
             ThemedDialogHelper.showCustomDialog(
                     activity,
-                    "תיקייה חדשה",
-                    "צור תיקייה בתוך " + currentDir[0].getName() + ":",
+                    activity.getString(R.string.folder_picker_new_title),
+                    activity.getString(R.string.folder_picker_new_prompt, currentDir[0].getName()),
                     etName,
-                    "צור",
+                    activity.getString(R.string.folder_picker_create_btn),
                     () -> {
                         String name = etName.getText() != null ? etName.getText().toString().trim() : "";
                         if (!name.isEmpty()) {
@@ -280,18 +299,29 @@ public final class FolderPickerDialogHelper {
                                 currentDir[0] = created;
                                 refreshUi[0].run();
                             } else {
-                                Toast.makeText(activity, "לא ניתן ליצור תיקייה במיקום זה", Toast.LENGTH_SHORT).show();
+                                Toast.makeText(activity, R.string.folder_picker_create_err, Toast.LENGTH_SHORT).show();
                             }
                         }
                     },
-                    "ביטול",
+                    activity.getString(R.string.btn_cancel),
                     null,
                     false
             );
         });
 
-        btnCancel.setOnClickListener(v -> dialog.dismiss());
+        dialog.setOnCancelListener(d -> {
+            if (!confirmed[0] && onCancelListener != null) {
+                onCancelListener.run();
+            }
+        });
+        btnCancel.setOnClickListener(v -> {
+            dialog.dismiss();
+            if (!confirmed[0] && onCancelListener != null) {
+                onCancelListener.run();
+            }
+        });
         btnConfirm.setOnClickListener(v -> {
+            confirmed[0] = true;
             dialog.dismiss();
             if (listener != null) listener.onFolderSelected(currentDir[0]);
         });

@@ -365,10 +365,12 @@ public class StorageAnalyzerActivity extends AppCompatActivity {
             SizedFile entry = largestFiles.get(position);
             File f = entry.file;
             h.rowCard.setCardBackgroundColor(Color.TRANSPARENT);
-            h.tvName.setText("#" + (position + 1) + "  " + f.getName());
+            h.tvName.setText(ThemeHelper.formatBidiRtlText("#" + (position + 1) + "  " + f.getName()));
             h.tvName.setTextColor(textPrimary);
-            h.tvMeta.setText(StorageUtils.formatSize(entry.size) + "  •  " + f.getParent());
+            ThemeHelper.applySmartRtlText(h.tvName);
+            h.tvMeta.setText(ThemeHelper.formatBidiRtlText(StorageUtils.formatSize(entry.size) + "  •  " + f.getParent()));
             h.tvMeta.setTextColor(textSecondary);
+            ThemeHelper.applySmartRtlText(h.tvMeta);
             // סעיף ד + סעיף ח: האייקון האמיתי משמאל פותח בלחיצה את אפשרויות העריכה
             FileThumbnailLoader.bindFileIcon(StorageAnalyzerActivity.this, f, h.ivIcon);
 

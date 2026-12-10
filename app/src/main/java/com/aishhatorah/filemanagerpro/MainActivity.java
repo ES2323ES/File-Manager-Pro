@@ -528,7 +528,7 @@ public class MainActivity extends AppCompatActivity {
         String alertMsg = StorageUtils.checkAndNotify96Threshold(this);
         if (alertMsg != null) {
             cardStorageAlert.setVisibility(View.VISIBLE);
-            tvAlertMessage.setText(alertMsg);
+            tvAlertMessage.setText(ThemeHelper.formatBidiRtlText(alertMsg));
         } else {
             cardStorageAlert.setVisibility(View.GONE);
         }
@@ -719,11 +719,11 @@ public class MainActivity extends AppCompatActivity {
         if (visibleLimit > 0 && visibleLimit < ordered.size() && !forceShowAllCategories) {
             ordered = new ArrayList<>(ordered.subList(0, visibleLimit));
             btnShowAllCategories.setVisibility(View.VISIBLE);
-            btnShowAllCategories.setText("הצג את כל הקטגוריות (" + availableCategoryCount + ")");
+            btnShowAllCategories.setText(ThemeHelper.formatBidiRtlText("הצג את כל הקטגוריות (" + availableCategoryCount + ")"));
             btnShowAllCategories.setTextColor(accent);
         } else if (visibleLimit > 0 && forceShowAllCategories) {
             btnShowAllCategories.setVisibility(View.VISIBLE);
-            btnShowAllCategories.setText("צמצם קטגוריות משניות");
+            btnShowAllCategories.setText(ThemeHelper.formatBidiRtlText("צמצם קטגוריות משניות"));
             btnShowAllCategories.setTextColor(accent);
         } else {
             btnShowAllCategories.setVisibility(View.GONE);

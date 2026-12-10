@@ -1184,28 +1184,31 @@ public class ThemeHelper {
             char c = raw.charAt(i);
             if (isLtrRunStart(raw, i)) {
                 int start = i;
+                int openParens = 0;
+                int openBrackets = 0;
                 while (i < n) {
                     char cur = raw.charAt(i);
-                    if (isLtrCoreChar(cur)) {
+                    if (cur == '(' && hasMoreLtrOrDigitAhead(raw, i + 1)) {
+                        openParens++;
                         i++;
-                    } else if (cur == ' ' && i + 1 < n && isLtrRunContinuation(raw, i + 1)) {
+                    } else if (cur == '[' && hasMoreLtrOrDigitAhead(raw, i + 1)) {
+                        openBrackets++;
+                        i++;
+                    } else if (cur == ')' && i > start && openParens > 0) {
+                        openParens--;
+                        i++;
+                    } else if (cur == ']' && i > start && openBrackets > 0) {
+                        openBrackets--;
+                        i++;
+                    } else if (isLtrCoreChar(cur)) {
+                        i++;
+                    } else if (cur == ' ' && i + 1 < n && (isLtrRunContinuation(raw, i + 1)
+                            || ((openParens > 0 || openBrackets > 0) && isCloseOrInnerParenContinuation(raw, i + 1)))) {
                         i++;
                     } else if (isLtrAttachedPunct(cur) && hasMoreLtrOrDigitAhead(raw, i + 1)) {
                         i++;
-                    } else if ((cur == ')' || cur == ']' || cur == '\'') && i > start && raw.charAt(i - 1) != ' ') {
-                        int closeIdx = i;
-                        boolean hasOpenInRun = false;
-                        for (int k = start; k < closeIdx; k++) {
-                            if (raw.charAt(k) == '(' || raw.charAt(k) == '[') {
-                                hasOpenInRun = true;
-                                break;
-                            }
-                        }
-                        if (hasOpenInRun) {
-                            i++;
-                        } else {
-                            break;
-                        }
+                    } else if (cur == '\'' && i > start && raw.charAt(i - 1) != ' ') {
+                        i++;
                     } else {
                         break;
                     }
@@ -1241,7 +1244,7 @@ public class ThemeHelper {
     }
 
     private static boolean isLtrAttachedPunct(char c) {
-        return c == '(' || c == '[' || c == '#' || c == '&' || c == '=' || c == '?' || c == ',';
+        return c == '(' || c == '[' || c == '#' || c == '&' || c == '=' || c == '?' || c == ',' || c == '!' || c == ';';
     }
 
     private static boolean isDotStartBoundary(char prev) {
@@ -1250,19 +1253,34 @@ public class ThemeHelper {
                 || prev == '"' || prev == '\'' || prev == ':';
     }
 
+    private static boolean isCloseOrInnerParenContinuation(String s, int idx) {
+        if (idx >= s.length()) return false;
+        char c = s.charAt(idx);
+        return c == ')' || c == ']' || isLtrRunContinuation(s, idx) || isLtrAttachedPunct(c);
+    }
+
     private static boolean isLtrParenRunStart(String s, int idx) {
         char open = s.charAt(idx);
         char close = (open == '(') ? ')' : (open == '[' ? ']' : '\0');
         if (close == '\0') return false;
+        int depth = 1;
         boolean hasAlnum = false;
         for (int k = idx + 1; k < s.length(); k++) {
             char ch = s.charAt(k);
             if (isHebrewChar(ch)) return false;
             if (isAsciiAlphaNum(ch)) hasAlnum = true;
-            if (ch == close) {
-                return hasAlnum;
+            if (ch == open) {
+                depth++;
+                continue;
             }
-            if (!(isLtrCoreChar(ch) || ch == ' ')) {
+            if (ch == close) {
+                depth--;
+                if (depth == 0) {
+                    return hasAlnum;
+                }
+                continue;
+            }
+            if (!(isLtrCoreChar(ch) || ch == ' ' || isLtrAttachedPunct(ch) || ch == '\'' || ch == ')' || ch == ']')) {
                 return false;
             }
         }
@@ -1295,7 +1313,11 @@ public class ThemeHelper {
     private static boolean isLtrRunContinuation(String s, int idx) {
         if (idx >= s.length()) return false;
         char c = s.charAt(idx);
-        return isLtrRunStart(s, idx) || (c == '(' && idx + 1 < s.length() && isLtrCoreChar(s.charAt(idx + 1)));
+        if (isLtrRunStart(s, idx)) return true;
+        if (c == '(' && idx + 1 < s.length() && (isLtrCoreChar(s.charAt(idx + 1)) || isLtrAttachedPunct(s.charAt(idx + 1)))) {
+            return true;
+        }
+        return isLtrAttachedPunct(c) && hasMoreLtrOrDigitAhead(s, idx + 1);
     }
 
     private static boolean hasMoreLtrOrDigitAhead(String s, int idx) {

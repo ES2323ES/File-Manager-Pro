@@ -86,7 +86,20 @@ public final class GlassAnchoredPopoverHelper {
             List<OptionItem> items,
             boolean forceDarkGlass
     ) {
+        showMenu(activity, anchor, title, subtitle, items, forceDarkGlass, null);
+    }
+
+    public static void showMenu(
+            Activity activity,
+            View anchor,
+            String title,
+            String subtitle,
+            List<OptionItem> items,
+            boolean forceDarkGlass,
+            Runnable onDismissCallback
+    ) {
         if (activity == null || activity.isFinishing() || activity.isDestroyed() || items == null || items.isEmpty()) {
+            if (onDismissCallback != null) onDismissCallback.run();
             return;
         }
         int theme = PrefsManager.getThemeMode(activity);
@@ -202,7 +215,7 @@ public final class GlassAnchoredPopoverHelper {
             list.addView(row);
         }
 
-        handleRef[0] = showPanel(activity, anchor, title, subtitle, null, scroll, 296, forceDarkGlass, null);
+        handleRef[0] = showPanel(activity, anchor, title, subtitle, null, scroll, 296, forceDarkGlass, onDismissCallback);
     }
 
     private static View resolveValidWindowDecor(Activity activity, View anchor) {

@@ -284,6 +284,7 @@ public class ProVideoEditorActivity extends AppCompatActivity {
         });
 
         addChip(chipsRow, "ייצא כ-GIF מונפש", theme, this::exportAsGif);
+        addChip(chipsRow, getString(R.string.gif_video_to_images), theme, this::extractFramesAsImages);
 
         float[] speeds = {0.5f, 1.0f, 1.5f, 2.0f};
         for (float sp : speeds) {
@@ -595,36 +596,67 @@ public class ProVideoEditorActivity extends AppCompatActivity {
     }
 
     private String formatClock(int ms) {
-        int sec = Math.max(0, ms / 1000);
-        return String.format(Locale.US, "%02d:%02d", sec / 60, sec % 60);
+        return MediaTrimPlanner.formatPlaybackTime(ms);
     }
 
     private void exportAsGif() {
-        final OperationProgressHelper.Handle progress = OperationProgressHelper.show(
-                this, "ייצוא GIF מונפש", sourceVideo.getName(), false);
-        executor.execute(() -> {
-            try (OperationProgressHelper.ThreadScope ignored = progress.bindWorkerThread()) {
-                File outDir = sourceVideo.getParentFile();
-                if (outDir == null || !outDir.canWrite()) {
-                    outDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES);
-                }
-                String base = sourceVideo.getName().replaceAll("\\.[^.]+$", "");
-                File outGif = StorageUtils.uniqueDestinationFile(outDir, base + ".gif");
-                progress.updateIndeterminate(outGif.getName(), "מעבד פריימים ל-GIF...");
-                GifToolsHelper.videoToGif(this, sourceVideo, outGif, 420, 10);
-                progress.finish();
-                runOnUiThread(() -> {
-                    lastExportedFile = outGif;
-                    btnShareOutput.setVisibility(View.VISIBLE);
-                    Toast.makeText(this, "ה-GIF נשמר: " + outGif.getName(), Toast.LENGTH_LONG).show();
+        GifToolsDialogHelper.showVideoToGifDialog(
+                this, sourceVideo, trimStartMs, trimEndMs, previewSpeed,
+                (outGif, opts, ignoredMax) -> {
+                    final OperationProgressHelper.Handle progress = OperationProgressHelper.show(
+                            this, getString(R.string.gif_video_creating), outGif.getName(), true);
+                    executor.execute(() -> {
+                        try (OperationProgressHelper.ThreadScope ignored = progress.bindWorkerThread()) {
+                            GifToolsHelper.videoToGif(this, sourceVideo, outGif, opts,
+                                    (done, total) -> progress.updateCounts(outGif.getName(), done, total,
+                                            getString(R.string.gif_encoding_status, done, total)));
+                            runOnUiThread(() -> {
+                                lastExportedFile = outGif;
+                                btnShareOutput.setVisibility(View.VISIBLE);
+                                Toast.makeText(this, getString(R.string.video_gif_created, outGif.getName()), Toast.LENGTH_LONG).show();
+                            });
+                        } catch (Throwable e) {
+                            if (OperationProgressHelper.isCancellationException(e)) {
+                                if (outGif.exists()) StorageUtils.deleteRecursively(outGif);
+                                runOnUiThread(() -> Toast.makeText(this, R.string.video_gif_cancelled, Toast.LENGTH_SHORT).show());
+                            } else {
+                                runOnUiThread(() -> Toast.makeText(this,
+                                        getString(R.string.generic_error_prefix, String.valueOf(e.getMessage())),
+                                        Toast.LENGTH_LONG).show());
+                            }
+                        } finally {
+                            progress.finish();
+                        }
+                    });
                 });
-            } catch (Exception e) {
-                progress.finish();
-                final boolean cancelled = OperationProgressHelper.isCancellationException(e);
-                runOnUiThread(() -> Toast.makeText(this,
-                        cancelled ? "ייצוא ה-GIF בוטל" : ("שגיאה ביצירת GIF: " + e.getMessage()),
-                        Toast.LENGTH_LONG).show());
-            }
+    }
+
+    private void extractFramesAsImages() {
+        GifToolsDialogHelper.showVideoToImagesDialog(this, sourceVideo, (outDir, opts) -> {
+            final boolean existedBefore = outDir.exists();
+            final OperationProgressHelper.Handle progress = OperationProgressHelper.show(
+                    this, getString(R.string.gif_video_extract_running), outDir.getName(), true);
+            executor.execute(() -> {
+                try (OperationProgressHelper.ThreadScope ignored = progress.bindWorkerThread()) {
+                    int count = GifToolsHelper.videoToImages(this, sourceVideo, outDir, opts,
+                            (done, total) -> progress.updateCounts(outDir.getName(), done, total,
+                                    getString(R.string.gif_extracting_status, done, total)));
+                    runOnUiThread(() -> Toast.makeText(this,
+                            getString(R.string.gif_video_frames_saved, count, outDir.getName()),
+                            Toast.LENGTH_LONG).show());
+                } catch (Throwable e) {
+                    if (OperationProgressHelper.isCancellationException(e)) {
+                        if (!existedBefore && outDir.exists()) StorageUtils.deleteRecursively(outDir);
+                        runOnUiThread(() -> Toast.makeText(this, R.string.gif_video_frames_cancelled, Toast.LENGTH_SHORT).show());
+                    } else {
+                        runOnUiThread(() -> Toast.makeText(this,
+                                getString(R.string.generic_error_prefix, String.valueOf(e.getMessage())),
+                                Toast.LENGTH_LONG).show());
+                    }
+                } finally {
+                    progress.finish();
+                }
+            });
         });
     }
 

@@ -13,6 +13,7 @@ import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Matrix;
 import android.graphics.PointF;
+import android.graphics.RectF;
 import android.graphics.SurfaceTexture;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
@@ -69,8 +70,8 @@ import androidx.media3.extractor.ExtractorsFactory;
 
 import com.aishhatorah.filemanagerpro.AudioPlayerManager;
 import com.aishhatorah.filemanagerpro.BuildConfig;
-import com.aishhatorah.filemanagerpro.FileConflictDialogHelper;
 import com.aishhatorah.filemanagerpro.FileOpenWithHelper;
+import com.aishhatorah.filemanagerpro.GifToolsDialogHelper;
 import com.aishhatorah.filemanagerpro.GifToolsHelper;
 import com.aishhatorah.filemanagerpro.GlassSideDrawerHelper;
 import com.aishhatorah.filemanagerpro.MediaFormatHelper;
@@ -167,16 +168,92 @@ public class VideoViewerController {
     private boolean isLandscapeLocked = false;
     private Runnable activeVideoSyncRunnable = null;
 
+    public static final long CONTROLS_AUTO_HIDE_DELAY_MS = 3000L;
+
+    public static final class PosterRect {
+        public final float left;
+        public final float top;
+        public final float width;
+        public final float height;
+        public final float scaleX;
+        public final float scaleY;
+        public final int appliedRotationDegrees;
+
+        public PosterRect(float left, float top, float width, float height,
+                          float scaleX, float scaleY, int appliedRotationDegrees) {
+            this.left = left;
+            this.top = top;
+            this.width = width;
+            this.height = height;
+            this.scaleX = scaleX;
+            this.scaleY = scaleY;
+            this.appliedRotationDegrees = appliedRotationDegrees;
+        }
+    }
+
+    public static PosterRect computeFitCenterPosterRect(
+            int viewW, int viewH, int contentW, int contentH, float sar, int rotationDegrees) {
+        if (viewW <= 0 || viewH <= 0 || contentW <= 0 || contentH <= 0) {
+            return new PosterRect(0f, 0f, Math.max(0, viewW), Math.max(0, viewH), 1f, 1f, 0);
+        }
+        int rot = ((rotationDegrees % 360) + 360) % 360;
+        float safeSar = (sar > 0.1f && sar < 10f) ? sar : 1.0f;
+        boolean swap = (rot == 90 || rot == 270);
+        float sarW = contentW * safeSar;
+        float sarH = contentH;
+        float dispW = swap ? sarH : sarW;
+        float dispH = swap ? sarW : sarH;
+        float fit = Math.min((float) viewW / dispW, (float) viewH / dispH);
+        float finalW = dispW * fit;
+        float finalH = dispH * fit;
+        float left = (viewW - finalW) * 0.5f;
+        float top = (viewH - finalH) * 0.5f;
+        return new PosterRect(left, top, finalW, finalH, safeSar * fit, fit, rot);
+    }
+
+    public static boolean shouldScheduleAutoHideTimer(
+            boolean controlsHidden,
+            boolean awaitingInitialPlay,
+            boolean isPlaying,
+            boolean inPipMode,
+            boolean videoLocked,
+            boolean userSeeking,
+            int openDialogCount) {
+        return !controlsHidden
+                && !awaitingInitialPlay
+                && isPlaying
+                && !inPipMode
+                && !videoLocked
+                && !userSeeking
+                && openDialogCount <= 0;
+    }
+
     private boolean isHold2xForwardActive = false;
     private boolean isHold2xRewindActive = false;
     private float speedBeforeHold = 1.0f;
     private Runnable rewindPulseRunnable = null;
+    private int openOverlayDialogCount = 0;
 
     private final Runnable mtsBufferingWatchdog;
+    private final Runnable autoHideControlsRunnable;
 
     public VideoViewerController(ViewerHost host) {
         this.host = host;
         this.activity = host.getActivity();
+        this.autoHideControlsRunnable = () -> {
+            if (activity.isFinishing() || activity.isDestroyed()) return;
+            if (shouldScheduleAutoHideTimer(
+                    host.isMediaControlsHidden(),
+                    awaitingInitialVideoPlay,
+                    isVideoPlayingSafely(),
+                    host.isInPipMode(),
+                    host.isVideoLocked(),
+                    isUserSeekingVideo,
+                    openOverlayDialogCount)) {
+                host.setMediaControlsHidden(true);
+                host.applyMediaImmersiveAndLayoutState();
+            }
+        };
         this.mtsBufferingWatchdog = () -> {
             if (activity.isFinishing() || activity.isDestroyed() || exoPlayer == null) return;
             File tf = host.getTargetFile();
@@ -197,6 +274,54 @@ public class VideoViewerController {
 
     public int getPlaylistSize() {
         return videoPlaylist.size();
+    }
+
+    public void cancelControlsAutoHide() {
+        host.getUiHandler().removeCallbacks(autoHideControlsRunnable);
+    }
+
+    public void scheduleControlsAutoHideIfNeeded() {
+        cancelControlsAutoHide();
+        if (activity.isFinishing() || activity.isDestroyed()) return;
+        if (shouldScheduleAutoHideTimer(
+                host.isMediaControlsHidden(),
+                awaitingInitialVideoPlay,
+                isVideoPlayingSafely(),
+                host.isInPipMode(),
+                host.isVideoLocked(),
+                isUserSeekingVideo,
+                openOverlayDialogCount)) {
+            host.getUiHandler().postDelayed(autoHideControlsRunnable, CONTROLS_AUTO_HIDE_DELAY_MS);
+        }
+    }
+
+    public void onHostControlsVisibilityChanged(boolean hidden) {
+        if (hidden) {
+            cancelControlsAutoHide();
+        } else {
+            syncPlaybackButtonsNow();
+            scheduleControlsAutoHideIfNeeded();
+        }
+    }
+
+    public void syncPlaybackButtonsNow() {
+        if (activeVideoSyncRunnable != null) {
+            activeVideoSyncRunnable.run();
+        }
+    }
+
+    private void onOverlayDialogOpened() {
+        openOverlayDialogCount++;
+        cancelControlsAutoHide();
+    }
+
+    private void onOverlayDialogClosed() {
+        openOverlayDialogCount = Math.max(0, openOverlayDialogCount - 1);
+        scheduleControlsAutoHideIfNeeded();
+    }
+
+    private void notifyUserControlInteraction() {
+        scheduleControlsAutoHideIfNeeded();
     }
 
     public void render(int theme, LinearLayout topBar) {
@@ -274,7 +399,7 @@ public class VideoViewerController {
         final ImageButton btnCenterPlayPause = ViewerUiHelper.createResponsiveRoundIconButton(
                 activity, R.drawable.ic_play, centerPlaySize, 0, true, accent);
         btnCenterPlayPause.setColorFilter(ThemeHelper.getOnAccentTextColor(accent));
-        btnCenterPlayPause.setContentDescription("נגן / השהה");
+        btnCenterPlayPause.setContentDescription(activity.getString(R.string.video_cd_play_pause));
         btnCenterPlayPauseRef = btnCenterPlayPause;
 
         FrameLayout.LayoutParams centerLp = new FrameLayout.LayoutParams(
@@ -288,7 +413,7 @@ public class VideoViewerController {
         prevScrim.setStroke(Math.max(1, dp(1)), Color.argb(75, 255, 255, 255));
         btnFloatPrev.setBackground(prevScrim);
         btnFloatPrev.setPadding(dp(9), dp(9), dp(9), dp(9));
-        btnFloatPrev.setContentDescription("קודם");
+        btnFloatPrev.setContentDescription(activity.getString(R.string.video_cd_prev));
         FrameLayout.LayoutParams prevFlp = new FrameLayout.LayoutParams(dp(42), dp(42), Gravity.LEFT | Gravity.CENTER_VERTICAL);
         prevFlp.leftMargin = dp(10);
         stageRoot.addView(btnFloatPrev, prevFlp);
@@ -300,13 +425,13 @@ public class VideoViewerController {
         nextScrim.setStroke(Math.max(1, dp(1)), Color.argb(75, 255, 255, 255));
         btnFloatNext.setBackground(nextScrim);
         btnFloatNext.setPadding(dp(9), dp(9), dp(9), dp(9));
-        btnFloatNext.setContentDescription("הבא");
+        btnFloatNext.setContentDescription(activity.getString(R.string.video_cd_next));
         FrameLayout.LayoutParams nextFlp = new FrameLayout.LayoutParams(dp(42), dp(42), Gravity.RIGHT | Gravity.CENTER_VERTICAL);
         nextFlp.rightMargin = dp(10);
         stageRoot.addView(btnFloatNext, nextFlp);
 
         final ImageButton btnFloatingUnlock = ViewerUiHelper.createCleanBorderlessIconButton(activity, R.drawable.ic_lock, dp(48), Color.WHITE);
-        btnFloatingUnlock.setContentDescription("שחרור נעילת מסך");
+        btnFloatingUnlock.setContentDescription(activity.getString(R.string.video_cd_unlock));
         GradientDrawable lockCircleBg = new GradientDrawable();
         lockCircleBg.setShape(GradientDrawable.OVAL);
         lockCircleBg.setColor(Color.argb(145, 10, 15, 28));
@@ -330,7 +455,7 @@ public class VideoViewerController {
         videoFallbackBar.setVisibility(View.GONE);
 
         TextView tvFallbackMsg = new TextView(activity);
-        tvFallbackMsg.setText("פורמט וידאו זה דורש מפענח מערכת חיצוני");
+        tvFallbackMsg.setText(R.string.video_external_decoder_msg);
         tvFallbackMsg.setTextColor(Color.WHITE);
         tvFallbackMsg.setTextSize(14f);
         tvFallbackMsg.setTypeface(Typeface.DEFAULT_BOLD);
@@ -338,7 +463,8 @@ public class VideoViewerController {
         tvFallbackMsg.setPadding(0, 0, 0, dp(10));
         videoFallbackBar.addView(tvFallbackMsg);
 
-        Button btnOpenExternalVideo = ThemedDialogHelper.createThemedButton(activity, "נגן בנגן מערכת / חיצוני", theme, true, false);
+        Button btnOpenExternalVideo = ThemedDialogHelper.createThemedButton(
+                activity, activity.getString(R.string.video_open_external_btn), theme, true, false);
         btnOpenExternalVideo.setOnClickListener(v -> {
             File tf = host.getTargetFile();
             if (tf != null) com.aishhatorah.filemanagerpro.FileOpenWithHelper.openWithSystemChooser(activity, tf);
@@ -373,7 +499,7 @@ public class VideoViewerController {
         videoRemuxOverlay.addView(remuxProgress, rpLp);
 
         TextView tvRemuxMsg = new TextView(activity);
-        tvRemuxMsg.setText("מכין זרם MTS לצפייה חלקה...");
+        tvRemuxMsg.setText(R.string.video_preparing_mts);
         tvRemuxMsg.setTextColor(Color.WHITE);
         tvRemuxMsg.setTextSize(14f);
         tvRemuxMsg.setTypeface(Typeface.DEFAULT_BOLD);
@@ -402,7 +528,7 @@ public class VideoViewerController {
         final ImageButton btnVidLock = ViewerUiHelper.createCleanBorderlessIconButton(
                 activity, R.drawable.ic_lock_open, dp(compactLand ? 30 : 34), Color.WHITE);
         btnVidLock.setPadding(dp(6), dp(compactLand ? 3 : 5), dp(6), dp(compactLand ? 3 : 5));
-        btnVidLock.setContentDescription("נעילת מסך הוידאו");
+        btnVidLock.setContentDescription(activity.getString(R.string.video_cd_lock));
         lockTopRow.addView(btnVidLock, new LinearLayout.LayoutParams(dp(40), dp(compactLand ? 26 : 32)));
         bottomCard.addView(lockTopRow, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -443,15 +569,15 @@ public class VideoViewerController {
         final int row1H = dp(compactLand ? 33 : 38);
         final int playRowH = dp(compactLand ? 35 : 40);
         final ImageButton btnVidRotate = ViewerUiHelper.createCleanBorderlessIconButton(activity, R.drawable.ic_screen_rotate, row1H, Color.WHITE);
-        btnVidRotate.setContentDescription("סיבוב מסך");
+        btnVidRotate.setContentDescription(activity.getString(R.string.video_cd_rotate));
         final ImageButton btnVidNext = ViewerUiHelper.createCleanBorderlessIconButton(activity, R.drawable.ic_skip_next, row1H, Color.WHITE);
-        btnVidNext.setContentDescription("וידאו הבא");
+        btnVidNext.setContentDescription(activity.getString(R.string.video_cd_next_track));
         final ImageButton btnVidPlayPause = ViewerUiHelper.createCleanBorderlessIconButton(activity, R.drawable.ic_pause, playRowH, Color.WHITE);
-        btnVidPlayPause.setContentDescription("נגן / השהה");
+        btnVidPlayPause.setContentDescription(activity.getString(R.string.video_cd_play_pause));
         final ImageButton btnVidPrev = ViewerUiHelper.createCleanBorderlessIconButton(activity, R.drawable.ic_skip_prev, row1H, Color.WHITE);
-        btnVidPrev.setContentDescription("וידאו קודם");
+        btnVidPrev.setContentDescription(activity.getString(R.string.video_cd_prev_track));
         final ImageButton btnVidShuffle = ViewerUiHelper.createCleanBorderlessIconButton(activity, R.drawable.ic_shuffle, row1H, Color.WHITE);
-        btnVidShuffle.setContentDescription("השמעה אקראית");
+        btnVidShuffle.setContentDescription(activity.getString(R.string.video_cd_shuffle));
 
         row1.addView(btnVidRotate, new LinearLayout.LayoutParams(0, row1H, 1f));
         row1.addView(btnVidNext, new LinearLayout.LayoutParams(0, row1H, 1f));
@@ -471,15 +597,15 @@ public class VideoViewerController {
 
         final int row2H = dp(compactLand ? 31 : 36);
         final ImageButton btnVidStretch = ViewerUiHelper.createCleanBorderlessIconButton(activity, R.drawable.ic_aspect_fit, row2H, Color.WHITE);
-        btnVidStretch.setContentDescription("מתיחת הוידאו והתאמה למסך");
+        btnVidStretch.setContentDescription(activity.getString(R.string.video_cd_stretch));
         final ImageButton btnVidFwd10 = ViewerUiHelper.createCleanBorderlessIconButton(activity, R.drawable.ic_forward_10, row2H, Color.WHITE);
-        btnVidFwd10.setContentDescription("10 שניות קדימה");
+        btnVidFwd10.setContentDescription(activity.getString(R.string.video_cd_fwd10));
         final ImageButton btnVidSpeed = ViewerUiHelper.createCleanBorderlessIconButton(activity, R.drawable.ic_speed, row2H, Color.WHITE);
-        btnVidSpeed.setContentDescription("מהירות ניגון");
+        btnVidSpeed.setContentDescription(activity.getString(R.string.video_cd_speed));
         final ImageButton btnVidBack10 = ViewerUiHelper.createCleanBorderlessIconButton(activity, R.drawable.ic_replay_10, row2H, Color.WHITE);
-        btnVidBack10.setContentDescription("10 שניות אחורה");
+        btnVidBack10.setContentDescription(activity.getString(R.string.video_cd_back10));
         final ImageButton btnVidRepeat = ViewerUiHelper.createCleanBorderlessIconButton(activity, R.drawable.ic_repeat_off, row2H, Color.WHITE);
-        btnVidRepeat.setContentDescription("חזרה על הוידאו");
+        btnVidRepeat.setContentDescription(activity.getString(R.string.video_cd_repeat));
 
         row2.addView(btnVidStretch, new LinearLayout.LayoutParams(0, row2H, 1f));
         row2.addView(btnVidFwd10, new LinearLayout.LayoutParams(0, row2H, 1f));
@@ -552,11 +678,9 @@ public class VideoViewerController {
             lastSyncedPlaying[0] = playing;
             videoSeek.setPlaying(playing);
             int playRes = playing ? R.drawable.ic_pause : R.drawable.ic_play;
-            if (lastSyncedPlayRes[0] != playRes) {
-                lastSyncedPlayRes[0] = playRes;
-                btnCenterPlayPause.setImageResource(playRes);
-                btnVidPlayPause.setImageResource(playRes);
-            }
+            lastSyncedPlayRes[0] = playRes;
+            btnCenterPlayPause.setImageResource(playRes);
+            btnVidPlayPause.setImageResource(playRes);
             int repeatRes = ViewerUiHelper.resolveRepeatIcon(videoRepeatMode);
             if (lastSyncedRepeatRes[0] != repeatRes) {
                 lastSyncedRepeatRes[0] = repeatRes;
@@ -585,6 +709,10 @@ public class VideoViewerController {
             awaitingInitialVideoPlay = false;
             suppressNextVideoAutoPlay = false;
             revealVideoSurfaceIfReady();
+            if (wasAwaiting) {
+                host.setMediaControlsHidden(true);
+                cancelControlsAutoHide();
+            }
             if (!hasActiveVideoPlayer()) {
                 loadVideoTrackAtIndex(currentVideoIdx, syncVidButtons);
                 host.applyMediaImmersiveAndLayoutState();
@@ -610,6 +738,8 @@ public class VideoViewerController {
                 syncVidButtons.run();
                 if (wasAwaiting) {
                     host.applyMediaImmersiveAndLayoutState();
+                } else {
+                    notifyUserControlInteraction();
                 }
                 return;
             }
@@ -624,60 +754,91 @@ public class VideoViewerController {
             syncVidButtons.run();
             if (wasAwaiting) {
                 host.applyMediaImmersiveAndLayoutState();
+            } else {
+                notifyUserControlInteraction();
             }
         };
 
         btnCenterPlayPause.setOnClickListener(playPauseClick);
         btnVidPlayPause.setOnClickListener(playPauseClick);
-        btnVidBack10.setOnClickListener(v -> seekVideoBy(-10_000));
-        btnVidFwd10.setOnClickListener(v -> seekVideoBy(10_000));
-        btnFloatPrev.setOnClickListener(v -> advanceVideoPlaylist(-1, syncVidButtons));
-        btnFloatNext.setOnClickListener(v -> advanceVideoPlaylist(1, syncVidButtons));
-        btnVidPrev.setOnClickListener(v -> advanceVideoPlaylist(-1, syncVidButtons));
-        btnVidNext.setOnClickListener(v -> advanceVideoPlaylist(1, syncVidButtons));
+        btnVidBack10.setOnClickListener(v -> {
+            seekVideoBy(-10_000);
+            notifyUserControlInteraction();
+        });
+        btnVidFwd10.setOnClickListener(v -> {
+            seekVideoBy(10_000);
+            notifyUserControlInteraction();
+        });
+        btnFloatPrev.setOnClickListener(v -> {
+            advanceVideoPlaylist(-1, syncVidButtons);
+            notifyUserControlInteraction();
+        });
+        btnFloatNext.setOnClickListener(v -> {
+            advanceVideoPlaylist(1, syncVidButtons);
+            notifyUserControlInteraction();
+        });
+        btnVidPrev.setOnClickListener(v -> {
+            advanceVideoPlaylist(-1, syncVidButtons);
+            notifyUserControlInteraction();
+        });
+        btnVidNext.setOnClickListener(v -> {
+            advanceVideoPlaylist(1, syncVidButtons);
+            notifyUserControlInteraction();
+        });
 
         btnVidShuffle.setOnClickListener(v -> {
             videoShuffleMode = !videoShuffleMode;
             syncVidButtons.run();
             Toast.makeText(activity,
-                    videoShuffleMode ? "השמעה אקראית הופעלה" : "השמעה אקראית כובתה",
+                    videoShuffleMode ? R.string.video_shuffle_on : R.string.video_shuffle_off,
                     Toast.LENGTH_SHORT).show();
+            notifyUserControlInteraction();
         });
 
         btnVidStretch.setOnClickListener(v -> {
             videoScaleMode = (videoScaleMode + 1) % 3;
             resetVideoZoom();
-            String modeMsg = videoScaleMode == 1 ? "מילוי מסך"
-                    : (videoScaleMode == 2 ? "מתיחה למסך מלא" : "התאמה למסך");
-            Toast.makeText(activity, modeMsg, Toast.LENGTH_SHORT).show();
+            int modeRes = videoScaleMode == 1 ? R.string.video_scale_fill
+                    : (videoScaleMode == 2 ? R.string.video_scale_stretch : R.string.video_scale_fit);
+            Toast.makeText(activity, modeRes, Toast.LENGTH_SHORT).show();
             syncVidButtons.run();
+            notifyUserControlInteraction();
         });
 
         btnVidRepeat.setOnClickListener(v -> {
             videoRepeatMode = (videoRepeatMode + 1) % 3;
             syncVidButtons.run();
+            notifyUserControlInteraction();
         });
-        btnVidRotate.setOnClickListener(v -> toggleScreenOrientation());
-        btnVidSpeed.setOnClickListener(v -> ViewerUiHelper.showSpeedPickerDialog(
-                activity, v, "בחירת מהירות הסרטון", videoSpeed, chosen -> {
-                    videoSpeed = chosen;
-                    speedModifiedFromDefault = true;
-                    applyVideoSpeedInternal(isVideoPlayingSafely());
-                    syncVidButtons.run();
-                }));
+        btnVidRotate.setOnClickListener(v -> {
+            toggleScreenOrientation();
+            notifyUserControlInteraction();
+        });
+        btnVidSpeed.setOnClickListener(v -> {
+            onOverlayDialogOpened();
+            ViewerUiHelper.showSpeedPickerDialog(
+                    activity, v, activity.getString(R.string.video_speed_dialog_title), videoSpeed, chosen -> {
+                        videoSpeed = chosen;
+                        speedModifiedFromDefault = true;
+                        applyVideoSpeedInternal(isVideoPlayingSafely());
+                        syncVidButtons.run();
+                    }, this::onOverlayDialogClosed);
+        });
 
         btnVidLock.setOnClickListener(v -> {
             stopVideoHoldGestures(tvVideoDoubleTapBadge);
+            cancelControlsAutoHide();
             host.setVideoLocked(true);
             host.setMediaControlsHidden(true);
             host.applyMediaImmersiveAndLayoutState();
-            Toast.makeText(activity, "מסך הוידאו ננעל", Toast.LENGTH_SHORT).show();
+            Toast.makeText(activity, R.string.video_screen_locked, Toast.LENGTH_SHORT).show();
         });
 
         btnFloatingUnlock.setOnClickListener(v -> {
             host.setVideoLocked(false);
             host.setMediaControlsHidden(false);
             host.applyMediaImmersiveAndLayoutState();
+            scheduleControlsAutoHideIfNeeded();
         });
 
         videoSeek.setOnSeekBarChangeListener(new WavySeekBar.OnSeekBarChangeListener() {
@@ -700,6 +861,7 @@ public class VideoViewerController {
             @Override
             public void onStartTrackingTouch(WavySeekBar sb) {
                 isUserSeekingVideo = true;
+                cancelControlsAutoHide();
             }
 
             @Override
@@ -715,6 +877,7 @@ public class VideoViewerController {
                     tvVidPos.setText(ViewerUiHelper.formatClock(target));
                     seekVideoToMs(target);
                 }
+                scheduleControlsAutoHideIfNeeded();
             }
         });
 
@@ -890,8 +1053,13 @@ public class VideoViewerController {
     public void onConfigurationChanged(boolean landscapeNow) {
         if (landscapeNow || host.isVideoLocked()) {
             host.setMediaControlsHidden(true);
+            cancelControlsAutoHide();
         }
         host.applyMediaImmersiveAndLayoutState();
+        syncPlaybackButtonsNow();
+        if (!host.isMediaControlsHidden()) {
+            scheduleControlsAutoHideIfNeeded();
+        }
         hasAppliedVideoMatrix = false;
         if (videoTextureView != null) {
             videoTextureView.post(this::updateVideoAspectRatioMatrix);
@@ -902,9 +1070,14 @@ public class VideoViewerController {
         host.setInPipMode(isInPictureInPictureMode);
         if (isInPictureInPictureMode) {
             host.setMediaControlsHidden(true);
+            cancelControlsAutoHide();
             resetVideoZoom();
         }
         host.applyMediaImmersiveAndLayoutState();
+        syncPlaybackButtonsNow();
+        if (!isInPictureInPictureMode && !host.isMediaControlsHidden()) {
+            scheduleControlsAutoHideIfNeeded();
+        }
         hasAppliedVideoMatrix = false;
         if (videoTextureView != null) {
             videoTextureView.post(this::updateVideoAspectRatioMatrix);
@@ -913,6 +1086,7 @@ public class VideoViewerController {
 
     public void showVideoPlusPopup(View anchor, int theme) {
         if (anchor == null || activity.isFinishing() || activity.isDestroyed()) return;
+        onOverlayDialogOpened();
         LinearLayout bar = new LinearLayout(activity);
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
@@ -928,7 +1102,7 @@ public class VideoViewerController {
         final PopupWindow[] holder = new PopupWindow[1];
 
         ImageButton btnPip = ViewerUiHelper.createCleanBorderlessIconButton(activity, R.drawable.ic_pip, dp(40), Color.WHITE);
-        btnPip.setContentDescription("תמונה בתוך תמונה");
+        btnPip.setContentDescription(activity.getString(R.string.video_cd_pip));
         btnPip.setOnClickListener(v -> {
             if (holder[0] != null) holder[0].dismiss();
             enterPictureInPictureSafe();
@@ -936,7 +1110,7 @@ public class VideoViewerController {
         bar.addView(btnPip);
 
         ImageButton btnRot = ViewerUiHelper.createCleanBorderlessIconButton(activity, R.drawable.ic_screen_rotate, dp(40), Color.WHITE);
-        btnRot.setContentDescription("סיבוב מסך");
+        btnRot.setContentDescription(activity.getString(R.string.video_cd_rotate));
         btnRot.setOnClickListener(v -> {
             if (holder[0] != null) holder[0].dismiss();
             toggleScreenOrientation();
@@ -944,7 +1118,7 @@ public class VideoViewerController {
         bar.addView(btnRot);
 
         ImageButton btnCut = ViewerUiHelper.createCleanBorderlessIconButton(activity, R.drawable.ic_video_cutter, dp(40), Color.WHITE);
-        btnCut.setContentDescription("חותך וידאו");
+        btnCut.setContentDescription(activity.getString(R.string.video_cd_cutter));
         btnCut.setOnClickListener(v -> {
             if (holder[0] != null) holder[0].dismiss();
             File tf = host.getTargetFile();
@@ -957,7 +1131,7 @@ public class VideoViewerController {
         bar.addView(btnCut);
 
         ImageButton btnShare = ViewerUiHelper.createCleanBorderlessIconButton(activity, R.drawable.ic_share, dp(40), Color.WHITE);
-        btnShare.setContentDescription("שיתוף");
+        btnShare.setContentDescription(activity.getString(R.string.btn_share));
         btnShare.setOnClickListener(v -> {
             if (holder[0] != null) holder[0].dismiss();
             host.shareCurrentFile();
@@ -969,80 +1143,123 @@ public class VideoViewerController {
         holder[0] = popup;
         popup.setOutsideTouchable(true);
         popup.setElevation(dp(10));
+        popup.setOnDismissListener(this::onOverlayDialogClosed);
         popup.showAsDropDown(anchor, 0, dp(6), Gravity.END);
     }
 
     public void showVideoSettingsDialog(View anchor, int theme) {
         File tf = host.getTargetFile();
         if (tf == null) return;
+        onOverlayDialogOpened();
         boolean autoGestures = PrefsManager.isAutoGestureMode(activity);
         List<GlassSideDrawerHelper.DrawerItem> items = new ArrayList<>();
         items.add(GlassSideDrawerHelper.DrawerItem.action(
-                "תמונה בתוך תמונה (PiP)", R.drawable.ic_pip, this::enterPictureInPictureSafe));
+                activity.getString(R.string.video_menu_pip), R.drawable.ic_pip, this::enterPictureInPictureSafe));
+        String audioStatus = videoMuted
+                ? activity.getString(R.string.video_audio_muted_tap)
+                : (videoMutedByDeviceSilence
+                ? activity.getString(R.string.video_audio_device_silent)
+                : activity.getString(R.string.video_audio_active_tap));
         items.add(GlassSideDrawerHelper.DrawerItem.action(
-                "שמע הסרטון: " + (videoMuted ? "מושתק (לחץ להפעלה)" : (videoMutedByDeviceSilence ? "מושקט (מצב שקט)" : "פעיל (לחץ להשתקה)")),
+                activity.getString(R.string.video_audio_label, audioStatus),
                 R.drawable.ic_audio, () -> {
                     videoMuted = !videoMuted;
                     applyCurrentVideoVolume();
-                    Toast.makeText(activity, isEffectiveVideoMuted() ? "שמע הסרטון הושתק" : "שמע הסרטון הופעל", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(activity,
+                            isEffectiveVideoMuted() ? R.string.video_audio_muted_toast : R.string.video_audio_unmuted_toast,
+                            Toast.LENGTH_SHORT).show();
                 }));
         items.add(GlassSideDrawerHelper.DrawerItem.action(
-                "מעבר אוטומטי לסרטון הבא: " + (videoAutoNext ? "פעיל" : "כבוי"),
+                activity.getString(R.string.video_autonext_label,
+                        activity.getString(videoAutoNext ? R.string.video_state_on : R.string.video_state_off)),
                 R.drawable.ic_skip_next, () -> {
                     videoAutoNext = !videoAutoNext;
-                    Toast.makeText(activity, videoAutoNext ? "מעבר אוטומטי הופעל" : "מעבר אוטומטי כובה", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(activity,
+                            videoAutoNext ? R.string.video_autonext_on_toast : R.string.video_autonext_off_toast,
+                            Toast.LENGTH_SHORT).show();
                 }));
         items.add(GlassSideDrawerHelper.DrawerItem.action(
-                autoGestures ? "כבה מצב מחוות" : "הפעל מצב מחוות",
+                activity.getString(autoGestures ? R.string.video_gestures_off : R.string.video_gestures_on),
                 R.drawable.ic_settings, () -> {
                     boolean nextMode = !autoGestures;
                     PrefsManager.setAutoGestureMode(activity, nextMode);
                     host.applyMediaImmersiveAndLayoutState();
-                    Toast.makeText(activity, nextMode ? "מצב מחוות הופעל" : "מצב מחוות כובה", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(activity,
+                            nextMode ? R.string.video_gestures_on_toast : R.string.video_gestures_off_toast,
+                            Toast.LENGTH_SHORT).show();
                 }));
+        if (!BuildConfig.KOSHER) {
+            items.add(GlassSideDrawerHelper.DrawerItem.action(
+                    activity.getString(R.string.video_export_gif_intro), R.drawable.ic_images, () ->
+                            GifToolsDialogHelper.showVideoToGifDialog(
+                                    activity, tf, 0L, 10_000L, videoSpeed,
+                                    (outGif, opts, ignoredMax) -> {
+                                        final OperationProgressHelper.Handle progress = OperationProgressHelper.show(
+                                                activity, activity.getString(R.string.video_export_gif_intro), outGif.getName(), true);
+                                        host.getExecutor().execute(() -> {
+                                            try (OperationProgressHelper.ThreadScope ignored = progress.bindWorkerThread()) {
+                                                GifToolsHelper.videoToGif(activity, tf, outGif, opts,
+                                                        (done, total) -> progress.updateCounts(outGif.getName(), done, total,
+                                                                activity.getString(R.string.gif_encoding_status, done, total)));
+                                                host.getUiHandler().post(() -> Toast.makeText(activity,
+                                                        activity.getString(R.string.video_gif_created, outGif.getName()), Toast.LENGTH_LONG).show());
+                                            } catch (Throwable e) {
+                                                if (OperationProgressHelper.isCancellationException(e)) {
+                                                    if (outGif.exists()) StorageUtils.deleteRecursively(outGif);
+                                                    host.getUiHandler().post(() -> Toast.makeText(activity, R.string.video_gif_cancelled, Toast.LENGTH_SHORT).show());
+                                                } else {
+                                                    host.getUiHandler().post(() -> Toast.makeText(activity,
+                                                            activity.getString(R.string.generic_error_prefix, String.valueOf(e.getMessage())), Toast.LENGTH_LONG).show());
+                                                }
+                                            } finally {
+                                                progress.finish();
+                                            }
+                                        });
+                                    })));
+            items.add(GlassSideDrawerHelper.DrawerItem.action(
+                    activity.getString(R.string.gif_video_to_images), R.drawable.ic_images, () ->
+                            GifToolsDialogHelper.showVideoToImagesDialog(activity, tf, (outDir, opts) -> {
+                                final boolean existedBefore = outDir.exists();
+                                final OperationProgressHelper.Handle progress = OperationProgressHelper.show(
+                                        activity, activity.getString(R.string.gif_video_extract_running), outDir.getName(), true);
+                                host.getExecutor().execute(() -> {
+                                    try (OperationProgressHelper.ThreadScope ignored = progress.bindWorkerThread()) {
+                                        int count = GifToolsHelper.videoToImages(activity, tf, outDir, opts,
+                                                (done, total) -> progress.updateCounts(outDir.getName(), done, total,
+                                                        activity.getString(R.string.gif_extracting_status, done, total)));
+                                        host.getUiHandler().post(() -> Toast.makeText(activity,
+                                                activity.getString(R.string.gif_video_frames_saved, count, outDir.getName()), Toast.LENGTH_LONG).show());
+                                    } catch (Throwable e) {
+                                        if (OperationProgressHelper.isCancellationException(e)) {
+                                            if (!existedBefore && outDir.exists()) StorageUtils.deleteRecursively(outDir);
+                                            host.getUiHandler().post(() -> Toast.makeText(activity, R.string.gif_video_frames_cancelled, Toast.LENGTH_SHORT).show());
+                                        } else {
+                                            host.getUiHandler().post(() -> Toast.makeText(activity,
+                                                    activity.getString(R.string.generic_error_prefix, String.valueOf(e.getMessage())), Toast.LENGTH_LONG).show());
+                                        }
+                                    } finally {
+                                        progress.finish();
+                                    }
+                                });
+                            })));
+        }
         items.add(GlassSideDrawerHelper.DrawerItem.action(
-                "ייצוא קטע פתיחה ל-GIF", R.drawable.ic_images, () -> {
-                    File parent = tf.getParentFile() != null ? tf.getParentFile() : activity.getFilesDir();
-                    String stem = tf.getName().replaceFirst("\\.[^.]+$", "");
-                    File candidate = new File(parent, (stem.isEmpty() ? tf.getName() : stem) + ".gif");
-                    resolveVideoGifTarget(candidate, outGif -> {
-                        final OperationProgressHelper.Handle progress = OperationProgressHelper.show(
-                                activity, "ייצוא קטע פתיחה ל-GIF", outGif.getName(), true);
-                        host.getExecutor().execute(() -> {
-                            try (OperationProgressHelper.ThreadScope ignored = progress.bindWorkerThread()) {
-                                GifToolsHelper.videoToGif(activity, tf, outGif, 480, 10,
-                                        (done, total) -> progress.updateCounts(outGif.getName(), done, total, "מעבד פריים " + done));
-                                host.getUiHandler().post(() -> Toast.makeText(activity, "נוצר GIF: " + outGif.getName(), Toast.LENGTH_LONG).show());
-                            } catch (Throwable e) {
-                                if (OperationProgressHelper.isCancellationException(e)) {
-                                    if (outGif.exists()) StorageUtils.deleteRecursively(outGif);
-                                    host.getUiHandler().post(() -> Toast.makeText(activity, "ייצוא ה-GIF בוטל", Toast.LENGTH_SHORT).show());
-                                } else {
-                                    host.getUiHandler().post(() -> Toast.makeText(activity, "שגיאה: " + e.getMessage(), Toast.LENGTH_LONG).show());
-                                }
-                            } finally {
-                                progress.finish();
-                            }
-                        });
-                    });
-                }));
-        items.add(GlassSideDrawerHelper.DrawerItem.action(
-                "עורך וידאו והפחתת משקל", R.drawable.ic_video_cutter, () -> {
+                activity.getString(R.string.video_pro_editor), R.drawable.ic_video_cutter, () -> {
                     Intent vei = new Intent(activity, ProVideoEditorActivity.class);
                     vei.putExtra(ProVideoEditorActivity.EXTRA_VIDEO_PATH, tf.getAbsolutePath());
                     activity.startActivity(vei);
                 }));
         items.add(GlassSideDrawerHelper.DrawerItem.action(
-                "שיתוף קובץ", R.drawable.ic_share, host::shareCurrentFile));
+                activity.getString(R.string.video_share_file), R.drawable.ic_share, host::shareCurrentFile));
 
-        GlassSideDrawerHelper.show(activity, anchor, tf.getName(), items, true);
+        GlassSideDrawerHelper.show(activity, anchor, tf.getName(), items, true, this::onOverlayDialogClosed);
     }
 
     public void enterPictureInPictureSafe() {
         File tf = host.getTargetFile();
         if (tf == null) return;
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
-            Toast.makeText(activity, "תמונה בתוך תמונה זמינה מאנדרואיד 8 ומעלה", Toast.LENGTH_SHORT).show();
+            Toast.makeText(activity, R.string.video_pip_min_api, Toast.LENGTH_SHORT).show();
             return;
         }
         try {
@@ -1054,7 +1271,9 @@ public class VideoViewerController {
                 }
             }
             revealVideoSurfaceIfReady();
+            cancelControlsAutoHide();
             host.setInPipMode(true);
+            host.setMediaControlsHidden(true);
             host.applyMediaImmersiveAndLayoutState();
             int w = currentVideoWidth > 0 ? currentVideoWidth : 16;
             int h = currentVideoHeight > 0 ? currentVideoHeight : 9;
@@ -1069,7 +1288,7 @@ public class VideoViewerController {
         } catch (Throwable t) {
             host.setInPipMode(false);
             host.applyMediaImmersiveAndLayoutState();
-            Toast.makeText(activity, "לא ניתן להפעיל תמונה בתוך תמונה במכשיר זה", Toast.LENGTH_SHORT).show();
+            Toast.makeText(activity, R.string.video_pip_unavailable, Toast.LENGTH_SHORT).show();
         }
     }
 
@@ -1134,29 +1353,45 @@ public class VideoViewerController {
         if (viewW <= 0 || viewH <= 0 || bmpW <= 0 || bmpH <= 0) return;
 
         float sar = currentVideoPixelRatio > 0.1f ? currentVideoPixelRatio : 1.0f;
-        float dispW = bmpW * sar;
-        float dispH = bmpH;
-
-        float scaleX;
-        float scaleY;
-        if (videoScaleMode == 2) {
-            scaleX = (float) viewW / (float) bmpW;
-            scaleY = (float) viewH / (float) bmpH;
-        } else if (videoScaleMode == 1) {
-            float cover = Math.max((float) viewW / dispW, (float) viewH / dispH);
-            scaleX = sar * cover;
-            scaleY = cover;
-        } else {
-            float fit = Math.min((float) viewW / dispW, (float) viewH / dispH);
-            scaleX = sar * fit;
-            scaleY = fit;
+        int unappliedRot = 0;
+        if (currentVideoRotationDegrees == 90 || currentVideoRotationDegrees == 270) {
+            if (currentVideoWidth > 0 && currentVideoHeight > 0 && bmpW != bmpH
+                    && (bmpW > bmpH) != (currentVideoWidth > currentVideoHeight)) {
+                unappliedRot = currentVideoRotationDegrees;
+            }
         }
 
         Matrix m = new Matrix();
-        m.setScale(scaleX, scaleY);
-        float scaledW = bmpW * scaleX;
-        float scaledH = bmpH * scaleY;
-        m.postTranslate((viewW - scaledW) * 0.5f, (viewH - scaledH) * 0.5f);
+        if (videoScaleMode == 2) {
+            float sx = (float) viewW / (float) bmpW;
+            float sy = (float) viewH / (float) bmpH;
+            m.postScale(sx, sy);
+        } else if (videoScaleMode == 1) {
+            boolean swap = (unappliedRot == 90 || unappliedRot == 270);
+            float dispW = swap ? (float) bmpH : bmpW * sar;
+            float dispH = swap ? (bmpW * sar) : (float) bmpH;
+            float cover = Math.max((float) viewW / dispW, (float) viewH / dispH);
+            m.postScale(sar * cover, cover);
+            if (unappliedRot != 0) {
+                m.postRotate(unappliedRot);
+            }
+            RectF mapped = new RectF(0f, 0f, bmpW, bmpH);
+            m.mapRect(mapped);
+            m.postTranslate((viewW - mapped.width()) * 0.5f - mapped.left,
+                    (viewH - mapped.height()) * 0.5f - mapped.top);
+        } else {
+            PosterRect rect = computeFitCenterPosterRect(viewW, viewH, bmpW, bmpH, sar, unappliedRot);
+            m.postScale(rect.scaleX, rect.scaleY);
+            if (rect.appliedRotationDegrees != 0) {
+                m.postRotate(rect.appliedRotationDegrees);
+            }
+            RectF mapped = new RectF(0f, 0f, bmpW, bmpH);
+            m.mapRect(mapped);
+            m.postTranslate((viewW - mapped.width()) * 0.5f - mapped.left,
+                    (viewH - mapped.height()) * 0.5f - mapped.top);
+        }
+
+        ivVideoPreviewThumb.setBackgroundColor(Color.BLACK);
         ivVideoPreviewThumb.setScaleType(ImageView.ScaleType.MATRIX);
         ivVideoPreviewThumb.setImageMatrix(m);
     }
@@ -1258,31 +1493,6 @@ public class VideoViewerController {
                 videoTextureView.setAlpha(1f);
             }
         }
-    }
-
-    private interface VideoFileTargetCallback {
-        void onReady(File destFile);
-    }
-
-    private void resolveVideoGifTarget(File candidate, VideoFileTargetCallback onReady) {
-        if (!candidate.exists()) {
-            onReady.onReady(candidate);
-            return;
-        }
-        FileConflictDialogHelper.showAsync(activity, candidate, false, false, decision -> {
-            FileConflictDialogHelper.Resolution res = decision.resolution;
-            if (res == FileConflictDialogHelper.Resolution.CANCEL
-                    || res == FileConflictDialogHelper.Resolution.SKIP) {
-                return;
-            }
-            if (res == FileConflictDialogHelper.Resolution.RENAME) {
-                File parent = candidate.getParentFile() != null ? candidate.getParentFile() : activity.getFilesDir();
-                onReady.onReady(StorageUtils.uniqueDestinationFile(parent, candidate.getName()));
-            } else {
-                StorageUtils.deleteRecursively(candidate);
-                onReady.onReady(candidate);
-            }
-        });
     }
 
     private void advanceVideoPlaylist(int direction, Runnable onReadyUi) {
@@ -1565,8 +1775,9 @@ public class VideoViewerController {
                     if (isPlaying) {
                         revealVideoSurfaceIfReady();
                     }
-                    if (activeVideoSyncRunnable != null) activeVideoSyncRunnable.run();
-                    else if (onReadyUi != null) onReadyUi.run();
+                    syncPlaybackButtonsNow();
+                    if (onReadyUi != null && activeVideoSyncRunnable == null) onReadyUi.run();
+                    scheduleControlsAutoHideIfNeeded();
                 }
 
                 @Override
@@ -1580,13 +1791,13 @@ public class VideoViewerController {
                     } else if (videoAutoNext && (videoShuffleMode || currentVideoIdx + 1 < videoPlaylist.size())) {
                         advanceVideoPlaylist(1, onReadyUi);
                     } else {
+                        cancelControlsAutoHide();
                         if (!host.isInPipMode() && !host.isVideoLocked()) {
                             host.setMediaControlsHidden(false);
                             host.applyMediaImmersiveAndLayoutState();
                         }
-                        if (activeVideoSyncRunnable != null) {
-                            activeVideoSyncRunnable.run();
-                        } else if (onReadyUi != null) {
+                        syncPlaybackButtonsNow();
+                        if (onReadyUi != null && activeVideoSyncRunnable == null) {
                             onReadyUi.run();
                         }
                     }
@@ -1714,8 +1925,9 @@ public class VideoViewerController {
                     if (isPlaying) {
                         revealVideoSurfaceIfReady();
                     }
-                    if (activeVideoSyncRunnable != null) activeVideoSyncRunnable.run();
-                    else if (onReadyUi != null) onReadyUi.run();
+                    syncPlaybackButtonsNow();
+                    if (onReadyUi != null && activeVideoSyncRunnable == null) onReadyUi.run();
+                    scheduleControlsAutoHideIfNeeded();
                 }
 
                 @Override
@@ -1750,8 +1962,9 @@ public class VideoViewerController {
                             speedModifiedFromDefault = true;
                             applyVideoSpeedInternal(exoPlayer.getPlayWhenReady());
                         }
-                        if (activeVideoSyncRunnable != null) activeVideoSyncRunnable.run();
-                        else if (onReadyUi != null) onReadyUi.run();
+                        syncPlaybackButtonsNow();
+                        if (onReadyUi != null && activeVideoSyncRunnable == null) onReadyUi.run();
+                        scheduleControlsAutoHideIfNeeded();
                     } else if (playbackState == Player.STATE_ENDED) {
                         int effDur = getEffectiveVideoDurationMs();
                         int curPos = getCurrentVideoPositionMs();
@@ -1767,13 +1980,13 @@ public class VideoViewerController {
                         } else if (videoAutoNext && (videoShuffleMode || currentVideoIdx + 1 < videoPlaylist.size())) {
                             advanceVideoPlaylist(1, onReadyUi);
                         } else {
+                            cancelControlsAutoHide();
                             if (!host.isInPipMode() && !host.isVideoLocked()) {
                                 host.setMediaControlsHidden(false);
                                 host.applyMediaImmersiveAndLayoutState();
                             }
-                            if (activeVideoSyncRunnable != null) {
-                                activeVideoSyncRunnable.run();
-                            } else if (onReadyUi != null) {
+                            syncPlaybackButtonsNow();
+                            if (onReadyUi != null && activeVideoSyncRunnable == null) {
                                 onReadyUi.run();
                             }
                         }
@@ -1936,8 +2149,9 @@ public class VideoViewerController {
                     if (isPlaying) {
                         revealVideoSurfaceIfReady();
                     }
-                    if (activeVideoSyncRunnable != null) activeVideoSyncRunnable.run();
-                    else if (onReadyUi != null) onReadyUi.run();
+                    syncPlaybackButtonsNow();
+                    if (onReadyUi != null && activeVideoSyncRunnable == null) onReadyUi.run();
+                    scheduleControlsAutoHideIfNeeded();
                 }
 
                 @Override
@@ -1961,8 +2175,9 @@ public class VideoViewerController {
                             speedModifiedFromDefault = true;
                             applyVideoSpeedInternal(exoPlayer.getPlayWhenReady());
                         }
-                        if (activeVideoSyncRunnable != null) activeVideoSyncRunnable.run();
-                        else if (onReadyUi != null) onReadyUi.run();
+                        syncPlaybackButtonsNow();
+                        if (onReadyUi != null && activeVideoSyncRunnable == null) onReadyUi.run();
+                        scheduleControlsAutoHideIfNeeded();
                     } else if (playbackState == Player.STATE_ENDED) {
                         if (videoRepeatMode == AudioPlayerManager.REPEAT_ONE) {
                             exoPlayer.seekTo(0L);
@@ -1972,13 +2187,13 @@ public class VideoViewerController {
                         } else if (videoAutoNext && (videoShuffleMode || currentVideoIdx + 1 < videoPlaylist.size())) {
                             advanceVideoPlaylist(1, onReadyUi);
                         } else {
+                            cancelControlsAutoHide();
                             if (!host.isInPipMode() && !host.isVideoLocked()) {
                                 host.setMediaControlsHidden(false);
                                 host.applyMediaImmersiveAndLayoutState();
                             }
-                            if (activeVideoSyncRunnable != null) {
-                                activeVideoSyncRunnable.run();
-                            } else if (onReadyUi != null) {
+                            syncPlaybackButtonsNow();
+                            if (onReadyUi != null && activeVideoSyncRunnable == null) {
                                 onReadyUi.run();
                             }
                         }
@@ -2101,13 +2316,13 @@ public class VideoViewerController {
                     advanceVideoPlaylist(1, onReadyUi);
                 } else {
                     legacyVideoCompleted = true;
+                    cancelControlsAutoHide();
                     if (!host.isInPipMode() && !host.isVideoLocked()) {
                         host.setMediaControlsHidden(false);
                         host.applyMediaImmersiveAndLayoutState();
                     }
-                    if (activeVideoSyncRunnable != null) {
-                        activeVideoSyncRunnable.run();
-                    } else if (onReadyUi != null) {
+                    syncPlaybackButtonsNow();
+                    if (onReadyUi != null && activeVideoSyncRunnable == null) {
                         onReadyUi.run();
                     }
                 }
@@ -2283,9 +2498,22 @@ public class VideoViewerController {
                         float normX = e.getX() / w;
                         if (normX > 0.34f && normX < 0.66f) {
                             if (videoPrepared && hasActiveVideoPlayer()) {
-                                if (isVideoPlayingSafely()) pauseVideoSafely();
-                                else applyVideoSpeedInternal(true);
-                                flashStatusBadge(badge, isVideoPlayingSafely() ? "מנגן" : "מושהה");
+                                boolean wasAwaiting = awaitingInitialVideoPlay;
+                                awaitingInitialVideoPlay = false;
+                                suppressNextVideoAutoPlay = false;
+                                if (wasAwaiting || !isVideoPlayingSafely()) {
+                                    applyVideoSpeedInternal(true);
+                                    if (wasAwaiting) {
+                                        host.setMediaControlsHidden(true);
+                                    }
+                                } else {
+                                    pauseVideoSafely();
+                                }
+                                syncPlaybackButtonsNow();
+                                host.applyMediaImmersiveAndLayoutState();
+                                scheduleControlsAutoHideIfNeeded();
+                                flashStatusBadge(badge, activity.getString(
+                                        isVideoPlayingSafely() ? R.string.video_badge_playing : R.string.video_badge_paused));
                             }
                         } else if (normX >= 0.66f) {
                             seekVideoBy(10_000);
@@ -2311,10 +2539,10 @@ public class VideoViewerController {
                             isHold2xForwardActive = true;
                             videoSpeed = 2.0f;
                             applyVideoSpeedInternal(true);
-                            showPersistentHoldBadge(badge, "הרצה קדימה");
+                            showPersistentHoldBadge(badge, activity.getString(R.string.video_hold_fwd));
                         } else if (normX <= 0.38f) {
                             isHold2xRewindActive = true;
-                            showPersistentHoldBadge(badge, "הרצה אחורה");
+                            showPersistentHoldBadge(badge, activity.getString(R.string.video_hold_rew));
                             rewindPulseRunnable = new Runnable() {
                                 @Override
                                 public void run() {
@@ -2798,7 +3026,7 @@ public class VideoViewerController {
             } catch (Throwable speedEx) {
                 videoSpeed = 1.0f;
                 speedModifiedFromDefault = false;
-                Toast.makeText(activity, "שינוי מהירות אינו נתמך בפורמט וידאו זה", Toast.LENGTH_SHORT).show();
+                Toast.makeText(activity, R.string.video_speed_unsupported, Toast.LENGTH_SHORT).show();
             }
             return;
         }
@@ -2835,7 +3063,7 @@ public class VideoViewerController {
                 } catch (Throwable speedEx) {
                     videoSpeed = 1.0f;
                     speedModifiedFromDefault = false;
-                    Toast.makeText(activity, "שינוי מהירות אינו נתמך בפורמט וידאו זה", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(activity, R.string.video_speed_unsupported, Toast.LENGTH_SHORT).show();
                 }
             }
         } catch (Exception e) {
@@ -2945,6 +3173,8 @@ public class VideoViewerController {
 
     public void destroy() {
         unregisterVideoSilenceMonitor();
+        cancelControlsAutoHide();
+        openOverlayDialogCount = 0;
         host.getUiHandler().removeCallbacks(mtsBufferingWatchdog);
         videoTickerActive = false;
         releasePlayer();

@@ -211,6 +211,96 @@ public final class FileIndexDatabase extends SQLiteOpenHelper {
         return true;
     }
 
+    public static int computeSearchMatchTier(String nameNorm, String normalizedQuery, String[] tokens) {
+        if (normalizedQuery == null || normalizedQuery.isEmpty()) return 3;
+        String nm = nameNorm != null ? nameNorm : "";
+        String base = nm;
+        int dot = nm.lastIndexOf('.');
+        if (dot > 0) base = nm.substring(0, dot);
+        if (nm.equals(normalizedQuery) || base.equals(normalizedQuery)) return 0;
+        if (nm.startsWith(normalizedQuery) || base.startsWith(normalizedQuery)) return 1;
+        if (tokens != null && tokens.length > 0 && nm.contains(normalizedQuery)) return 2;
+        return 3;
+    }
+
+    public static int compareSearchEntries(
+            String nameA, boolean isDirA,
+            String nameB, boolean isDirB,
+            String normalizedQuery, String[] tokens) {
+        if (isDirA != isDirB) {
+            return isDirA ? -1 : 1;
+        }
+        String normA = normalize(nameA);
+        String normB = normalize(nameB);
+        int tierA = computeSearchMatchTier(normA, normalizedQuery, tokens);
+        int tierB = computeSearchMatchTier(normB, normalizedQuery, tokens);
+        if (tierA != tierB) {
+            return Integer.compare(tierA, tierB);
+        }
+        int lenCmp = Integer.compare(normA.length(), normB.length());
+        if (lenCmp != 0) {
+            return lenCmp;
+        }
+        return StorageUtils.compareHebrewFirst(nameA != null ? nameA : "", nameB != null ? nameB : "");
+    }
+
+    public static void sortSearchResultsFoldersFirst(List<File> list, String normalizedQuery, String[] tokens) {
+        if (list == null || list.size() <= 1) return;
+        final String nq = normalizedQuery != null ? normalizedQuery : "";
+        final java.util.Map<File, Boolean> dirMap = new java.util.HashMap<>(list.size());
+        final java.util.Map<File, Integer> tierMap = new java.util.HashMap<>(list.size());
+        final java.util.Map<File, String> normMap = new java.util.HashMap<>(list.size());
+        for (File f : list) {
+            if (f == null) continue;
+            boolean isDir = f.isDirectory();
+            String nm = normalize(f.getName());
+            dirMap.put(f, isDir);
+            normMap.put(f, nm);
+            tierMap.put(f, computeSearchMatchTier(nm, nq, tokens));
+        }
+        Collections.sort(list, (a, b) -> {
+            if (a == b) return 0;
+            if (a == null) return 1;
+            if (b == null) return -1;
+            boolean aDir = Boolean.TRUE.equals(dirMap.get(a));
+            boolean bDir = Boolean.TRUE.equals(dirMap.get(b));
+            if (aDir != bDir) return aDir ? -1 : 1;
+            if (!nq.isEmpty()) {
+                int sa = tierMap.getOrDefault(a, 3);
+                int sb = tierMap.getOrDefault(b, 3);
+                if (sa != sb) return Integer.compare(sa, sb);
+                String na = normMap.getOrDefault(a, "");
+                String nb = normMap.getOrDefault(b, "");
+                int lenCmp = Integer.compare(na.length(), nb.length());
+                if (lenCmp != 0) return lenCmp;
+            }
+            return StorageUtils.compareHebrewFirst(a.getName(), b.getName());
+        });
+    }
+
+    public static void mergeAndSortSearchResults(
+            List<File> current,
+            List<File> incoming,
+            Set<String> seenPaths,
+            String normalizedQuery,
+            String[] tokens) {
+        if (current == null) return;
+        if (incoming != null && !incoming.isEmpty()) {
+            Set<String> seen = seenPaths != null ? seenPaths : new java.util.HashSet<>();
+            if (seenPaths == null) {
+                for (File existing : current) {
+                    if (existing != null) seen.add(existing.getAbsolutePath());
+                }
+            }
+            for (File item : incoming) {
+                if (item != null && seen.add(item.getAbsolutePath())) {
+                    current.add(item);
+                }
+            }
+        }
+        sortSearchResultsFoldersFirst(current, normalizedQuery, tokens);
+    }
+
     public static boolean shouldSkipScanDirectory(String absPath, String dirName) {
         if (dirName != null) {
             if (".FileManagerPro_Trash".equals(dirName) || ".thumbnails".equalsIgnoreCase(dirName)) {

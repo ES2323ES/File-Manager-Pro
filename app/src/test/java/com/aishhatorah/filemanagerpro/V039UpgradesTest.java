@@ -244,8 +244,8 @@ public class V039UpgradesTest {
 
     @Test
     public void buildConfigVersionMatchesV039AndKosherFlagIsConsistent() {
-        assertEquals("0.3.9", BuildConfig.VERSION_NAME);
-        assertEquals(46, BuildConfig.VERSION_CODE);
+        assertEquals("0.4.0", BuildConfig.VERSION_NAME);
+        assertEquals(47, BuildConfig.VERSION_CODE);
         if (BuildConfig.KOSHER) {
             assertEquals("com.aishhatorah.filemanagerpro.kosher", BuildConfig.APPLICATION_ID);
         } else {

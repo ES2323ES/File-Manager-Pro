@@ -83,6 +83,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
@@ -127,7 +128,7 @@ public class FileBrowserActivity extends AppCompatActivity {
     private boolean includeSystemApps = false;
 
     private String currentMode = MODE_INTERNAL;
-    private String baseCategoryTitle = "סייר קבצים";
+    private String baseCategoryTitle;
     private File currentDir = null;
     private File rootBoundary = null;
     private File selectedCategoryFolder = null;
@@ -164,6 +165,7 @@ public class FileBrowserActivity extends AppCompatActivity {
     private HorizontalScrollView breadcrumbScroll;
     private LinearLayout breadcrumbContainer;
     private LinearLayout searchContainer;
+    private LinearLayout searchStatusRow;
     private LinearLayout recentSearchContainer;
     private EditText etSearch;
     private LinearLayout appsTabBar;
@@ -223,6 +225,31 @@ public class FileBrowserActivity extends AppCompatActivity {
         return Math.round(val * getResources().getDisplayMetrics().density);
     }
 
+    private void runOnUiIfAlive(Runnable task) {
+        if (task == null || isFinishing() || isDestroyed()) return;
+        runOnUiThread(() -> {
+            if (!isFinishing() && !isDestroyed()) {
+                task.run();
+            }
+        });
+    }
+
+    private void submitBgTask(Runnable task) {
+        if (task == null || isFinishing() || isDestroyed() || executor.isShutdown()) return;
+        try {
+            executor.execute(task);
+        } catch (RejectedExecutionException ignored) {
+        }
+    }
+
+    private void submitSearchTask(Runnable task) {
+        if (task == null || isFinishing() || isDestroyed() || searchExecutor.isShutdown()) return;
+        try {
+            searchExecutor.execute(task);
+        } catch (RejectedExecutionException ignored) {
+        }
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -268,12 +295,12 @@ public class FileBrowserActivity extends AppCompatActivity {
         ThemeHelper.applyCurvedHeaderStyle(this, topBar, theme);
 
         btnMultiCancelTop = ThemeHelper.createBorderlessSvgButton(
-                this, R.drawable.ic_close, textSecondary, "בטל בחירה מרובה", 40, 8, v -> exitMultiSelectMode());
+                this, R.drawable.ic_close, textSecondary, getString(R.string.browser_cd_cancel_multiselect), 40, 8, v -> exitMultiSelectMode());
         btnMultiCancelTop.setVisibility(View.GONE);
         topBar.addView(btnMultiCancelTop);
 
         btnBackTop = ThemeHelper.createBorderlessSvgButton(
-                this, R.drawable.ic_arrow_back, accent, "חזרה", 40, 8, v -> navigateUpOrFinish());
+                this, R.drawable.ic_arrow_back, accent, getString(R.string.btn_back), 40, 8, v -> navigateUpOrFinish());
         topBar.addView(btnBackTop);
 
         tvHeaderTitle = new TextView(this);
@@ -290,15 +317,15 @@ public class FileBrowserActivity extends AppCompatActivity {
         topBar.addView(tvHeaderTitle, titleLp);
 
         btnQuickSearchTop = ThemeHelper.createBorderlessSvgButton(
-                this, R.drawable.ic_search, accent, "חיפוש", 40, 8, v -> toggleSearchBar(!searchBarOpen));
+                this, R.drawable.ic_search, accent, getString(R.string.browser_cd_search), 40, 8, v -> toggleSearchBar(!searchBarOpen));
         topBar.addView(btnQuickSearchTop);
 
         btnHamburger = ThemeHelper.createBorderlessSvgButton(
-                this, R.drawable.ic_menu_hamburger, accent, "תפריט", 40, 8, v -> showHamburgerMenu());
+                this, R.drawable.ic_menu_hamburger, accent, getString(R.string.browser_cd_menu), 40, 8, v -> showHamburgerMenu());
         topBar.addView(btnHamburger);
 
         btnMultiSelectAllTop = ThemeHelper.createBorderlessSvgButton(
-                this, R.drawable.ic_multiselect, accent, "בחר הכל", 40, 8, v -> {
+                this, R.drawable.ic_multiselect, accent, getString(R.string.browser_cd_select_all), 40, 8, v -> {
                     if (selectedPaths.size() == displayedFiles.size()) {
                         exitMultiSelectMode();
                     } else {
@@ -333,7 +360,7 @@ public class FileBrowserActivity extends AppCompatActivity {
         searchInputRow.setGravity(Gravity.CENTER_VERTICAL);
 
         etSearch = new EditText(this);
-        etSearch.setHint("חיפוש קבצים ותיקיות...");
+        etSearch.setHint(R.string.search_hint);
         etSearch.setHintTextColor(textSecondary);
         etSearch.setSingleLine(true);
         etSearch.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
@@ -350,6 +377,9 @@ public class FileBrowserActivity extends AppCompatActivity {
                 }
                 searchGeneration.incrementAndGet();
                 long delayMs = q.trim().isEmpty() ? 0L : 120L;
+                if (q.trim().isEmpty()) {
+                    setSearchIndicatorActive(false);
+                }
                 pendingSearchRunnable = () -> {
                     pendingSearchRunnable = null;
                     if (!isFinishing() && !isDestroyed()) {
@@ -383,7 +413,7 @@ public class FileBrowserActivity extends AppCompatActivity {
         btnRunSearch.setColorFilter(accent);
         btnRunSearch.setBackgroundColor(Color.TRANSPARENT);
         btnRunSearch.setPadding(dp(8), dp(8), dp(8), dp(8));
-        btnRunSearch.setContentDescription("חיפוש");
+        btnRunSearch.setContentDescription(getString(R.string.browser_cd_search));
         btnRunSearch.setOnClickListener(v -> {
             if (pendingSearchRunnable != null) {
                 fastScrollHideHandler.removeCallbacks(pendingSearchRunnable);
@@ -403,13 +433,34 @@ public class FileBrowserActivity extends AppCompatActivity {
         btnCloseSearch.setColorFilter(textSecondary);
         btnCloseSearch.setBackgroundColor(Color.TRANSPARENT);
         btnCloseSearch.setPadding(dp(8), dp(8), dp(8), dp(8));
-        btnCloseSearch.setContentDescription("סגור חיפוש");
+        btnCloseSearch.setContentDescription(getString(R.string.search_close_cd));
         btnCloseSearch.setOnClickListener(v -> {
+            setSearchIndicatorActive(false);
             etSearch.setText("");
             toggleSearchBar(false);
         });
         searchInputRow.addView(btnCloseSearch, new LinearLayout.LayoutParams(dp(38), dp(38)));
         searchContainer.addView(searchInputRow);
+
+        searchStatusRow = new LinearLayout(this);
+        searchStatusRow.setOrientation(LinearLayout.HORIZONTAL);
+        searchStatusRow.setGravity(Gravity.CENTER_VERTICAL);
+        searchStatusRow.setPadding(dp(4), dp(4), dp(4), dp(2));
+        searchStatusRow.setVisibility(View.GONE);
+
+        ProgressBar searchStatusSpinner = new ProgressBar(this);
+        searchStatusSpinner.setIndeterminate(true);
+        searchStatusSpinner.setIndeterminateTintList(ColorStateList.valueOf(accent));
+        LinearLayout.LayoutParams spLp = new LinearLayout.LayoutParams(dp(14), dp(14));
+        spLp.setMarginEnd(dp(6));
+        searchStatusRow.addView(searchStatusSpinner, spLp);
+
+        TextView tvSearchStatus = new TextView(this);
+        tvSearchStatus.setText(R.string.search_in_progress);
+        tvSearchStatus.setTextColor(textSecondary);
+        tvSearchStatus.setTextSize(ThemeHelper.spScaled(this, 12f));
+        searchStatusRow.addView(tvSearchStatus);
+        searchContainer.addView(searchStatusRow);
 
         HorizontalScrollView recentScroll = new HorizontalScrollView(this);
         recentScroll.setHorizontalScrollBarEnabled(false);
@@ -430,7 +481,7 @@ public class FileBrowserActivity extends AppCompatActivity {
         appsTabBar.setPadding(dp(10), dp(compactScreen ? 2 : 4), dp(10), dp(compactScreen ? 4 : 6));
         appsTabBar.setVisibility(MODE_APPS.equals(currentMode) ? View.VISIBLE : View.GONE);
 
-        btnTabApkFiles = createTabChip("קובצי APK במכשיר", true);
+        btnTabApkFiles = createTabChip(getString(R.string.browser_tab_apk_files), true);
         btnTabApkFiles.setOnClickListener(v -> {
             showingInstalledAppsTab = false;
             refreshAppsTabUi();
@@ -445,7 +496,7 @@ public class FileBrowserActivity extends AppCompatActivity {
         btnTabInstalledApps.setPadding(dp(8), dp(7), dp(8), dp(7));
 
         tvTabInstalledApps = new TextView(this);
-        tvTabInstalledApps.setText("אפליקציות מותקנות");
+        tvTabInstalledApps.setText(R.string.browser_tab_installed_apps);
         tvTabInstalledApps.setTextSize(ThemeHelper.spScaled(this, 12f));
         tvTabInstalledApps.setTypeface(Typeface.DEFAULT_BOLD);
         tvTabInstalledApps.setSingleLine(true);
@@ -454,7 +505,7 @@ public class FileBrowserActivity extends AppCompatActivity {
 
         ivTabInstalledChevron = new ImageView(this);
         ivTabInstalledChevron.setImageResource(R.drawable.ic_chevron_down);
-        ivTabInstalledChevron.setContentDescription("אפשרויות סינון אפליקציות");
+        ivTabInstalledChevron.setContentDescription(getString(R.string.browser_cd_apps_filter));
         LinearLayout.LayoutParams chevLp = new LinearLayout.LayoutParams(dp(15), dp(15));
         chevLp.setMarginStart(dp(4));
         btnTabInstalledApps.addView(ivTabInstalledChevron, chevLp);
@@ -472,7 +523,7 @@ public class FileBrowserActivity extends AppCompatActivity {
                     null,
                     null,
                     Collections.singletonList(GlassAnchoredPopoverHelper.OptionItem.selectable(
-                            "הצג גם מערכת",
+                            getString(R.string.browser_show_system_apps),
                             R.drawable.ic_apps,
                             includeSystemApps,
                             () -> {
@@ -497,7 +548,7 @@ public class FileBrowserActivity extends AppCompatActivity {
                     null,
                     null,
                     Collections.singletonList(GlassAnchoredPopoverHelper.OptionItem.selectable(
-                            "הצג גם מערכת",
+                            getString(R.string.browser_show_system_apps),
                             R.drawable.ic_apps,
                             includeSystemApps,
                             () -> {
@@ -552,7 +603,7 @@ public class FileBrowserActivity extends AppCompatActivity {
         clipboardBar.addView(tvClipboardStatus, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         Button btnPasteHere = new Button(this);
-        btnPasteHere.setText("הדבק כאן");
+        btnPasteHere.setText(R.string.browser_paste_here);
         btnPasteHere.setAllCaps(false);
         btnPasteHere.setTextSize(12f);
         btnPasteHere.setTextColor(onAccent);
@@ -575,7 +626,7 @@ public class FileBrowserActivity extends AppCompatActivity {
         clipboardBar.addView(btnPasteHere);
 
         ImageButton btnCancelClip = ThemeHelper.createBorderlessSvgButton(
-                this, R.drawable.ic_close, textSecondary, "בטל הדבקה", 34, 7, v -> {
+                this, R.drawable.ic_close, textSecondary, getString(R.string.browser_paste_cancel), 34, 7, v -> {
                     clipboardFiles.clear();
                     updateClipboardBar();
                 });
@@ -604,7 +655,7 @@ public class FileBrowserActivity extends AppCompatActivity {
         FrameLayout innerSwipeContent = new FrameLayout(this);
 
         tvEmptyState = new TextView(this);
-        tvEmptyState.setText("לא נמצאו פריטים להצגה");
+        tvEmptyState.setText(R.string.browser_empty_list);
         tvEmptyState.setTextColor(textSecondary);
         tvEmptyState.setTextSize(ThemeHelper.spScaled(this, 14f));
         tvEmptyState.setGravity(Gravity.CENTER);
@@ -898,6 +949,12 @@ public class FileBrowserActivity extends AppCompatActivity {
         }
     }
 
+    private void setSearchIndicatorActive(boolean active) {
+        if (searchStatusRow != null && !isFinishing() && !isDestroyed()) {
+            searchStatusRow.setVisibility(active ? View.VISIBLE : View.GONE);
+        }
+    }
+
     private void toggleSearchBar(boolean open) {
         searchBarOpen = open;
         searchContainer.setVisibility(open ? View.VISIBLE : View.GONE);
@@ -910,6 +967,7 @@ public class FileBrowserActivity extends AppCompatActivity {
                 pendingSearchRunnable = null;
             }
             searchGeneration.incrementAndGet();
+            setSearchIndicatorActive(false);
         }
     }
 
@@ -947,7 +1005,7 @@ public class FileBrowserActivity extends AppCompatActivity {
             btnRemove.setColorFilter(textSecondary);
             btnRemove.setScaleType(ImageView.ScaleType.FIT_CENTER);
             btnRemove.setPadding(dp(4), dp(4), dp(4), dp(4));
-            btnRemove.setContentDescription("מחק חיפוש אחרון");
+            btnRemove.setContentDescription(getString(R.string.search_remove_recent_cd));
             btnRemove.setOnClickListener(v -> {
                 PrefsManager.removeRecentSearch(this, q);
                 renderRecentSearches();
@@ -1003,7 +1061,7 @@ public class FileBrowserActivity extends AppCompatActivity {
         if (tvHeaderTitle != null) {
             tvHeaderTitle.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
             if (!normalTitleSnapshot.isEmpty()) {
-                tvHeaderTitle.setText(normalTitleSnapshot);
+                tvHeaderTitle.setText(ThemeHelper.formatBidiRtlText(normalTitleSnapshot));
             }
         }
         adapter.notifyDataSetChanged();
@@ -1019,7 +1077,7 @@ public class FileBrowserActivity extends AppCompatActivity {
         syncTopBarForMultiSelectMode();
         if (tvHeaderTitle != null) {
             tvHeaderTitle.setGravity(Gravity.CENTER);
-            tvHeaderTitle.setText("נבחרו " + selectedPaths.size() + " פריטים");
+            tvHeaderTitle.setText(getString(R.string.browser_selected_count_fmt, selectedPaths.size()));
         }
         if (btnMultiSelectAllTop != null) {
             boolean allSelected = !displayedFiles.isEmpty() && selectedPaths.size() >= displayedFiles.size();
@@ -1063,18 +1121,18 @@ public class FileBrowserActivity extends AppCompatActivity {
                     })
             );
             items.add(GlassSideDrawerHelper.DrawerItem.expandable(
-                    "מיון לפי",
-                    appSortLabel + (curAppAsc ? " • עולה" : " • יורד"),
+                    getString(R.string.browser_sort_by),
+                    appSortLabel + getString(curAppAsc ? R.string.browser_sort_asc_suffix : R.string.browser_sort_desc_suffix),
                     R.drawable.ic_sort,
                     appSortSubs,
-                    curAppAsc ? "החלף לסדר יורד" : "החלף לסדר עולה",
+                    getString(curAppAsc ? R.string.browser_sort_switch_desc : R.string.browser_sort_switch_asc),
                     () -> {
                         PrefsManager.setInstalledAppsSortAscending(this, !curAppAsc);
                         filterCurrentList(etSearch.getText().toString());
                     }
             ));
             items.add(GlassSideDrawerHelper.DrawerItem.action(
-                    includeSystemApps ? "הסתר אפליקציות מערכת" : "הצג גם אפליקציות מערכת",
+                    getString(includeSystemApps ? R.string.browser_hide_system_apps : R.string.browser_show_all_system_apps),
                     R.drawable.ic_apps,
                     () -> {
                         includeSystemApps = !includeSystemApps;
@@ -1082,10 +1140,10 @@ public class FileBrowserActivity extends AppCompatActivity {
                         filterCurrentList(etSearch.getText().toString());
                     }));
             items.add(GlassSideDrawerHelper.DrawerItem.action(
-                    "רענן רשימה",
+                    getString(R.string.browser_refresh_list),
                     R.drawable.ic_reset,
                     this::loadInstalledAppsAsync));
-            GlassSideDrawerHelper.show(this, btnHamburger, "אפליקציות מותקנות", items, false);
+            GlassSideDrawerHelper.show(this, btnHamburger, getString(R.string.browser_tab_installed_apps), items, false);
             return;
         }
 
@@ -1115,11 +1173,11 @@ public class FileBrowserActivity extends AppCompatActivity {
                 })
         );
         items.add(GlassSideDrawerHelper.DrawerItem.expandable(
-                "מיון לפי",
-                currentSortNameHe() + (curAsc ? " • עולה" : " • יורד"),
+                getString(R.string.browser_sort_by),
+                currentSortNameHe() + getString(curAsc ? R.string.browser_sort_asc_suffix : R.string.browser_sort_desc_suffix),
                 R.drawable.ic_sort,
                 sortSubs,
-                curAsc ? "החלף לסדר יורד" : "החלף לסדר עולה",
+                getString(curAsc ? R.string.browser_sort_switch_desc : R.string.browser_sort_switch_asc),
                 () -> {
                     PrefsManager.setFolderSortAscending(this, sortScopeKey, !curAsc);
                     loadFilesForCurrentMode(false);
@@ -1371,7 +1429,7 @@ public class FileBrowserActivity extends AppCompatActivity {
             String newTitle = intent.getStringExtra(EXTRA_TITLE);
             if (newTitle != null) {
                 baseCategoryTitle = newTitle;
-                tvHeaderTitle.setText(newTitle);
+                tvHeaderTitle.setText(ThemeHelper.formatBidiRtlText(newTitle));
             }
             selectedCategoryFolder = null;
             showingInstalledAppsTab = false;
@@ -1445,7 +1503,7 @@ public class FileBrowserActivity extends AppCompatActivity {
                 folderSizeHelper.clear();
                 loadFilesForCurrentMode(false);
             } else if (sortChanged) {
-                executor.execute(() -> {
+                submitBgTask(() -> {
                     List<File> resort = new ArrayList<>(allLoadedFiles);
                     sortFileList(resort);
                     runOnUiThread(() -> {
@@ -1615,6 +1673,49 @@ public class FileBrowserActivity extends AppCompatActivity {
                 canonicalTarget.equals(rootBoundary) ? baseCategoryTitle : canonicalTarget.getName()));
     }
 
+    public static String extractDocumentRootIdFromPath(String uriPath) {
+        if (uriPath == null || uriPath.trim().isEmpty()) return null;
+        String clean = uriPath.trim();
+        String[] markers = new String[]{"/root/", "/tree/", "/document/"};
+        for (String marker : markers) {
+            int idx = clean.indexOf(marker);
+            if (idx >= 0) {
+                String rest = clean.substring(idx + marker.length());
+                int slash = rest.indexOf('/');
+                if (slash >= 0) rest = rest.substring(0, slash);
+                int colon = rest.indexOf(':');
+                if (colon >= 0) rest = rest.substring(0, colon);
+                rest = rest.trim();
+                if (!rest.isEmpty()) return rest;
+            }
+        }
+        return null;
+    }
+
+    public static File resolveStorageVolumeByDocumentRootId(
+            String rootId,
+            File internalRoot,
+            File sdRoot,
+            List<File> usbRoots
+    ) {
+        if (rootId == null || rootId.trim().isEmpty()) return null;
+        String id = rootId.trim();
+        if ("primary".equalsIgnoreCase(id)) {
+            return internalRoot;
+        }
+        if (usbRoots != null) {
+            for (File usb : usbRoots) {
+                if (usb != null && usb.getName().equalsIgnoreCase(id)) {
+                    return usb;
+                }
+            }
+        }
+        if (sdRoot != null && sdRoot.getName().equalsIgnoreCase(id)) {
+            return sdRoot;
+        }
+        return null;
+    }
+
     private void initInitialDirectory() {
         Intent launchIntent = getIntent();
         boolean externalCaller = isExternalLaunchIntent(launchIntent);
@@ -1623,7 +1724,7 @@ public class FileBrowserActivity extends AppCompatActivity {
             if ("android.hardware.usb.action.USB_DEVICE_ATTACHED".equals(action)) {
                 currentMode = MODE_USB_OTG;
                 baseCategoryTitle = getString(R.string.cat_usb_otg);
-                tvHeaderTitle.setText(baseCategoryTitle);
+                tvHeaderTitle.setText(ThemeHelper.formatBidiRtlText(baseCategoryTitle));
                 List<StorageUtils.StorageStat> otgs = StorageUtils.getConnectedUsbOtgVolumes(this);
                 rootBoundary = otgs.isEmpty() ? null : otgs.get(0).root;
                 currentDir = rootBoundary;
@@ -1642,12 +1743,29 @@ public class FileBrowserActivity extends AppCompatActivity {
             }
             if (Intent.ACTION_VIEW.equals(action) && launchIntent.getData() != null) {
                 Uri dataUri = launchIntent.getData();
+                String mimeType = launchIntent.getType();
                 File rawTarget = null;
                 if ("file".equalsIgnoreCase(dataUri.getScheme()) && dataUri.getPath() != null) {
                     rawTarget = new File(dataUri.getPath());
-                } else if (dataUri.getPath() != null) {
-                    int idx = dataUri.getPath().indexOf("/storage/");
-                    if (idx >= 0) rawTarget = new File(dataUri.getPath().substring(idx));
+                } else {
+                    String rootId = extractDocumentRootIdFromPath(dataUri.getPath());
+                    if (rootId != null) {
+                        File internal = Environment.getExternalStorageDirectory();
+                        StorageUtils.StorageStat sd = StorageUtils.getExternalSdCardStat(this);
+                        List<File> usbRoots = new ArrayList<>();
+                        for (StorageUtils.StorageStat otg : StorageUtils.getConnectedUsbOtgVolumes(this)) {
+                            if (otg.root != null) usbRoots.add(otg.root);
+                        }
+                        rawTarget = resolveStorageVolumeByDocumentRootId(
+                                rootId, internal, sd.available ? sd.root : null, usbRoots);
+                        if (rawTarget == null && "vnd.android.document/root".equals(mimeType) && !usbRoots.isEmpty()) {
+                            rawTarget = usbRoots.get(0);
+                        }
+                    }
+                    if (rawTarget == null && dataUri.getPath() != null) {
+                        int idx = dataUri.getPath().indexOf("/storage/");
+                        if (idx >= 0) rawTarget = new File(dataUri.getPath().substring(idx));
+                    }
                 }
                 File safeTarget = resolveCanonicalDirWithinKnownRoots(rawTarget, false);
                 if (safeTarget != null) {
@@ -1800,7 +1918,7 @@ public class FileBrowserActivity extends AppCompatActivity {
         final int myLoadGen = loadGeneration.incrementAndGet();
         loadingSpinner.setVisibility((allLoadedFiles.isEmpty() && quickSnap == null) ? View.VISIBLE : View.GONE);
 
-        executor.execute(() -> {
+        submitBgTask(() -> {
             if (loadGeneration.get() != myLoadGen) return;
             long stageStartNs = System.nanoTime();
             List<File> result = new ArrayList<>();
@@ -1931,7 +2049,7 @@ public class FileBrowserActivity extends AppCompatActivity {
                     + "|" + (currentDir != null ? currentDir.getAbsolutePath() : "")
                     + "|" + (activeMediaFolder != null ? activeMediaFolder.getAbsolutePath() : "");
             final String refreshedMsg = getString(R.string.scan_completed);
-            runOnUiThread(() -> {
+            runOnUiIfAlive(() -> {
                 if (loadGeneration.get() != myLoadGen) return;
                 boolean scopeChanged = !scopeKey.equals(lastLoadedScopeKey);
                 lastLoadedScopeKey = scopeKey;
@@ -2016,10 +2134,10 @@ public class FileBrowserActivity extends AppCompatActivity {
 
     private void loadInstalledAppsAsync() {
         loadingSpinner.setVisibility(View.VISIBLE);
-        executor.execute(() -> {
+        submitBgTask(() -> {
             List<AppBackupHelper.InstalledAppEntry> entries = AppBackupHelper.loadInstalledApps(getPackageManager());
             AppBackupHelper.scanInstalledAppsBackupStates(this, entries);
-            runOnUiThread(() -> {
+            runOnUiIfAlive(() -> {
                 loadingSpinner.setVisibility(View.GONE);
                 allInstalledApps.clear();
                 allInstalledApps.addAll(entries);
@@ -2136,6 +2254,7 @@ public class FileBrowserActivity extends AppCompatActivity {
         final int gen = searchGeneration.incrementAndGet();
 
         if (showingInstalledAppsTab) {
+            setSearchIndicatorActive(false);
             displayedInstalledApps.clear();
             for (AppBackupHelper.InstalledAppEntry e : allInstalledApps) {
                 if (!includeSystemApps && e.isSystem) continue;
@@ -2168,67 +2287,89 @@ public class FileBrowserActivity extends AppCompatActivity {
             tvEmptyState.setVisibility(displayedFiles.isEmpty() ? View.VISIBLE : View.GONE);
             adapter.notifyDataSetChanged();
 
+            boolean launchedDeepSearch = false;
             if (!nq.isEmpty()) {
                 final boolean showHidden = PrefsManager.isShowHidden(this);
                 if (isDirectoryMode()) {
                     // חיפוש בתיקייה מוגבל אך ורק לתת-העץ של התיקייה הפעילה
                     final File scanRoot = currentDir != null ? currentDir : rootBoundary;
                     if (scanRoot != null) {
-                        searchExecutor.execute(() -> {
-                            FileIndexDatabase idxDb = FileIndexDatabase.getInstance(this);
-                            List<File> deepMatches = new ArrayList<>();
-                            if (idxDb.hasIndexedEntries() && !MODE_SD_CARD.equals(currentMode) && !MODE_USB_OTG.equals(currentMode)) {
-                                List<File> indexHits = idxDb.search(nq, scanRoot, showHidden, 2000);
-                                for (File hit : indexHits) {
-                                    if (isFileWithinScope(hit, scanRoot) && seen.add(hit.getAbsolutePath())) {
-                                        deepMatches.add(hit);
+                        launchedDeepSearch = true;
+                        setSearchIndicatorActive(true);
+                        submitSearchTask(() -> {
+                            try {
+                                FileIndexDatabase idxDb = FileIndexDatabase.getInstance(this);
+                                List<File> deepMatches = new ArrayList<>();
+                                if (idxDb.hasIndexedEntries() && !MODE_SD_CARD.equals(currentMode) && !MODE_USB_OTG.equals(currentMode)) {
+                                    List<File> indexHits = idxDb.search(nq, scanRoot, showHidden, 2000);
+                                    for (File hit : indexHits) {
+                                        if (gen != searchGeneration.get()) return;
+                                        if (isFileWithinScope(hit, scanRoot) && seen.add(hit.getAbsolutePath())) {
+                                            deepMatches.add(hit);
+                                        }
                                     }
+                                } else {
+                                    searchRecursiveFiles(scanRoot, nq, showHidden, deepMatches, seen, 0);
                                 }
-                            } else {
-                                searchRecursiveFiles(scanRoot, nq, showHidden, deepMatches, seen, 0);
+                                if (gen != searchGeneration.get() || deepMatches.isEmpty()) return;
+                                FileIndexDatabase.sortSearchResultsFoldersFirst(deepMatches, nq, qTokens);
+                                runOnUiIfAlive(() -> {
+                                    if (gen != searchGeneration.get()) return;
+                                    FileIndexDatabase.mergeAndSortSearchResults(displayedFiles, deepMatches, null, nq, qTokens);
+                                    tvEmptyState.setVisibility(displayedFiles.isEmpty() ? View.VISIBLE : View.GONE);
+                                    adapter.notifyDataSetChanged();
+                                    if (recyclerView != null) recyclerView.post(this::syncRightFastScrollerFromRecycler);
+                                });
+                            } finally {
+                                runOnUiIfAlive(() -> {
+                                    if (gen == searchGeneration.get()) {
+                                        setSearchIndicatorActive(false);
+                                    }
+                                });
                             }
-                            if (gen != searchGeneration.get() || deepMatches.isEmpty()) return;
-                            sortFileList(deepMatches);
-                            rankSearchResultsByName(deepMatches, nq, qTokens);
-                            runOnUiThread(() -> {
-                                if (gen != searchGeneration.get()) return;
-                                displayedFiles.addAll(deepMatches);
-                                rankSearchResultsByName(displayedFiles, nq, qTokens);
-                                tvEmptyState.setVisibility(displayedFiles.isEmpty() ? View.VISIBLE : View.GONE);
-                                adapter.notifyDataSetChanged();
-                                if (recyclerView != null) recyclerView.post(this::syncRightFastScrollerFromRecycler);
-                            });
                         });
                     }
                 } else if (isGroupedMediaCategoryMode() && selectedCategoryFolder == null) {
                     // במצב תיקיות של קטגוריית מדיה: החיפוש משלב תיקיות תואמות + קבצים מתוך אותה קטגוריה בלבד
                     final String activeCategory = currentMode;
-                    searchExecutor.execute(() -> {
-                        StorageUtils.CategoryIndexSnapshot snap = FileScanCache.peekFreshSnapshot(showHidden);
-                        if (snap == null) {
-                            snap = FileScanCache.getSnapshot(this, showHidden, false);
-                        }
-                        List<File> catFiles = FileScanCache.extractCategoryFiles(snap, activeCategory);
-                        List<File> deepMatches = new ArrayList<>();
-                        for (File cf : catFiles) {
-                            if (gen != searchGeneration.get()) return;
-                            String nm = normalizeSearchText(cf.getName());
-                            if (FileIndexDatabase.matchesAllTokens(nm, qTokens) && seen.add(cf.getAbsolutePath())) {
-                                deepMatches.add(cf);
+                    launchedDeepSearch = true;
+                    setSearchIndicatorActive(true);
+                    submitSearchTask(() -> {
+                        try {
+                            StorageUtils.CategoryIndexSnapshot snap = FileScanCache.peekFreshSnapshot(showHidden);
+                            if (snap == null) {
+                                snap = FileScanCache.getSnapshot(this, showHidden, false);
                             }
+                            List<File> catFiles = FileScanCache.extractCategoryFiles(snap, activeCategory);
+                            List<File> deepMatches = new ArrayList<>();
+                            for (File cf : catFiles) {
+                                if (gen != searchGeneration.get()) return;
+                                String nm = normalizeSearchText(cf.getName());
+                                if (FileIndexDatabase.matchesAllTokens(nm, qTokens) && seen.add(cf.getAbsolutePath())) {
+                                    deepMatches.add(cf);
+                                }
+                            }
+                            if (gen != searchGeneration.get() || deepMatches.isEmpty()) return;
+                            FileIndexDatabase.sortSearchResultsFoldersFirst(deepMatches, nq, qTokens);
+                            runOnUiIfAlive(() -> {
+                                if (gen != searchGeneration.get()) return;
+                                FileIndexDatabase.mergeAndSortSearchResults(displayedFiles, deepMatches, null, nq, qTokens);
+                                tvEmptyState.setVisibility(displayedFiles.isEmpty() ? View.VISIBLE : View.GONE);
+                                adapter.notifyDataSetChanged();
+                                if (recyclerView != null) recyclerView.post(this::syncRightFastScrollerFromRecycler);
+                            });
+                        } finally {
+                            runOnUiIfAlive(() -> {
+                                if (gen == searchGeneration.get()) {
+                                    setSearchIndicatorActive(false);
+                                }
+                            });
                         }
-                        if (gen != searchGeneration.get() || deepMatches.isEmpty()) return;
-                        rankSearchResultsByName(deepMatches, nq, qTokens);
-                        runOnUiThread(() -> {
-                            if (gen != searchGeneration.get()) return;
-                            displayedFiles.addAll(deepMatches);
-                            rankSearchResultsByName(displayedFiles, nq, qTokens);
-                            tvEmptyState.setVisibility(displayedFiles.isEmpty() ? View.VISIBLE : View.GONE);
-                            adapter.notifyDataSetChanged();
-                            if (recyclerView != null) recyclerView.post(this::syncRightFastScrollerFromRecycler);
-                        });
                     });
                 }
+            }
+            if (!launchedDeepSearch) {
+                setSearchIndicatorActive(false);
             }
         }
         if (recyclerView != null) recyclerView.post(this::syncRightFastScrollerFromRecycler);
@@ -2244,40 +2385,7 @@ public class FileBrowserActivity extends AppCompatActivity {
     }
 
     private void rankSearchResultsByName(List<File> list, String nq, String[] tokens) {
-        if (list.size() <= 1 || nq.isEmpty()) return;
-        Map<File, Integer> scoreMap = new HashMap<>(list.size());
-        Map<File, String> normMap = new HashMap<>(list.size());
-        for (File f : list) {
-            String nm = normalizeSearchText(f.getName());
-            normMap.put(f, nm);
-            String base = nm;
-            int dot = nm.lastIndexOf('.');
-            if (dot > 0) base = nm.substring(0, dot);
-            int score;
-            if (nm.equals(nq) || base.equals(nq)) {
-                score = 0;
-            } else if (nm.startsWith(nq) || base.startsWith(nq)) {
-                score = 1;
-            } else if (tokens.length > 0 && nm.contains(nq)) {
-                score = 2;
-            } else {
-                score = 3;
-            }
-            scoreMap.put(f, score);
-        }
-        Collections.sort(list, (a, b) -> {
-            boolean aDir = a.isDirectory();
-            boolean bDir = b.isDirectory();
-            if (aDir != bDir) return aDir ? -1 : 1;
-            int sa = scoreMap.getOrDefault(a, 3);
-            int sb = scoreMap.getOrDefault(b, 3);
-            if (sa != sb) return Integer.compare(sa, sb);
-            String na = normMap.getOrDefault(a, "");
-            String nb = normMap.getOrDefault(b, "");
-            int lenCmp = Integer.compare(na.length(), nb.length());
-            if (lenCmp != 0) return lenCmp;
-            return StorageUtils.compareHebrewFirst(a.getName(), b.getName());
-        });
+        FileIndexDatabase.sortSearchResultsFoldersFirst(list, nq, tokens);
     }
 
     private void saveCurrentScrollState(String clickedPath) {
@@ -2536,7 +2644,7 @@ public class FileBrowserActivity extends AppCompatActivity {
             exitMultiSelectMode();
             final OperationProgressHelper.Handle progress = OperationProgressHelper.show(
                     this, "מחיקת קבצים", sel.get(0).getName(), true);
-            executor.execute(() -> {
+            submitBgTask(() -> {
                 int done = 0;
                 int total = sel.size();
                 try (OperationProgressHelper.ThreadScope ignored = progress.bindWorkerThread()) {
@@ -2592,7 +2700,7 @@ public class FileBrowserActivity extends AppCompatActivity {
         final OperationProgressHelper.Handle progress = OperationProgressHelper.show(
                 this, dialogTitle, items.get(0).getName(), true);
 
-        executor.execute(() -> {
+        submitBgTask(() -> {
             int totalEntries = 0;
             for (File f : items) {
                 totalEntries += StorageUtils.countTotalFileEntries(f);
@@ -2760,7 +2868,7 @@ public class FileBrowserActivity extends AppCompatActivity {
             }
             String sample1 = pfx + String.format(Locale.US, "%02d", s) + sampleExt;
             String sample2 = items.size() > 1 ? ("  •  " + pfx + String.format(Locale.US, "%02d", s + 1) + sampleExt) : "";
-            tvPreview.setText("תצוגה מקדימה: " + sample1 + sample2);
+            tvPreview.setText(ThemeHelper.formatBidiRtlText("תצוגה מקדימה: " + sample1 + sample2));
         };
         updatePreview.run();
         TextWatcher watcher = new TextWatcher() {
@@ -2944,7 +3052,7 @@ public class FileBrowserActivity extends AppCompatActivity {
                     exitMultiSelectMode();
                     final OperationProgressHelper.Handle progress = OperationProgressHelper.show(
                             this, "דחיסת קבצים לארכיון", targetArchive.getName(), true);
-                    executor.execute(() -> {
+                    submitBgTask(() -> {
                         try (OperationProgressHelper.ThreadScope ignored = progress.bindWorkerThread()) {
                             ArchiveUtils.compressFiles(sources, targetArchive, fmt, pwd,
                                     (itemName, done, total) -> progress.updateCounts(itemName, done, total, targetArchive.getName()));
@@ -2993,7 +3101,7 @@ public class FileBrowserActivity extends AppCompatActivity {
                         () -> {
                             final OperationProgressHelper.Handle progress = OperationProgressHelper.show(
                                     this, "ריקון סל המיחזור", "מוחק קבצים לצמיתות...", false);
-                            executor.execute(() -> {
+                            submitBgTask(() -> {
                                 try (OperationProgressHelper.ThreadScope ignored = progress.bindWorkerThread()) {
                                     int count = RecycleBinManager.emptyTrash(this);
                                     FileScanCache.onTrashChanged(this);
@@ -3073,7 +3181,7 @@ public class FileBrowserActivity extends AppCompatActivity {
         if (MediaFormatHelper.isMpegTsAmbiguousExtension(clickedLower)) {
             MpegTsNormalizer.TsFormatInfo cachedTs = MpegTsNormalizer.getCachedTsLayoutIfPresent(file);
             if (cachedTs == null) {
-                executor.execute(() -> {
+                submitBgTask(() -> {
                     boolean isTsVideo = MediaFormatHelper.isVideoFile(file);
                     runOnUiThread(() -> {
                         if (!isFinishing() && !isDestroyed()) {
@@ -3399,7 +3507,7 @@ public class FileBrowserActivity extends AppCompatActivity {
         confirmDialog.show();
         ThemedDialogHelper.applyResponsiveDialogWindow(this, confirmDialog);
 
-        executor.execute(() -> {
+        submitBgTask(() -> {
             int fileCount = ArchiveUtils.countExtractableFiles(archiveFile, effectivePwd);
             runOnUiThread(() -> {
                 if (confirmDialog.isShowing()) {
@@ -3438,7 +3546,7 @@ public class FileBrowserActivity extends AppCompatActivity {
         final FileConflictDialogHelper.ConflictState innerState = new FileConflictDialogHelper.ConflictState();
         final ArchiveUtils.ConflictResolver innerResolver = (existing, isDir) ->
                 FileConflictDialogHelper.promptSync(this, existing, isDir, true, innerState);
-        executor.execute(() -> {
+        submitBgTask(() -> {
             try (OperationProgressHelper.ThreadScope ignored = progress.bindWorkerThread()) {
                 int count = ArchiveUtils.extractArchive(archiveFile, outDir, password == null ? "" : password,
                         (itemName, done, total) -> progress.updateCounts(itemName, done, total, outDir.getName()),
@@ -3510,7 +3618,7 @@ public class FileBrowserActivity extends AppCompatActivity {
                         final File backupDir = AppBackupHelper.resolveDefaultAppsBackupDir(this);
                         final OperationProgressHelper.Handle prog = OperationProgressHelper.show(
                                 this, isSplit ? "גיבוי חבילה (.apks)" : "גיבוי APK", app.appName, false);
-                        executor.execute(() -> {
+                        submitBgTask(() -> {
                             try (OperationProgressHelper.ThreadScope ignored = prog.bindWorkerThread()) {
                                 File out = AppBackupHelper.backupAppToDownloads(app, backupDir);
                                 app.matchedBackupFile = out;
@@ -3538,7 +3646,7 @@ public class FileBrowserActivity extends AppCompatActivity {
                         } else {
                             final OperationProgressHelper.Handle prog = OperationProgressHelper.show(
                                     this, "אורז חבילה לשיתוף", app.appName, false);
-                            executor.execute(() -> {
+                            submitBgTask(() -> {
                                 try (OperationProgressHelper.ThreadScope ignored = prog.bindWorkerThread()) {
                                     File pkg = AppBackupHelper.prepareShareablePackage(this, app);
                                     runOnUiThread(() -> shareFile(pkg));
@@ -3609,7 +3717,7 @@ public class FileBrowserActivity extends AppCompatActivity {
                     toTrash ? "העברה לסל המיחזור" : "מחיקת קבצים",
                     file.getName(),
                     false);
-            executor.execute(() -> {
+            submitBgTask(() -> {
                 try (OperationProgressHelper.ThreadScope ignored = progress.bindWorkerThread()) {
                     OperationProgressHelper.throwIfCancelled();
                     String oldPath = file.getAbsolutePath();
@@ -3697,7 +3805,7 @@ public class FileBrowserActivity extends AppCompatActivity {
         saveCurrentScrollState(null);
         if (isGroupedMediaCategoryMode() && selectedCategoryFolder != null) {
             selectedCategoryFolder = null;
-            tvHeaderTitle.setText(baseCategoryTitle);
+            tvHeaderTitle.setText(ThemeHelper.formatBidiRtlText(baseCategoryTitle));
             if (etSearch.getText().length() > 0) etSearch.setText("");
             loadFilesForCurrentMode(false);
             return;
@@ -3980,6 +4088,10 @@ public class FileBrowserActivity extends AppCompatActivity {
             storageHotplugMonitor = null;
         }
         fastScrollHideHandler.removeCallbacksAndMessages(null);
+        pendingSearchRunnable = null;
+        searchGeneration.incrementAndGet();
+        setSearchIndicatorActive(false);
+        loadGeneration.incrementAndGet();
         if (multiSelectSheetHelper != null) {
             multiSelectSheetHelper.cancelAnimators();
         }
