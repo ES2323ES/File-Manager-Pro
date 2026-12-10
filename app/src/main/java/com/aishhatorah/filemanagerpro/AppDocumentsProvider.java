@@ -81,26 +81,32 @@ public class AppDocumentsProvider extends DocumentsProvider {
 
         File internal = Environment.getExternalStorageDirectory();
         if (internal != null && internal.exists() && internal.canRead()) {
-            File safe = resolveAuthorizedFile(encodeDocumentId(internal), allowedRoots, forbiddenDirs);
-            if (safe != null) {
-                StorageUtils.StorageStat stat = StorageUtils.getInternalStorageStat();
-                addRootRow(result, ROOT_INTERNAL_ID, safe,
-                        ctx.getString(R.string.doc_provider_root_internal),
-                        ctx.getString(R.string.doc_provider_summary),
-                        stat.available ? stat.freeBytes : -1L,
-                        R.drawable.ic_folder);
+            try {
+                File safe = resolveAuthorizedFile(encodeDocumentId(internal), allowedRoots, forbiddenDirs);
+                if (safe != null) {
+                    StorageUtils.StorageStat stat = StorageUtils.getInternalStorageStat();
+                    addRootRow(result, ROOT_INTERNAL_ID, safe,
+                            ctx.getString(R.string.doc_provider_root_internal),
+                            ctx.getString(R.string.doc_provider_summary),
+                            stat.available ? stat.freeBytes : -1L,
+                            R.drawable.ic_folder);
+                }
+            } catch (IOException ignored) {
             }
         }
 
         StorageUtils.StorageStat sd = StorageUtils.getExternalSdCardStat(ctx);
         if (sd.available && sd.root != null && sd.root.exists() && sd.root.canRead()) {
-            File safe = resolveAuthorizedFile(encodeDocumentId(sd.root), allowedRoots, forbiddenDirs);
-            if (safe != null) {
-                addRootRow(result, ROOT_SD_ID, safe,
-                        ctx.getString(R.string.doc_provider_root_sd),
-                        ctx.getString(R.string.doc_provider_summary),
-                        sd.freeBytes,
-                        R.drawable.ic_sd_card);
+            try {
+                File safe = resolveAuthorizedFile(encodeDocumentId(sd.root), allowedRoots, forbiddenDirs);
+                if (safe != null) {
+                    addRootRow(result, ROOT_SD_ID, safe,
+                            ctx.getString(R.string.doc_provider_root_sd),
+                            ctx.getString(R.string.doc_provider_summary),
+                            sd.freeBytes,
+                            R.drawable.ic_sd_card);
+                }
+            } catch (IOException ignored) {
             }
         }
 
@@ -108,17 +114,20 @@ public class AppDocumentsProvider extends DocumentsProvider {
         for (int i = 0; i < otgs.size(); i++) {
             StorageUtils.StorageStat otg = otgs.get(i);
             if (otg.root == null || !otg.root.exists() || !otg.root.canRead()) continue;
-            File safe = resolveAuthorizedFile(encodeDocumentId(otg.root), allowedRoots, forbiddenDirs);
-            if (safe != null) {
-                String title = ctx.getString(R.string.doc_provider_root_usb);
-                if (otgs.size() > 1) {
-                    title = title + " (" + otg.root.getName() + ")";
+            try {
+                File safe = resolveAuthorizedFile(encodeDocumentId(otg.root), allowedRoots, forbiddenDirs);
+                if (safe != null) {
+                    String title = ctx.getString(R.string.doc_provider_root_usb);
+                    if (otgs.size() > 1) {
+                        title = title + " (" + otg.root.getName() + ")";
+                    }
+                    addRootRow(result, ROOT_USB_PREFIX + i, safe,
+                            title,
+                            ctx.getString(R.string.doc_provider_summary),
+                            otg.freeBytes,
+                            R.drawable.ic_usb_otg);
                 }
-                addRootRow(result, ROOT_USB_PREFIX + i, safe,
-                        title,
-                        ctx.getString(R.string.doc_provider_summary),
-                        otg.freeBytes,
-                        R.drawable.ic_usb_otg);
+            } catch (IOException ignored) {
             }
         }
 
