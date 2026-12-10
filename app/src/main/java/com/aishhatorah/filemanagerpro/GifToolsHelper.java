@@ -527,7 +527,7 @@ public final class GifToolsHelper {
             }
             return writtenFiles.size();
         } catch (OutOfMemoryError oom) {
-            AppLogger.e(TAG, "OOM during splitGifToImages", oom);
+            android.util.Log.e(TAG, "OOM during splitGifToImages", oom);
             cleanupWrittenFiles(writtenFiles);
             throw new IOException("זיכרון המכשיר אינו מספיק לפירוק קובץ זה", oom);
         } catch (Throwable t) {
@@ -615,7 +615,7 @@ public final class GifToolsHelper {
             }
             return writtenFiles.size();
         } catch (OutOfMemoryError oom) {
-            AppLogger.e(TAG, "OOM during videoToImages", oom);
+            AppLogger.error(context, TAG, "OOM during videoToImages", oom);
             cleanupWrittenFiles(writtenFiles);
             throw new IOException("זיכרון המכשיר אינו מספיק לחילוץ פריימים מקובץ זה", oom);
         } catch (Throwable t) {
@@ -735,7 +735,7 @@ public final class GifToolsHelper {
             promotePartFile(partFile, outGif);
             return outGif;
         } catch (OutOfMemoryError oom) {
-            AppLogger.e(TAG, "OOM during videoToGif", oom);
+            AppLogger.error(context, TAG, "OOM during videoToGif", oom);
             if (partFile.exists()) partFile.delete();
             throw new IOException("זיכרון המכשיר אינו מספיק ליצירת GIF מווידאו זה — נסה להקטין רוחב או קצב פריימים", oom);
         } catch (Throwable t) {
@@ -806,7 +806,7 @@ public final class GifToolsHelper {
             promotePartFile(partFile, outGif);
             return outGif;
         } catch (OutOfMemoryError oom) {
-            AppLogger.e(TAG, "OOM during imagesToGifFromFiles", oom);
+            android.util.Log.e(TAG, "OOM during imagesToGifFromFiles", oom);
             if (partFile.exists()) partFile.delete();
             throw new IOException("זיכרון המכשיר אינו מספיק ליצירת GIF — הקטן רוחב פלט או צמצם כמות תמונות", oom);
         } catch (Throwable t) {

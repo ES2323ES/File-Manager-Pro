@@ -206,7 +206,7 @@ public final class GifToolsDialogHelper {
         SeekBar sbFps = new SeekBar(activity);
         sbFps.setMax(29); // 1..30
         sbFps.setProgress(Math.max(0, Math.min(29, fpsHolder[0] - 1)));
-        ThemeHelper.applyAccentToSeekBar(sbFps, accent);
+        ThemeHelper.applySeekBarTint(sbFps, accent);
         form.addView(sbFps, createFieldLp(activity));
 
         // רוחב פלט (מקורי / 480 / 320 / מותאם)
@@ -568,7 +568,7 @@ public final class GifToolsDialogHelper {
         SeekBar sbQuality = new SeekBar(activity);
         sbQuality.setMax(40); // 60..100
         sbQuality.setProgress(Math.max(0, Math.min(40, qualityHolder[0] - 60)));
-        ThemeHelper.applyAccentToSeekBar(sbQuality, accent);
+        ThemeHelper.applySeekBarTint(sbQuality, accent);
         qualityBox.addView(sbQuality, createFieldLp(activity));
         sbQuality.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override

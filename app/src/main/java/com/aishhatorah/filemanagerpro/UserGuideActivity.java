@@ -188,7 +188,7 @@ public class UserGuideActivity extends AppCompatActivity {
         final boolean[] expanded = new boolean[]{initialExpanded};
         headerRow.setOnClickListener(v -> {
             expanded[0] = !expanded[0];
-            if (!ThemeHelper.shouldReduceMotion(this)) {
+            if (!PrefsManager.isReduceAnimations(this)) {
                 TransitionManager.beginDelayedTransition(parent);
             }
             tvBody.setVisibility(expanded[0] ? View.VISIBLE : View.GONE);
