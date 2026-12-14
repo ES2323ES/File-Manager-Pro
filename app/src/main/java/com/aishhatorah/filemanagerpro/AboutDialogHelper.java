@@ -20,6 +20,7 @@ import android.widget.FrameLayout;
 import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -180,14 +181,167 @@ public class AboutDialogHelper {
         body.addView(groupCard, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
+        if (compactLand) {
+            DialogScaffold.create(activity)
+                    .setCustomHeader(dismissDialog -> buildFixedAboutHeader(
+                            activity, theme, textPrimary, textSecondary, accent, divider,
+                            dark, compact, true, d, dismissDialog))
+                    .setBody(body)
+                    .setAllowLandscapeTwoColumn(true)
+                    .setMaxWidthsDp(460, 680)
+                    .setOuterPaddingDp(compact ? 14 : 18, compact ? 12 : 16, compact ? 14 : 18)
+                    .show();
+            return;
+        }
+
+        // בתצוגה אנכית: סרגל עליון קבוע (כפתור X וכותרת משנית שמופיעה בגלילה) ואייקון אפליקציה שמתקפל ונעלם כלפי מעלה בגלילה
+        final int tileBoxPx = ThemeHelper.dpScaled(activity, compact ? 68 : 90);
+        final String badgeWord = activity.getString(BuildConfig.KOSHER ? R.string.about_badge_kosher : R.string.about_badge_official);
+        final String versionLabel = BuildConfig.VERSION_NAME + "  •  " + badgeWord;
+
+        final TextView tvMiniTitle = new TextView(activity);
+        tvMiniTitle.setText(ThemeHelper.formatBidiRtlText(
+                activity.getString(R.string.app_name) + "  •  " + BuildConfig.VERSION_NAME));
+        tvMiniTitle.setTextColor(textPrimary);
+        tvMiniTitle.setTextSize(ThemeHelper.spScaled(activity, compact ? 14.5f : 15.5f));
+        tvMiniTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        tvMiniTitle.setMaxLines(1);
+        tvMiniTitle.setEllipsize(TextUtils.TruncateAt.END);
+        tvMiniTitle.setAlpha(0f);
+        ThemeHelper.applySmartRtlText(tvMiniTitle);
+
+        final View stickyHeaderDivider = new View(activity);
+        stickyHeaderDivider.setBackgroundColor(ColorUtils.setAlphaComponent(divider, 85));
+        stickyHeaderDivider.setAlpha(0f);
+
+        LinearLayout portraitScrollRoot = new LinearLayout(activity);
+        portraitScrollRoot.setOrientation(LinearLayout.VERTICAL);
+        portraitScrollRoot.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        portraitScrollRoot.setGravity(Gravity.CENTER_HORIZONTAL);
+
+        FrameLayout logoContainer = new FrameLayout(activity);
+        logoContainer.setClipChildren(true);
+        logoContainer.setClipToPadding(true);
+
+        final ImageView ivLogo = new ImageView(activity);
+        ivLogo.setImageResource(R.drawable.ic_app_logo);
+        ivLogo.setContentDescription(activity.getString(R.string.app_name));
+        logoContainer.addView(ivLogo, new FrameLayout.LayoutParams(
+                tileBoxPx, tileBoxPx, Gravity.CENTER_HORIZONTAL | Gravity.TOP));
+        portraitScrollRoot.addView(logoContainer, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        TextView tvAppName = new TextView(activity);
+        tvAppName.setText(ThemeHelper.formatBidiRtlText(activity.getString(R.string.app_name)));
+        tvAppName.setTextColor(textPrimary);
+        tvAppName.setTextSize(ThemeHelper.spScaled(activity, compact ? 18.5f : 22f));
+        tvAppName.setTypeface(Typeface.DEFAULT_BOLD);
+        tvAppName.setGravity(Gravity.CENTER);
+        tvAppName.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
+        LinearLayout.LayoutParams nameLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        nameLp.topMargin = Math.round((compact ? 8 : 11) * d);
+        portraitScrollRoot.addView(tvAppName, nameLp);
+
+        TextView tvSubtitle = new TextView(activity);
+        tvSubtitle.setText(ThemeHelper.formatBidiRtlText(activity.getString(R.string.about_subtitle)));
+        tvSubtitle.setTextColor(textSecondary);
+        tvSubtitle.setTextSize(ThemeHelper.spScaled(activity, compact ? 12.5f : 13.8f));
+        tvSubtitle.setGravity(Gravity.CENTER);
+        tvSubtitle.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
+        tvSubtitle.setLineSpacing(Math.round(2 * d), 1.12f);
+        LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        subLp.topMargin = Math.round(4 * d);
+        portraitScrollRoot.addView(tvSubtitle, subLp);
+
+        TextView tvVersionPill = new TextView(activity);
+        tvVersionPill.setText(ThemeHelper.formatBidiRtlText(versionLabel));
+        tvVersionPill.setTextColor(accent);
+        tvVersionPill.setTextSize(ThemeHelper.spScaled(activity, compact ? 12f : 12.8f));
+        tvVersionPill.setTypeface(Typeface.DEFAULT_BOLD);
+        tvVersionPill.setGravity(Gravity.CENTER);
+        tvVersionPill.setPadding(Math.round(14 * d), Math.round(5 * d), Math.round(14 * d), Math.round(5 * d));
+
+        GradientDrawable pillBg = new GradientDrawable();
+        pillBg.setCornerRadius(999f);
+        pillBg.setColor(ColorUtils.setAlphaComponent(accent, dark ? 42 : 24));
+        pillBg.setStroke(Math.max(1, Math.round(1 * d)), ColorUtils.setAlphaComponent(accent, dark ? 85 : 55));
+        tvVersionPill.setBackground(pillBg);
+
+        LinearLayout.LayoutParams pillLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        pillLp.topMargin = Math.round((compact ? 7 : 10) * d);
+        pillLp.bottomMargin = Math.round((compact ? 8 : 10) * d);
+        portraitScrollRoot.addView(tvVersionPill, pillLp);
+
+        View sep = new View(activity);
+        sep.setBackgroundColor(ColorUtils.setAlphaComponent(divider, 85));
+        LinearLayout.LayoutParams sepLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, Math.round(1 * d)));
+        sepLp.bottomMargin = Math.round(4 * d);
+        portraitScrollRoot.addView(sep, sepLp);
+
+        portraitScrollRoot.addView(body, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        ScrollView portraitScroll = new ScrollView(activity);
+        portraitScroll.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
+        portraitScroll.addView(portraitScrollRoot, new ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        final float collapseRange = Math.max(1f, (float) tileBoxPx + Math.round(12 * d));
+        final float miniFadeDist = Math.max(1f, (float) Math.round(44 * d));
+        portraitScroll.setOnScrollChangeListener((v, scrollX, scrollY, oldScrollX, oldScrollY) -> {
+            float t = Math.max(0f, Math.min(1f, scrollY / collapseRange));
+            ivLogo.setPivotX(ivLogo.getWidth() * 0.5f);
+            ivLogo.setPivotY(0f);
+            float sc = 1f - (0.55f * t);
+            ivLogo.setScaleX(sc);
+            ivLogo.setScaleY(sc);
+            ivLogo.setTranslationY(-t * tileBoxPx * 0.45f);
+            ivLogo.setAlpha(Math.max(0f, 1f - (t * 1.25f)));
+
+            float miniT = Math.max(0f, Math.min(1f, (scrollY - collapseRange * 0.75f) / miniFadeDist));
+            tvMiniTitle.setAlpha(miniT);
+            stickyHeaderDivider.setAlpha(miniT);
+        });
+
         DialogScaffold.create(activity)
-                .setCustomHeader(dismissDialog -> buildFixedAboutHeader(
-                        activity, theme, textPrimary, textSecondary, accent, divider,
-                        dark, compact, compactLand, d, dismissDialog))
-                .setBody(body)
-                .setAllowLandscapeTwoColumn(true)
+                .setCustomHeader(dismissDialog -> {
+                    LinearLayout barWrap = new LinearLayout(activity);
+                    barWrap.setOrientation(LinearLayout.VERTICAL);
+                    barWrap.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+
+                    LinearLayout topBar = new LinearLayout(activity);
+                    topBar.setOrientation(LinearLayout.HORIZONTAL);
+                    topBar.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+                    topBar.setGravity(Gravity.CENTER_VERTICAL);
+
+                    LinearLayout.LayoutParams miniLp = new LinearLayout.LayoutParams(
+                            0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                    miniLp.setMarginEnd(Math.round(8 * d));
+                    topBar.addView(tvMiniTitle, miniLp);
+
+                    ImageButton btnCloseTop = ThemeHelper.createBorderlessSvgButton(
+                            activity,
+                            R.drawable.ic_close,
+                            textSecondary,
+                            activity.getString(R.string.btn_close),
+                            compact ? 34 : 38,
+                            8,
+                            v -> dismissDialog.run()
+                    );
+                    topBar.addView(btnCloseTop);
+                    barWrap.addView(topBar, new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                    barWrap.addView(stickyHeaderDivider, new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, Math.round(1 * d))));
+                    return barWrap;
+                })
+                .setBody(portraitScroll)
                 .setMaxWidthsDp(460, 680)
-                .setOuterPaddingDp(compact ? 14 : 18, compact ? 12 : 16, compact ? 14 : 18)
+                .setOuterPaddingDp(compact ? 14 : 18, compact ? 8 : 10, compact ? 14 : 18)
                 .show();
     }
 

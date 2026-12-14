@@ -118,4 +118,31 @@ if [ "$RES_F" != "true" ]; then
 fi
 echo "PASS Case (f): merge commit with version bump -> true"
 
+
+# Case (g): dependency/config edit in app/build.gradle WITHOUT versionName/versionCode bump -> false
+BEFORE_G="$(git rev-parse HEAD)"
+cat >> app/build.gradle <<'EOF'
+// dependency tweak without version bump
+EOF
+git commit -q -am "build.gradle tweak without version bump"
+HEAD_G="$(git rev-parse HEAD)"
+RES_G="$(bash "$SHOULD_RELEASE" "$BEFORE_G" "$HEAD_G")"
+if [ "$RES_G" != "false" ]; then
+  echo "FAIL Case (g): expected false when app/build.gradle changed without version bump, got '$RES_G'"
+  exit 1
+fi
+echo "PASS Case (g): app/build.gradle edit without version bump -> false"
+
+# Case (h): versionCode bump only (same versionName) -> true
+BEFORE_H="$HEAD_G"
+sed -i 's/versionCode 46/versionCode 47/' app/build.gradle
+git commit -q -am "bump versionCode only"
+HEAD_H="$(git rev-parse HEAD)"
+RES_H="$(bash "$SHOULD_RELEASE" "$BEFORE_H" "$HEAD_H")"
+if [ "$RES_H" != "true" ]; then
+  echo "FAIL Case (h): expected true when versionCode bumped, got '$RES_H'"
+  exit 1
+fi
+echo "PASS Case (h): versionCode bump only -> true"
+
 echo "ALL should_release.sh tests PASSED"

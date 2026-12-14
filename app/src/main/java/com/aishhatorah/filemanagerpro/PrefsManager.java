@@ -100,6 +100,7 @@ public class PrefsManager {
 
     // סעיף 6: בחירת מנוע ניגון/צפייה (אפליקציה מול מערכת)
     public static boolean isUseInternalVideoPlayer(Context context) {
+        if (BuildConfig.KOSHER) return false;
         return prefs(context).getBoolean("engine_internal_video", true);
     }
 

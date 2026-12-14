@@ -1205,9 +1205,10 @@ public class StorageUtils {
                     copiedBytes += transferred;
                     if (cb != null) {
                         long now = System.currentTimeMillis();
-                        if (now - lastReportMs >= 80L || copiedBytes >= totalBytes) {
+                        if (now - lastReportMs >= 80L) {
                             lastReportMs = now;
-                            cb.onProgress(src.getName(), copiedBytes, totalBytes, doneBefore, totalFiles);
+                            long reportBytes = Math.min(copiedBytes, Math.max(0L, totalBytes - 1L));
+                            cb.onProgress(src.getName(), reportBytes, totalBytes, doneBefore, totalFiles);
                         }
                     }
                 }
@@ -1223,14 +1224,19 @@ public class StorageUtils {
                         copiedBytes += r;
                         if (cb != null) {
                             long now = System.currentTimeMillis();
-                            if (now - lastReportMs >= 80L || copiedBytes >= totalBytes) {
+                            if (now - lastReportMs >= 80L) {
                                 lastReportMs = now;
-                                cb.onProgress(src.getName(), copiedBytes, totalBytes, doneBefore, totalFiles);
+                                long reportBytes = Math.min(copiedBytes, Math.max(0L, totalBytes - 1L));
+                                cb.onProgress(src.getName(), reportBytes, totalBytes, doneBefore, totalFiles);
                             }
                         }
                     }
                 }
                 fos.flush();
+                try {
+                    fos.getFD().sync();
+                } catch (IOException ignoredSync) {
+                }
                 success = true;
             } finally {
                 if (!success) {

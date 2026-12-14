@@ -1,6 +1,11 @@
 name: Android CI Verification
 
 on:
+  push:
+    branches: [ "main" ]
+    paths-ignore:
+      - '**.md'
+      - '.github/ISSUE_TEMPLATE/**'
   pull_request:
     branches: [ "main" ]
     paths-ignore:

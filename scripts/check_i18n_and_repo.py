@@ -113,10 +113,16 @@ def check_repo_and_emojis():
     return errors
 
 
+def iter_app_java_files():
+    for src_set in ("main", "regular", "kosher"):
+        java_dir = ROOT_DIR / "app" / "src" / src_set / "java"
+        if java_dir.exists():
+            yield from java_dir.rglob("*.java")
+
+
 def check_missing_r_strings(defined_strings: set):
     errors = []
-    java_dir = ROOT_DIR / "app" / "src" / "main" / "java"
-    for path in java_dir.rglob("*.java"):
+    for path in iter_app_java_files():
         text = path.read_text(encoding="utf-8", errors="replace")
         rel = path.relative_to(ROOT_DIR)
         for line_no, line in enumerate(text.splitlines(), start=1):
@@ -210,8 +216,7 @@ BASELINE_PATH = ROOT_DIR / "scripts" / "hebrew_baseline.json"
 
 def audit_hebrew_in_java():
     hits = []
-    java_dir = ROOT_DIR / "app" / "src" / "main" / "java"
-    for path in java_dir.rglob("*.java"):
+    for path in iter_app_java_files():
         raw = path.read_text(encoding="utf-8", errors="replace")
         cleaned = strip_java_comments_keep_strings(raw)
         rel = path.relative_to(ROOT_DIR)

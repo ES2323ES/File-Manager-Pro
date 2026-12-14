@@ -2,10 +2,6 @@ package com.aishhatorah.filemanagerpro;
 
 import android.graphics.Bitmap;
 
-import androidx.media3.common.PlaybackException;
-
-import com.aishhatorah.filemanagerpro.viewer.VideoViewerController;
-
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
@@ -202,16 +198,6 @@ public class V039UpgradesTest {
                 "/storage/emulated/0/Download/song.mp3", extOpen, forbidden, allowed));
         assertTrue(ExternalFileRouterActivity.isAllowedExternalFilePath(
                 extOpen + "/session_1/doc.pdf", extOpen, forbidden, allowed));
-    }
-
-    @Test
-    public void exoAudioAndCodecErrorClassificationUsesErrorCode() {
-        assertTrue(VideoViewerController.isAudioOrCodecErrorCode(PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED));
-        assertTrue(VideoViewerController.isAudioOrCodecErrorCode(PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED));
-        assertTrue(VideoViewerController.isAudioOrCodecErrorCode(PlaybackException.ERROR_CODE_DECODER_INIT_FAILED));
-
-        assertFalse(VideoViewerController.isAudioOrCodecErrorCode(PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND));
-        assertFalse(VideoViewerController.isAudioOrCodecErrorCode(PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED));
     }
 
     @Test

@@ -381,12 +381,19 @@ public class ImageViewerController {
             }
 
             String nameLow = imgFile.getName().toLowerCase(Locale.ROOT);
-            if (!BuildConfig.KOSHER && MediaFormatHelper.isVideoFile(imgFile)) {
+            if (MediaFormatHelper.isVideoFile(imgFile)) {
                 fallbackSvgWebView.setVisibility(View.GONE);
                 zoomView.setVisibility(View.VISIBLE);
                 zoomView.setImageBitmap(null);
                 btnProImageEditor.setVisibility(View.GONE);
                 btnWallpaper.setVisibility(View.GONE);
+                if (BuildConfig.KOSHER) {
+                    videoPreviewOverlay.setVisibility(View.GONE);
+                    tvVideoPreviewDur.setVisibility(View.GONE);
+                    zoomView.setImageResource(R.drawable.ic_video_blocked);
+                    Toast.makeText(activity, R.string.kosher_video_blocked_msg, Toast.LENGTH_SHORT).show();
+                    return;
+                }
                 videoPreviewOverlay.setVisibility(View.VISIBLE);
                 tvVideoPreviewDur.setVisibility(View.GONE);
 

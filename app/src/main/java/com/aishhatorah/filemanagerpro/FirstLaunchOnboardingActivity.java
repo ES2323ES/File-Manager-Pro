@@ -1,5 +1,7 @@
 package com.aishhatorah.filemanagerpro;
 
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
 import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
@@ -7,6 +9,7 @@ import android.content.res.Configuration;
 import android.content.res.TypedArray;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
@@ -21,6 +24,7 @@ import android.transition.AutoTransition;
 import android.transition.TransitionManager;
 import android.view.Gravity;
 import android.view.View;
+import android.view.ViewAnimationUtils;
 import android.view.ViewGroup;
 import android.view.animation.DecelerateInterpolator;
 import android.view.animation.OvershootInterpolator;
@@ -34,6 +38,7 @@ import android.widget.Toast;
 
 import androidx.activity.OnBackPressedCallback;
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.graphics.ColorUtils;
 import androidx.interpolator.view.animation.FastOutSlowInInterpolator;
@@ -85,6 +90,7 @@ public class FirstLaunchOnboardingActivity extends AppCompatActivity {
     private boolean permissionAdvanceScheduled = false;
     private boolean welcomeFinishScheduled = false;
 
+    private FrameLayout outerContainer;
     private FrameLayout rootHost;
     private ConfettiView activeConfettiView;
 
@@ -147,6 +153,8 @@ public class FirstLaunchOnboardingActivity extends AppCompatActivity {
             }
         });
 
+        outerContainer = new FrameLayout(this);
+        setContentView(outerContainer);
         renderCurrentStage(true);
     }
 
@@ -308,8 +316,91 @@ public class FirstLaunchOnboardingActivity extends AppCompatActivity {
             buildWelcomeStage(rootHost, theme, textPrimary, textSecondary, accent, dark);
         }
 
-        setContentView(rootHost);
+        if (outerContainer != null) {
+            outerContainer.removeAllViews();
+            outerContainer.addView(rootHost, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        } else {
+            setContentView(rootHost);
+        }
         FontManager.applyToActivity(this);
+    }
+
+    private void renderCurrentStageWithReveal(@Nullable View anchorView) {
+        if (PrefsManager.isReduceAnimations(this)
+                || outerContainer == null
+                || rootHost == null
+                || rootHost.getWidth() <= 0
+                || rootHost.getHeight() <= 0
+                || anchorView == null
+                || !anchorView.isAttachedToWindow()) {
+            renderCurrentStage(false);
+            return;
+        }
+        try {
+            int w = rootHost.getWidth();
+            int h = rootHost.getHeight();
+            Bitmap oldBmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+            Canvas c = new Canvas(oldBmp);
+            rootHost.draw(c);
+
+            int[] anchorLoc = new int[2];
+            anchorView.getLocationInWindow(anchorLoc);
+            int[] containerLoc = new int[2];
+            outerContainer.getLocationInWindow(containerLoc);
+            final int cx = Math.max(0, Math.min(w, anchorLoc[0] - containerLoc[0] + (anchorView.getWidth() / 2)));
+            final int cy = Math.max(0, Math.min(h, anchorLoc[1] - containerLoc[1] + (anchorView.getHeight() / 2)));
+
+            renderCurrentStage(false);
+
+            final FrameLayout newRoot = rootHost;
+            if (newRoot == null) {
+                oldBmp.recycle();
+                return;
+            }
+            final ImageView overlay = new ImageView(this);
+            overlay.setScaleType(ImageView.ScaleType.FIT_XY);
+            overlay.setImageBitmap(oldBmp);
+            outerContainer.addView(overlay, 0, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+            newRoot.setVisibility(View.INVISIBLE);
+            newRoot.post(() -> {
+                if (isFinishing() || isDestroyed() || !newRoot.isAttachedToWindow()) {
+                    outerContainer.removeView(overlay);
+                    if (!oldBmp.isRecycled()) oldBmp.recycle();
+                    return;
+                }
+                try {
+                    double maxR = Math.hypot(
+                            Math.max(cx, Math.max(0, newRoot.getWidth() - cx)),
+                            Math.max(cy, Math.max(0, newRoot.getHeight() - cy)));
+                    newRoot.setVisibility(View.VISIBLE);
+                    Animator reveal = ViewAnimationUtils.createCircularReveal(newRoot, cx, cy, 0f, (float) maxR);
+                    reveal.setDuration(340L);
+                    reveal.addListener(new AnimatorListenerAdapter() {
+                        @Override
+                        public void onAnimationEnd(Animator animation) {
+                            outerContainer.removeView(overlay);
+                            if (!oldBmp.isRecycled()) oldBmp.recycle();
+                        }
+
+                        @Override
+                        public void onAnimationCancel(Animator animation) {
+                            outerContainer.removeView(overlay);
+                            if (!oldBmp.isRecycled()) oldBmp.recycle();
+                        }
+                    });
+                    reveal.start();
+                } catch (Throwable ignored) {
+                    newRoot.setVisibility(View.VISIBLE);
+                    outerContainer.removeView(overlay);
+                    if (!oldBmp.isRecycled()) oldBmp.recycle();
+                }
+            });
+        } catch (Throwable ignored) {
+            renderCurrentStage(false);
+        }
     }
 
     // ==================== שלב 0: סמל -> שם -> תיאור -> כרטיסיית ראש + בועת רישיון ====================
@@ -1182,7 +1273,7 @@ public class FirstLaunchOnboardingActivity extends AppCompatActivity {
                     @Override
                     public void onThemeChanged(View anchorView) {
                         appearanceExpanded = true;
-                        renderCurrentStage(false);
+                        renderCurrentStageWithReveal(anchorView);
                     }
 
                     @Override
@@ -1460,24 +1551,29 @@ public class FirstLaunchOnboardingActivity extends AppCompatActivity {
         return bottom;
     }
 
-    private TextView buildLinkText(String label, int color, Runnable onClick) {
+    private TextView buildLinkText(String label, int color, @Nullable Runnable onClick) {
         TextView tv = new TextView(this);
         tv.setText(ThemeHelper.formatBidiRtlText(label));
         tv.setTextColor(color);
         tv.setTextSize(ThemeHelper.spScaled(this, 13f));
         tv.setTypeface(Typeface.DEFAULT_BOLD);
-        tv.setClickable(true);
-        tv.setFocusable(true);
         tv.setPadding(dp(8), dp(6), dp(8), dp(6));
-        try {
-            TypedArray ta = obtainStyledAttributes(new int[]{android.R.attr.selectableItemBackgroundBorderless});
-            Drawable ripple = ta.getDrawable(0);
-            ta.recycle();
-            if (ripple != null) tv.setBackground(ripple);
-        } catch (Throwable ignored) {
+        if (onClick != null) {
+            tv.setClickable(true);
+            tv.setFocusable(true);
+            try {
+                TypedArray ta = obtainStyledAttributes(new int[]{android.R.attr.selectableItemBackgroundBorderless});
+                Drawable ripple = ta.getDrawable(0);
+                ta.recycle();
+                if (ripple != null) tv.setBackground(ripple);
+            } catch (Throwable ignored) {
+            }
+            tv.setOnClickListener(v -> onClick.run());
+            ThemeHelper.ensureMinTouchTarget(tv, 48);
+        } else {
+            tv.setClickable(false);
+            tv.setFocusable(false);
         }
-        tv.setOnClickListener(v -> onClick.run());
-        ThemeHelper.ensureMinTouchTarget(tv, 48);
         return tv;
     }
 

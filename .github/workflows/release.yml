@@ -3,13 +3,13 @@ name: Build Signed APK & Publish Release
 on:
   push:
     branches: [ "main" ]
-    paths-ignore:
-      - '**.md'
-      - '.github/ISSUE_TEMPLATE/**'
+    paths:
+      - 'app/build.gradle'
+      - 'scripts/should_release.sh'
   workflow_dispatch:
     inputs:
       release_slot:
-        description: 'Release tag label (e.g. V26, leave empty for auto-increment V1..V26)'
+        description: 'Release tag label (e.g. V26, leave empty for auto-increment V1..V26...)'
         required: false
         default: ''
 
@@ -92,7 +92,7 @@ jobs:
         id: app_ver
         run: |
           VER=$(python3 scripts/changelog_tool.py --latest-version)
-          CODE=$(grep -E 'versionCode' app/build.gradle | head -n 1 | sed -E 's/[^0-9]*([0-9]+).*/\1/')
+          CODE=$(grep -E '^[[:space:]]*versionCode[[:space:]]+[0-9]+' app/build.gradle | head -n 1 | sed -E 's/[^0-9]*([0-9]+).*/\1/')
           echo "version=$VER" >> "$GITHUB_OUTPUT"
           echo "code=$CODE" >> "$GITHUB_OUTPUT"
 
@@ -186,9 +186,10 @@ jobs:
           echo "kosher32_sha=${KOSHER32_SHA}" >> "$GITHUB_OUTPUT"
           cat dist-artifacts/SHA256SUMS
 
-      - name: Calculate Next Auto-Increment Release Tag (V1..V26...)
+      - name: Calculate Next Auto-Increment Release Tag (V1..V27...)
         id: calc_tag
         env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           MANUAL_TAG: ${{ github.event.inputs.release_slot }}
         run: |
           git fetch --tags --force
@@ -202,6 +203,10 @@ jobs:
               NEXT_NUM=$((MAX_NUM + 1))
             fi
             NEXT_TAG="V${NEXT_NUM}"
+            while git rev-parse "refs/tags/${NEXT_TAG}" >/dev/null 2>&1 || gh release view "$NEXT_TAG" >/dev/null 2>&1; do
+              NEXT_NUM=$((NEXT_NUM + 1))
+              NEXT_TAG="V${NEXT_NUM}"
+            done
           fi
           echo "tag=${NEXT_TAG}" >> "$GITHUB_OUTPUT"
           echo "Resolved release tag: ${NEXT_TAG}"
@@ -230,8 +235,8 @@ jobs:
             echo "- גרסה: \`${VERSION_NAME}\` (VersionCode: ${VERSION_CODE}, תגית: \`${TAG}\`)"
             echo "- מהדורה רגילה \`arm64-v8a\` (64-ביט, כולל LibVLC מלא): ${SIZE_MB} MB"
             echo "- מהדורה רגילה \`armeabi-v7a\` (32-ביט, כולל LibVLC מלא): ${ARM32_SIZE_MB} MB"
-            echo "- מהדורה כשרה \`arm64-v8a\` (64-ביט, ללא רשת ווידאו): ${KOSHER64_SIZE_MB} MB"
-            echo "- מהדורה כשרה \`armeabi-v7a\` (32-ביט, ללא רשת ווידאו): ${KOSHER32_SIZE_MB} MB"
+            echo "- מהדורה כשרה \`arm64-v8a\` (64-ביט, ללא רשת וללא ספריות וידאו): ${KOSHER64_SIZE_MB} MB"
+            echo "- מהדורה כשרה \`armeabi-v7a\` (32-ביט, ללא רשת וללא ספריות וידאו): ${KOSHER32_SIZE_MB} MB"
             echo "- SHA-256 רגילה (arm64-v8a): \`${APK_SHA}\`"
             echo "- SHA-256 רגילה (armeabi-v7a): \`${ARM32_SHA}\`"
             echo "- SHA-256 כשרה (arm64-v8a): \`${KOSHER64_SHA}\`"
@@ -249,11 +254,16 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ steps.calc_tag.outputs.tag }}
+          MANUAL_TAG: ${{ github.event.inputs.release_slot }}
           VERSION_NAME: ${{ steps.app_ver.outputs.version }}
         run: |
           gh repo edit "${GITHUB_REPOSITORY}" --description "File Manager Pro v${VERSION_NAME} — מנהל קבצים מתקדם לאנדרואיד" || true
 
           if gh release view "$TAG" >/dev/null 2>&1; then
+            if [ -z "$MANUAL_TAG" ]; then
+              echo "ERROR: Refusing to overwrite existing release $TAG during automatic push"
+              exit 1
+            fi
             while IFS= read -r ASSET; do
               if [ -n "$ASSET" ]; then
                 gh release delete-asset "$TAG" "$ASSET" --yes || true

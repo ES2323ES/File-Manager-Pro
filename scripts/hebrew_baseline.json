@@ -1,5 +1,5 @@
 {
-  "total": 1317,
+  "total": 1316,
   "file_count": 48,
   "files": {
     "app/src/main/java/com/aishhatorah/filemanagerpro/FileBrowserActivity.java": 238,
@@ -7,13 +7,13 @@
     "app/src/main/java/com/aishhatorah/filemanagerpro/viewer/ContactsViewerController.java": 114,
     "app/src/main/java/com/aishhatorah/filemanagerpro/ArchiveUtils.java": 67,
     "app/src/main/java/com/aishhatorah/filemanagerpro/viewer/ArchiveViewerController.java": 61,
-    "app/src/main/java/com/aishhatorah/filemanagerpro/ProVideoEditorActivity.java": 48,
+    "app/src/regular/java/com/aishhatorah/filemanagerpro/ProVideoEditorActivity.java": 48,
     "app/src/main/java/com/aishhatorah/filemanagerpro/AppPackageInstaller.java": 45,
     "app/src/main/java/com/aishhatorah/filemanagerpro/ProImageEditorActivity.java": 43,
     "app/src/main/java/com/aishhatorah/filemanagerpro/CodeEditorActivity.java": 38,
     "app/src/main/java/com/aishhatorah/filemanagerpro/ApkSourceInspectorActivity.java": 36,
     "app/src/main/java/com/aishhatorah/filemanagerpro/viewer/AudioViewerController.java": 35,
-    "app/src/main/java/com/aishhatorah/filemanagerpro/DiagnosticsActivity.java": 34,
+    "app/src/main/java/com/aishhatorah/filemanagerpro/DiagnosticsActivity.java": 33,
     "app/src/main/java/com/aishhatorah/filemanagerpro/ThemedDialogHelper.java": 32,
     "app/src/main/java/com/aishhatorah/filemanagerpro/MainActivity.java": 28,
     "app/src/main/java/com/aishhatorah/filemanagerpro/TokDocumentParser.java": 27,

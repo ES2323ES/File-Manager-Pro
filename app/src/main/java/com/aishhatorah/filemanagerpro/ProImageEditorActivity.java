@@ -13,6 +13,7 @@ import android.graphics.Path;
 import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.media.MediaScannerConnection;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -1266,6 +1267,9 @@ public class ProImageEditorActivity extends AppCompatActivity {
     }
 
     private void saveEditedImage() {
+        if (activeDrawer == DRAWER_CROP && cropOverlayView != null && cropOverlayView.getVisibility() == View.VISIBLE) {
+            commitInteractiveCrop();
+        }
         if (transformedBitmap == null) return;
         final Bitmap base = transformedBitmap;
         final ColorMatrix cm = buildColorMatrix(presetFilter, brightnessOffset, contrastFactor, saturationFactor);
@@ -1351,6 +1355,14 @@ public class ProImageEditorActivity extends AppCompatActivity {
 
                 FileIndexDatabase.getInstance(this).upsertFile(outFile);
                 FileScanCache.onFileAdded(this, outFile);
+                try {
+                    MediaScannerConnection.scanFile(
+                            getApplicationContext(),
+                            new String[]{outFile.getAbsolutePath()},
+                            null,
+                            null);
+                } catch (Throwable ignoredScan) {
+                }
 
                 OperationProgressHelper.throwIfCancelled();
                 progress.updatePercent(outFile.getName(), 100, "הושלם");

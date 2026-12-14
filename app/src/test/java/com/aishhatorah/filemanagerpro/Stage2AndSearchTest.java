@@ -1,7 +1,5 @@
 package com.aishhatorah.filemanagerpro;
 
-import com.aishhatorah.filemanagerpro.viewer.VideoViewerController;
-
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
@@ -17,76 +15,12 @@ import java.util.Set;
 import static org.junit.Assert.*;
 
 /**
- * Unit tests for Stage 2 Video UI layout/auto-hide (#9) and Search folders-first sorting (#10).
+ * Unit tests for Search folders-first sorting (#10).
  */
 public class Stage2AndSearchTest {
 
     @Rule
     public TemporaryFolder tmp = new TemporaryFolder();
-
-    @Test
-    public void posterRect_fitCenterLandscape16x9OnPortraitScreen() {
-        VideoViewerController.PosterRect rect =
-                VideoViewerController.computeFitCenterPosterRect(1080, 1920, 1920, 1080, 1.0f, 0);
-        assertEquals(0f, rect.left, 0.5f);
-        assertEquals(1080f, rect.width, 0.5f);
-        assertEquals(607.5f, rect.height, 0.5f);
-        assertEquals((1920f - 607.5f) * 0.5f, rect.top, 0.5f);
-        assertEquals(0, rect.appliedRotationDegrees);
-    }
-
-    @Test
-    public void posterRect_fitCenter4x3OnLandscapeScreen() {
-        VideoViewerController.PosterRect rect =
-                VideoViewerController.computeFitCenterPosterRect(1920, 1080, 1440, 1080, 1.0f, 0);
-        assertEquals(1440f, rect.width, 0.5f);
-        assertEquals(1080f, rect.height, 0.5f);
-        assertEquals(240f, rect.left, 0.5f);
-        assertEquals(0f, rect.top, 0.5f);
-    }
-
-    @Test
-    public void posterRect_anamorphic1440x1080WithSar4x3Fills1080pScreen() {
-        float sar = 4f / 3f;
-        VideoViewerController.PosterRect rect =
-                VideoViewerController.computeFitCenterPosterRect(1920, 1080, 1440, 1080, sar, 0);
-        assertEquals(1920f, rect.width, 0.5f);
-        assertEquals(1080f, rect.height, 0.5f);
-        assertEquals(0f, rect.left, 0.5f);
-        assertEquals(0f, rect.top, 0.5f);
-    }
-
-    @Test
-    public void posterRect_portraitRotated90SwapsDisplayDimensions() {
-        VideoViewerController.PosterRect rect =
-                VideoViewerController.computeFitCenterPosterRect(1080, 1920, 1920, 1080, 1.0f, 90);
-        assertEquals(1080f, rect.width, 0.5f);
-        assertEquals(1920f, rect.height, 0.5f);
-        assertEquals(0f, rect.left, 0.5f);
-        assertEquals(0f, rect.top, 0.5f);
-        assertEquals(90, rect.appliedRotationDegrees);
-    }
-
-    @Test
-    public void autoHideTimer_onlyRunsDuringActiveUnobstructedPlayback() {
-        assertTrue(VideoViewerController.shouldScheduleAutoHideTimer(
-                false, false, true, false, false, false, 0));
-
-        assertFalse(VideoViewerController.shouldScheduleAutoHideTimer(
-                true, false, true, false, false, false, 0));
-        assertFalse(VideoViewerController.shouldScheduleAutoHideTimer(
-                false, true, true, false, false, false, 0));
-        assertFalse(VideoViewerController.shouldScheduleAutoHideTimer(
-                false, false, false, false, false, false, 0));
-        assertFalse(VideoViewerController.shouldScheduleAutoHideTimer(
-                false, false, true, true, false, false, 0));
-        assertFalse(VideoViewerController.shouldScheduleAutoHideTimer(
-                false, false, true, false, true, false, 0));
-        assertFalse(VideoViewerController.shouldScheduleAutoHideTimer(
-                false, false, true, false, false, true, 0));
-        assertFalse(VideoViewerController.shouldScheduleAutoHideTimer(
-                false, false, true, false, false, false, 1));
-    }
 
     @Test
     public void searchCompare_placesDirectoriesStrictlyBeforeFiles() {
